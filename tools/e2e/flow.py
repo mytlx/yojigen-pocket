@@ -779,9 +779,16 @@ fit=ejs('(()=>{const c=[...document.querySelectorAll(%s)].find(e=>e.innerText.in
 check('表格里的长行内代码在格子里折行，不溢出', fit is True, fit)
 shot('feature-notes')
 ejs('document.querySelector(".fx-notes-rich").scrollTop=880;1'); wait(0.5)
-# 代码块滚到看得见的地方才渲染
-check('代码块按语言高亮', ewait_for('document.querySelectorAll(".fx-notes-rich .milkdown-code-block .cm-content span[class]").length>20', 6), count_of('.fx-notes-rich .milkdown-code-block .cm-content span[class]'))
+# 代码块平时是静态的 <pre>，滚到看得见的地方才按语言着色（tok-* 类名）；点进去才换成完整的编辑器。
+IDLE_HL='.fx-notes-rich .milkdown-code-block.pocket-code-idle .pocket-code-pre span[class^="tok-"]'
+check('代码块按语言高亮', ewait_for('document.querySelectorAll(%s).length>20' % json.dumps(IDLE_HL), 6), count_of(IDLE_HL))
+check('Python 代码块里关键字和字符串各有颜色', ewait_for('(()=>{const b=[...document.querySelectorAll(".fx-notes-rich .milkdown-code-block")].find(e=>e.innerText.includes("def fib"));return !!b&&!!b.querySelector(".tok-keyword")&&!!b.querySelector(".tok-string")})()', 4))
 shot('feature-notes-code')
+# 点进代码块：换成可编辑的编辑器，仍然高亮；内容不变
+ejs('(()=>{const b=[...document.querySelectorAll(".fx-notes-rich .milkdown-code-block")].find(e=>e.innerText.includes("def fib"));const pre=b.querySelector(".pocket-code-pre");const r=pre.getBoundingClientRect();pre.dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true,button:0,clientX:r.left+20,clientY:r.top+8}));return 1})()'); wait(0.6)
+ACTIVE='.fx-notes-rich .milkdown-code-block.pocket-code-active'
+check('点进代码块换成可编辑的编辑器', ewait_for('!!document.querySelector(%s)' % json.dumps(ACTIVE+' .cm-content'), 4), count_of(ACTIVE))
+check('编辑器里同样按语言高亮，内容不变', ewait_for('document.querySelectorAll(%s).length>10' % json.dumps(ACTIVE+' .cm-content span[class]'), 4) and 'def fib(n: int) -> int:' in (ejs('document.querySelector(%s)?.innerText||""' % json.dumps(ACTIVE+' .cm-content')) or ''), count_of(ACTIVE+' .cm-content span[class]'))
 ejs('document.querySelector(".fx-notes-rich").scrollTop=0;1'); wait(0.2)
 
 # 改一个字，看存回去的文件有没有保持原来的写法
