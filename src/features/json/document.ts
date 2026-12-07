@@ -34,18 +34,36 @@ export interface Diagnostic {
   hint?: string;
   fix?: Correction;
   repairAllCount?: number;
+  /** 一步修不完，可以试“修复全部”。 */
+  repairAll?: boolean;
 }
 
 export class Fault extends Error {
+  /** 解析读到哪里才发现不对。它常常在真正出错的位置后面（比如缺了结束引号，要读到下一个引号才知道）。 */
+  frontier: number;
   constructor(
     public offset: number,
     message: string,
     public fix?: Correction,
     public end?: number,
     public hint?: string,
+    frontier?: number,
   ) {
     super(message);
+    this.frontier = frontier ?? offset;
   }
+}
+
+/** 只检查到某个位置就停下（修复时比较候选方案用）：读过了这个位置还没出错。 */
+export class Reached extends Error {
+  constructor(public pos: number) {
+    super("reached");
+  }
+}
+
+export interface ParseOptions {
+  /** 读过这个位置就停下，抛出 Reached。 */
+  limit?: number;
 }
 
 export interface Row {
@@ -127,8 +145,12 @@ const tokenStopChars = ' \t\r\n,:：=}[]"{}\'/';
 export class DocumentIndex {
   nodes: Node[] = [];
 
-  constructor(readonly source: string) {
+  constructor(
+    readonly source: string,
+    opts: ParseOptions = {},
+  ) {
     let pos = 0;
+    const limit = opts.limit ?? Infinity;
 
     const fail = (
       message: string,
@@ -137,12 +159,13 @@ export class DocumentIndex {
       hint?: string,
       at = pos,
     ): never => {
-      throw new Fault(at, message, fix, Math.max(at, end), hint);
+      throw new Fault(at, message, fix, Math.max(at, end), hint, Math.max(at, pos));
     };
 
     const ws = () => {
       for (;;) {
         while (pos < source.length && " \t\n\r".includes(source[pos]!)) pos++;
+        if (pos > limit) throw new Reached(pos);
         if (source[pos] === "/") {
           const next = source[pos + 1];
           if (next === "/") {
@@ -197,6 +220,7 @@ export class DocumentIndex {
       const openPos = pos;
       pos++;
       while (pos < source.length) {
+        if (pos > limit) throw new Reached(pos);
         const c = source[pos]!;
         if (c === '"') {
           pos++;
@@ -914,6 +938,16 @@ function diagnosePrimitive(
       start,
     );
   }
+  const near = nearestLiteral(rawTok);
+  if (near) {
+    fail(
+      `无效的值 "${rawTok}"，应该是 ${near}？`,
+      { from: start, to: rawEnd, insert: near, label: "改为 " + near },
+      rawEnd,
+      "JSON 的字面量只有 true、false、null（全小写）",
+      start,
+    );
+  }
   if (/^(?:null|none|nil)$/i.test(rawTok)) {
     fail(
       '空值应写为小写 "null"',
@@ -999,7 +1033,43 @@ function diagnosePrimitive(
   );
 }
 
-export function repairJson(
+/**
+ * 拼错的 true / false / null（tru、ture、flase、nul、nulll……）。只认差一步的（相邻字母对调也算一步），
+ * 差得更多的多半本来就是个没加引号的字符串（fast、rule），那样按字符串处理。
+ */
+function nearestLiteral(tok: string): string | undefined {
+  const t = tok.toLowerCase();
+  if (t.length < 3 || t.length > 7 || !/^[a-z]+$/.test(t)) return undefined;
+  if (t === "true" || t === "false" || t === "null") return undefined; // 大小写问题另有提示
+  let best: string | undefined;
+  let bestD = 3;
+  for (const lit of ["true", "false", "null"]) {
+    const d = editDistance(t, lit);
+    if (d < bestD) {
+      bestD = d;
+      best = lit;
+    }
+  }
+  return bestD <= 1 ? best : undefined;
+}
+
+/** 编辑距离（相邻两个字母对调算一步）。 */
+function editDistance(a: string, b: string): number {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, d[i - 2]![j - 2]! + 1);
+      d[i]![j] = v;
+    }
+  }
+  return d[a.length]![b.length]!;
+}
+
+/** 旧的逐个套用解析器修法的修复，保留给对比测试用。新代码用 repair.ts 里的 repairJson。 */
+export function repairJsonGreedy(
   source: string,
   maxSteps = 100,
 ): { text: string; fixes: number; complete: boolean } {

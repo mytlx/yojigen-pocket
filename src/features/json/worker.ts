@@ -3,7 +3,6 @@ import {
   Fault,
   lineColumn,
   pageSize,
-  repairJson,
   validateUnescape,
   type CopyFormat,
   type Diagnostic,
@@ -12,6 +11,12 @@ import {
   type Result,
 } from "./document";
 import { normalizeEscapes } from "./escapes";
+import { correctionOf, planRepair, repairJson } from "./repair";
+
+/** 边打字边诊断时，多大的文档还值得找“最好的改法”（在后台线程里，每次最多一两百毫秒）。 */
+const SMART_LIMIT = 400_000;
+/** “修复全部”按钮上的数字要先把整篇修一遍才知道，太大的文档不预先算。 */
+const COUNT_LIMIT = 120_000;
 
 let index: DocumentIndex | undefined,
   raw = "",
@@ -46,12 +51,26 @@ function textMatches(q: string, page: number) {
 }
 
 function buildDiagnostic(e: Fault, diagText: string, diagMap: (p: number) => number): Diagnostic {
-  const offset = diagMap(e.offset);
-  const end = diagMap(e.end ?? e.offset);
+  // 解析器发现错误的地方常常不是真正少了符号的地方：找出最好的一步改法，用它的位置和说法。
+  const plan = diagText.length <= SMART_LIMIT ? planRepair(diagText, e, { budgetMs: 160 }) : undefined;
+  let offset: number, end: number, message: string, hint: string | undefined, fix: Diagnostic["fix"];
+  if (plan && !plan.own) {
+    offset = diagMap(plan.edit.from);
+    end = diagMap(plan.edit.to);
+    message = plan.message;
+    hint = plan.hint;
+    fix = correctionOf(plan);
+  } else {
+    offset = diagMap(e.offset);
+    end = diagMap(e.end ?? e.offset);
+    message = e.message;
+    hint = e.hint;
+    fix = plan ? correctionOf(plan) : e.fix;
+  }
   const loc = lineColumn(raw, offset);
   let repairAllCount: number | undefined;
-  if (e.fix && diagText.length <= 200_000) {
-    const rep = repairJson(diagText);
+  if (fix && !plan?.complete && diagText.length <= COUNT_LIMIT) {
+    const rep = repairJson(diagText, { budgetMs: 300 });
     if (rep.fixes > 1) repairAllCount = rep.fixes;
   }
   return {
@@ -59,14 +78,12 @@ function buildDiagnostic(e: Fault, diagText: string, diagMap: (p: number) => num
     end: Math.max(offset, end),
     line: loc.line,
     column: loc.column,
-    message: e.message,
-    hint: e.hint,
-    fix: e.fix && {
-      ...e.fix,
-      from: diagMap(e.fix.from),
-      to: diagMap(e.fix.to),
-    },
+    message,
+    hint,
+    fix: fix && { ...fix, from: diagMap(fix.from), to: diagMap(fix.to) },
     repairAllCount,
+    // 不预先算数字的大文档：只要还有可修的，就给出“修复全部”。
+    repairAll: !!fix && !plan?.complete,
   };
 }
 

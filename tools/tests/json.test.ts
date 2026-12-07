@@ -3,11 +3,11 @@ import {
   DocumentIndex,
   Fault,
   lineColumn,
-  repairJson,
   validateUnescape,
   type Options,
 } from "../../src/features/json/document";
 import { normalizeEscapes } from "../../src/features/json/escapes";
+import { planRepair, repairJson } from "../../src/features/json/repair";
 
 const options: Options = {
   mode: "tree",
@@ -232,4 +232,110 @@ test("paste normalization preserves source ranges, HTML text, numeric precision 
   ).toBe(String.raw`"https\://www\.json.cn"`);
   expect(doc.convert("format")).toContain("71357798191653192098");
   expect(JSON.parse(normalized.text).content).toBe("第一行\n第二行\n第三行");
+});
+
+// ---------- 修复：找真正少了符号的地方 ----------
+
+function planFor(s: string) {
+  const f = expectFault(s);
+  const plan = planRepair(s, f);
+  expect(plan).toBeDefined();
+  return { f, plan: plan! };
+}
+
+test("missing closing quote is fixed where the quote belongs, not where parsing broke", () => {
+  const s = '{"a": "hello, "b": 2}';
+  const { plan } = planFor(s);
+  expect(plan.message).toBe("字符串缺少结束引号");
+  expect(plan.edit).toEqual({ from: 12, to: 12, insert: '"' });
+  expect(plan.complete).toBe(true);
+  expect(repairJson(s)).toEqual({ text: '{"a": "hello", "b": 2}', fixes: 1, complete: true });
+});
+
+test("missing opening quote of a key", () => {
+  const s = '{"a": 1, b": 2}';
+  const { plan } = planFor(s);
+  expect(plan.edit).toEqual({ from: 9, to: 9, insert: '"' });
+  expect(plan.message).toBe("缺少开头的引号");
+  expect(repairJson(s).text).toBe('{"a": 1, "b": 2}');
+});
+
+test("missing closing brace in the middle follows indentation instead of appending at the end", () => {
+  const good = '{\n  "a": {\n    "x": 1\n  },\n  "b": 2\n}';
+  const bad = '{\n  "a": {\n    "x": 1\n  ,\n  "b": 2\n}';
+  const { plan } = planFor(bad);
+  expect(plan.message).toBe('对象缺少结束括号 "}"');
+  expect(plan.hint).toContain("第 2 行");
+  expect(lineColumn(bad, plan.edit.from).line).toBe(4);
+  expect(repairJson(bad)).toEqual({ text: good, fixes: 1, complete: true });
+});
+
+test("missing [ before a list of objects", () => {
+  const good = '{"items": [{"k": 1}, {"k": 2}], "n": 2}';
+  const bad = '{"items": {"k": 1}, {"k": 2}], "n": 2}';
+  const rep = repairJson(bad);
+  expect(rep.complete).toBe(true);
+  expect(rep.fixes).toBe(1);
+  expect(JSON.parse(rep.text)).toEqual(JSON.parse(good));
+});
+
+test("look-alike punctuation and misspelled literals", () => {
+  expect(repairJson('{"name\': "x", "n": 1}').text).toBe('{"name": "x", "n": 1}');
+  expect(repairJson('{"a": 1，"b": 2}').text).toBe('{"a": 1,"b": 2}');
+  expect(repairJson('{"a": tru, "b": flase, "c": nul}').text).toBe('{"a": true, "b": false, "c": null}');
+  // 差两步以上的单词当成没加引号的字符串，不乱猜。
+  expect(repairJson('{"a": fast}').text).toBe('{"a": "fast"}');
+});
+
+test("every single missing symbol is repaired in one step, almost always to the original text", () => {
+  const doc = {
+    name: "Yojigen Pocket",
+    tags: ["launcher", "json"],
+    owner: { id: 42, active: true, note: null },
+    items: [{ key: 1, nested: { name: "one" } }, { key: 2, list: [1, 2, 3] }],
+  };
+  let total = 0,
+    exact = 0;
+  for (const src of [JSON.stringify(doc, null, 2), JSON.stringify(doc)]) {
+    for (let i = 0; i < src.length; i++) {
+      if (!'",:{}[]'.includes(src[i]!)) continue;
+      const bad = src.slice(0, i) + src.slice(i + 1);
+      try {
+        new DocumentIndex(bad);
+        continue;
+      } catch {
+        /* 预期之中 */
+      }
+      const rep = repairJson(bad);
+      total++;
+      expect(rep.complete).toBe(true);
+      expect(rep.fixes).toBe(1);
+      if (rep.text === src) exact++;
+    }
+  }
+  expect(exact / total).toBeGreaterThan(0.97);
+});
+
+test("several missing symbols are repaired one by one", () => {
+  const two = '{"a": "x, "b": [1, 2], "c": 3';
+  expect(repairJson(two)).toEqual({ text: '{"a": "x", "b": [1, 2], "c": 3}', fixes: 2, complete: true });
+  // 少了结束引号、"]" 和逗号三处。
+  const three = '{"a": "x, "b": [1, 2 "c": 3}';
+  const rep = repairJson(three);
+  expect(rep.complete).toBe(true);
+  expect(JSON.parse(rep.text)).toEqual({ a: "x", b: [1, 2], c: 3 });
+});
+
+test("repair stays fast on a large document", () => {
+  const big = JSON.stringify(
+    { items: Array.from({ length: 900 }, (_, i) => ({ id: i, name: "item " + i, nested: { ok: i % 2 === 0 } })) },
+    null,
+    2,
+  );
+  const at = big.lastIndexOf('"name"') + 5;
+  const bad = big.slice(0, at) + big.slice(at + 1);
+  const t = performance.now();
+  const rep = repairJson(bad);
+  expect(performance.now() - t).toBeLessThan(800);
+  expect(rep).toEqual({ text: big, fixes: 1, complete: true });
 });
