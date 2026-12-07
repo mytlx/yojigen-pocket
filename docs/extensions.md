@@ -122,7 +122,12 @@ plugins/hello/
 | `pocket.backend.call(method, ...params)`、`pocket.backend.on(fn)` | 调用扩展自带的外部进程、接收它推过来的事件 |
 | `copyText readClipboard pasteText openExternal notify hide getStorage setStorage` | 第一版的扁平接口，仍然可用 |
 
-`Esc` 和分离快捷键会转给宿主；页面自己处理了（调用过 `preventDefault`）就不会转。
+分离快捷键（默认 `⌘D` / `Ctrl+D`，用户可在设置里改）由宿主在捕获阶段最先拦下，页面里收不到这个按键，
+`preventDefault` 也拦不住——这样页面里的编辑器（比如 CodeMirror 自带的 `⌘D`“选中下一个相同的词”）不会把它吃掉。
+扩展不要把这个组合键用作自己的快捷键。按键按物理键位认，输入法开着或换了键盘布局也一样。
+
+`Esc` 仍然是页面没处理时才转给宿主：页面自己处理了（调用过 `preventDefault`）就不会转，方便先关掉页面里的弹层。
+只在主窗口里生效，独立窗口和悬浮窗里按 `Esc` 不会关闭。
 
 ### 外部进程
 
