@@ -13,37 +13,67 @@ import {
 } from "lucide-preact";
 import type { Mode } from "./document";
 
+/**
+ * 选中块跟着选中项移动，像一滴液体：往右移时右边先到、左边慢一拍跟上（往左反过来），
+ * 中途被拉长，落定时回弹一下。第一次出现、容器尺寸变化时直接就位，不播动画。
+ */
 function useSlidingThumb(
   containerRef: preact.RefObject<HTMLElement>,
   thumbRef: preact.RefObject<HTMLElement>,
   selector: string,
   deps: unknown[],
 ) {
-  const readyRef = useRef(false);
+  const last = useRef<{ left: number; width: number } | null>(null);
   useLayoutEffect(() => {
     const box = containerRef.current;
     const thumb = thumbRef.current;
     if (!box || !thumb) return;
-    const sync = (instant: boolean) => {
+    const place = (instant: boolean) => {
       const target = box.querySelector<HTMLElement>(selector);
       if (!target) {
         thumb.style.opacity = "0";
+        last.current = null;
         return;
       }
-      if (instant) thumb.style.transition = "none";
+      const left = target.offsetLeft;
+      const width = target.offsetWidth;
+      const prev = last.current;
+      if (instant || !prev) {
+        thumb.style.transition = "none";
+      } else if (left !== prev.left || width !== prev.width) {
+        const lead = "300ms var(--jx-soft, ease-out)";
+        const trail = "560ms var(--jx-soft, ease-out) 50ms";
+        const toRight = left + width / 2 > prev.left + prev.width / 2;
+        thumb.style.transition = [
+          `left ${toRight ? trail : lead}`,
+          `right ${toRight ? lead : trail}`,
+          "top 300ms ease",
+          "height 300ms ease",
+          "opacity 160ms",
+        ].join(", ");
+      }
       thumb.style.opacity = "1";
-      thumb.style.width = `${target.offsetWidth}px`;
+      thumb.style.left = `${left}px`;
+      thumb.style.right = `${box.clientWidth - left - width}px`;
+      thumb.style.width = "auto";
+      thumb.style.top = `${target.offsetTop}px`;
       thumb.style.height = `${target.offsetHeight}px`;
-      thumb.style.transform = `translate3d(${target.offsetLeft}px, ${target.offsetTop}px, 0)`;
-      if (instant) {
+      if (instant || !prev) {
         void thumb.offsetWidth;
         thumb.style.transition = "";
       }
+      last.current = { left, width };
     };
-    sync(!readyRef.current);
-    readyRef.current = true;
+    place(false);
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => sync(true));
+    // ResizeObserver 开始观察时会先回调一次：尺寸没变就别管，否则会把刚开始的动画打断（以前的滑块就是这样一直不动）。
+    let size = `${box.clientWidth}x${box.clientHeight}`;
+    const ro = new ResizeObserver(() => {
+      const now = `${box.clientWidth}x${box.clientHeight}`;
+      if (now === size) return;
+      size = now;
+      place(true);
+    });
     ro.observe(box);
     return () => ro.disconnect();
   }, deps);

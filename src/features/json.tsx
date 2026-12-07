@@ -54,8 +54,9 @@ import {
   Wrench,
   X,
 } from "lucide-preact";
+import { createPortal } from "preact/compat";
 import { DevTools } from "../mygo";
-import { Btn, formatBytes } from "./ui";
+import { formatBytes } from "./ui";
 import { Splitter } from "./json/splitter";
 import { Output } from "./json/output";
 import {
@@ -317,16 +318,12 @@ export function JsonTool(props: FeatureProps) {
       select(next[Math.max(0, tabs.findIndex((t) => t.id === id) - 1)]!.id);
   }
 
+  // 当前标签页的模式切换和复制、保存放在顶栏右边（和标签同一行），省出一行给内容。
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+
   return (
     <div class="jx fx-page">
       <header class="jx-chrome">
-        <div class="jx-brand" aria-hidden="true">
-          <span class="jx-brand-badge">
-            <Braces size={14} />
-          </span>
-          <span class="jx-brand-title">JSON Studio</span>
-        </div>
-        <span class="jx-chrome-sep" aria-hidden="true" />
         <SlidingTabs
           tabs={tabs}
           active={active}
@@ -341,6 +338,7 @@ export function JsonTool(props: FeatureProps) {
           onClose={close}
           onAdd={() => add()}
         />
+        <div class="jx-chrome-tools" ref={setSlot} />
       </header>
       {tabs.map((t) => (
         <Workspace
@@ -348,6 +346,7 @@ export function JsonTool(props: FeatureProps) {
           {...props}
           tab={t}
           active={active === t.id}
+          slot={slot}
           remember={remember}
           reportHealth={reportHealth}
         />
@@ -362,9 +361,12 @@ interface RowMenu {
   y: number;
 }
 
+const modeOrder = Object.keys(modes) as Mode[];
+
 function Workspace({
   tab,
   active,
+  slot,
   remember,
   reportHealth,
   ctx,
@@ -372,6 +374,7 @@ function Workspace({
 }: FeatureProps & {
   tab: TabItem;
   active: boolean;
+  slot: HTMLElement | null;
   remember: (id: number, text: string) => void;
   reportHealth: (id: number, st: TabHealth) => void;
 }) {
@@ -584,8 +587,8 @@ function Workspace({
       scope,
     };
     options.current = o;
+    // 改了源码以后先留着上一次的结果（变淡），新结果来了直接换上，不闪一下空白。
     const changed = sent.current !== text;
-    if (changed) result(empty);
     const timer = setTimeout(
       () => {
         worker.current?.postMessage({
@@ -746,7 +749,19 @@ function Workspace({
     const res = await callWorker<{ expandedIds?: number[] }>({
       expandAll: true,
     });
-    if (res.expandedIds?.length) expand(res.expandedIds);
+    if (res.expandedIds?.length) {
+      setFresh(-1);
+      expand(res.expandedIds);
+    }
+  }
+
+  function applyFix(fix: NonNullable<NonNullable<Result["error"]>["fix"]>) {
+    editor.current?.dispatch({
+      changes: { from: fix.from, to: fix.to, insert: fix.insert },
+      selection: { anchor: fix.from + fix.insert.length },
+      scrollIntoView: true,
+    });
+    editor.current?.focus();
   }
 
   function clearSource() {
@@ -778,7 +793,72 @@ function Workspace({
     v.focus();
   }
 
-  const err = r.error;
+  const err = text.trim() ? r.error : undefined;
+  // 错误条关掉时要播完收起的动画：留着最后一个错误的内容。
+  const lastErr = useRef(err);
+  if (err) lastErr.current = err;
+  const shownErr = err ?? lastErr.current;
+
+  // 切换模式时，右边的面板从对应的方向滑进来。
+  const prevMode = useRef(mode);
+  const modeDir = useRef<"next" | "prev">("next");
+  if (prevMode.current !== mode) {
+    modeDir.current = modeOrder.indexOf(mode) > modeOrder.indexOf(prevMode.current) ? "next" : "prev";
+    prevMode.current = mode;
+  }
+
+  // 展开一个节点时，新冒出来的子节点依次滑入。
+  const [fresh, setFresh] = useState<number | null>(null);
+  useEffect(() => {
+    if (fresh === null) return;
+    const t = setTimeout(() => setFresh(null), 900);
+    return () => clearTimeout(t);
+  }, [fresh]);
+  function toggle(id: number, open: boolean) {
+    if (open) {
+      expand(expanded.filter((i) => i !== id));
+    } else {
+      setFresh(id);
+      expand([...expanded, id]);
+    }
+  }
+  const freshIndex = useMemo(() => {
+    const marks = new Map<number, number>();
+    if (fresh === null) return marks;
+    let level = -1;
+    let n = 0;
+    for (const row of r.rows) {
+      if (fresh === -1) marks.set(row.id, n++);
+      else if (level >= 0) {
+        if (row.level <= level) break;
+        marks.set(row.id, n++);
+      } else if (row.id === fresh) level = row.level;
+    }
+    return marks;
+  }, [fresh, r.rows]);
+
+  // 选中的行下面有一块高亮，换行时滑过去，而不是这里灭那里亮。
+  const glider = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const g = glider.current;
+    const box = treeScrollRef.current;
+    if (!g || !box) return;
+    const row = box.querySelector<HTMLElement>(".jx-row.current");
+    if (!row) {
+      g.style.opacity = "0";
+      return;
+    }
+    const wasHidden = g.style.opacity !== "1";
+    if (wasHidden) g.style.transition = "none";
+    g.style.opacity = "1";
+    g.style.height = `${row.offsetHeight}px`;
+    g.style.transform = `translate3d(0, ${row.offsetTop}px, 0)`;
+    if (wasHidden) {
+      void g.offsetWidth;
+      g.style.transition = "";
+    }
+  }, [selected, r.rows, active]);
+
   const outputLines = useMemo(
     () => (r.preview ? r.preview.split("\n").length : 0),
     [r.preview],
@@ -856,7 +936,7 @@ function Workspace({
       if (!cur || cur.count === 0) return;
       e.preventDefault();
       if (!expanded.includes(cur.id)) {
-        expand([...expanded, cur.id]);
+        toggle(cur.id, false);
       } else if (r.rows[idx + 1] && r.rows[idx + 1]!.level > cur.level) {
         inspect(r.rows[idx + 1]!.id);
       }
@@ -879,51 +959,41 @@ function Workspace({
 
   return (
     <section class="jx-work" hidden={!active}>
-      <div class="jx-tools">
-        <SlidingModes mode={mode} modes={modes} onChange={setMode} />
-        <div class="jx-actions">
-          {canJsonTransform && (
-            <SlidingSwitch
-              checked={autoEscape}
-              label="自动转义"
-              title="解析粘贴文本中的换行和 Markdown 转义，同时保留源码"
-              onChange={(checked) => {
-                setAutoEscape(checked);
-                select(0);
-                setDetailPage(0);
-                setPages({});
-                expand([0]);
-              }}
-            />
-          )}
-          <Btn
-            small
-            title="复制当前结果"
-            disabled={busy || !!err || !text.length}
-            onClick={() => void full("copy")}
-          >
-            {copiedTag === "toolbar-copy" ? (
-              <Check size={14} class="jx-ok-pop" />
-            ) : (
-              <Copy size={14} />
-            )}
-            复制
-          </Btn>
-          <Btn
-            small
-            primary
-            title="保存当前结果到文件"
-            disabled={busy || !!err || !text.length}
-            onClick={() => void full("save")}
-          >
-            <Save size={14} />
-            保存
-          </Btn>
-        </div>
-      </div>
+      {active &&
+        slot &&
+        createPortal(
+          <>
+            <SlidingModes mode={mode} modes={modes} onChange={setMode} />
+            <span class="jx-chrome-sep" aria-hidden="true" />
+            <div class="jx-actions">
+              <button
+                type="button"
+                class="jx-glass-btn"
+                title="复制当前结果"
+                disabled={busy || !!err || !text.length}
+                onClick={() => void full("copy")}
+              >
+                {copiedTag === "toolbar-copy" ? <Check size={14} class="jx-ok-pop" /> : <Copy size={14} />}
+                <span>复制</span>
+              </button>
+              <button
+                type="button"
+                class="jx-glass-btn is-primary"
+                title="保存当前结果到文件"
+                disabled={busy || !!err || !text.length}
+                onClick={() => void full("save")}
+              >
+                <Save size={14} />
+                <span>保存</span>
+              </button>
+            </div>
+          </>,
+          slot,
+        )}
 
       <div
-        class="jx-stage"
+        class={"jx-stage" + (busy ? " is-busy" : "")}
+        data-dir={modeDir.current}
         style={{
           "--jx-col-left": `${colRatio}fr`,
           "--jx-col-right": `${1 - colRatio}fr`,
@@ -936,20 +1006,21 @@ function Workspace({
             </span>
             <span class="jx-head-title">源码</span>
             {!text.trim() ? (
-              <span class="jx-status-pill is-idle">空白</span>
+              <span class="jx-status-pill is-idle" key="idle">空白</span>
             ) : err ? (
               <button
                 type="button"
+                key="err"
                 class="jx-status-pill is-err"
                 title="跳转到错误位置"
                 onClick={() => jump(err.offset, err.end)}
               >
                 <AlertTriangle size={11} />第 {err.line} 行有误
               </button>
-            ) : busy ? (
-              <span class="jx-status-pill is-idle">解析中…</span>
+            ) : busy && !r.rows.length && !r.preview ? (
+              <span class="jx-status-pill is-idle" key="busy">解析中…</span>
             ) : (
-              <span class="jx-status-pill is-ok">
+              <span class="jx-status-pill is-ok" key="ok">
                 <CheckCircle2 size={11} />
                 {canJsonTransform
                   ? `${r.count.toLocaleString()} 节点`
@@ -957,6 +1028,20 @@ function Workspace({
               </span>
             )}
             <div class="jx-head-tools">
+              {canJsonTransform && (
+                <SlidingSwitch
+                  checked={autoEscape}
+                  label="自动转义"
+                  title="解析粘贴文本中的换行和 Markdown 转义，同时保留源码"
+                  onChange={(checked) => {
+                    setAutoEscape(checked);
+                    select(0);
+                    setDetailPage(0);
+                    setPages({});
+                    expand([0]);
+                  }}
+                />
+              )}
               {canJsonTransform && (
                 <button
                   type="button"
@@ -985,60 +1070,46 @@ function Workspace({
             </div>
           </header>
           <div class="jx-editor" ref={mount} />
-          {err && (
-            <div class="jx-diagnostic" role="alert">
-              <button
-                type="button"
-                class="jx-err"
-                onClick={() =>
-                  jump(err.offset, Math.min(text.length, err.end || err.offset))
-                }
-              >
-                <span class="jx-err-badge">
-                  <Crosshair size={12} />L{err.line}:{err.column}
-                </span>
-                <div class="jx-err-body">
-                  <span class="jx-err-title">
-                    第 {err.line} 行，第 {err.column} 列 · {err.message}
+          <div class={"jx-diag-wrap" + (err ? " is-open" : "")} inert={!err}>
+            {shownErr && (
+              <div class="jx-diagnostic" role={err ? "alert" : undefined}>
+                <button
+                  type="button"
+                  class="jx-err"
+                  onClick={() => jump(shownErr.offset, Math.min(text.length, shownErr.end || shownErr.offset))}
+                >
+                  <span class="jx-err-badge">
+                    <Crosshair size={12} />L{shownErr.line}:{shownErr.column}
                   </span>
-                  {err.hint && <span class="jx-err-hint">{err.hint}</span>}
+                  <div
+                    class="jx-err-body"
+                    title={`第 ${shownErr.line} 行，第 ${shownErr.column} 列：${shownErr.message}${shownErr.hint ? "\n" + shownErr.hint : ""}`}
+                  >
+                    <span class="jx-err-title">{shownErr.message}</span>
+                    {shownErr.hint && <span class="jx-err-hint">{shownErr.hint}</span>}
+                  </div>
+                </button>
+                <div class="jx-diag-actions">
+                  {shownErr.fix && (
+                    <button type="button" class="jx-glass-btn" onClick={() => applyFix(shownErr.fix!)}>
+                      {shownErr.fix.label}
+                    </button>
+                  )}
+                  {((shownErr.repairAllCount ?? 0) > 1 || (shownErr.repairAll && shownErr.repairAllCount === undefined)) && (
+                    <button
+                      type="button"
+                      class="jx-glass-btn is-primary"
+                      title="一处一处自动修复，直到 JSON 合法"
+                      onClick={() => void repairAll()}
+                    >
+                      <Wrench size={12} />
+                      修复全部{shownErr.repairAllCount ? ` (${shownErr.repairAllCount})` : ""}
+                    </button>
+                  )}
                 </div>
-              </button>
-              <div class="jx-diag-actions">
-                {err.fix && (
-                  <Btn
-                    small
-                    onClick={() => {
-                      const fix = err.fix!;
-                      editor.current?.dispatch({
-                        changes: {
-                          from: fix.from,
-                          to: fix.to,
-                          insert: fix.insert,
-                        },
-                        selection: { anchor: fix.from + fix.insert.length },
-                        scrollIntoView: true,
-                      });
-                      editor.current?.focus();
-                    }}
-                  >
-                    {err.fix.label}
-                  </Btn>
-                )}
-                {err.repairAllCount && err.repairAllCount > 1 && (
-                  <Btn
-                    small
-                    primary
-                    title="自动修复所有可修复的语法问题"
-                    onClick={() => void repairAll()}
-                  >
-                    <Wrench size={12} />
-                    修复全部 ({err.repairAllCount})
-                  </Btn>
-                )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </section>
 
         <Splitter
@@ -1050,7 +1121,7 @@ function Workspace({
 
         {mode === "tree" ? (
           <div
-            class={"jx-explorer" + (collapsed ? " is-folded" : "")}
+            class={"jx-explorer jx-enter" + (collapsed ? " is-folded" : "")}
             key="tree-stage"
             style={{
               "--jx-exp-top": `${explorerRatio}fr`,
@@ -1102,10 +1173,12 @@ function Workspace({
                 onScroll={() => menu && setMenu(null)}
                 onKeyDown={onTreeKeyDown}
               >
+                <span class="jx-glider" aria-hidden="true" ref={glider} />
                 {r.rows.map((n) => {
                   const isOpen = expanded.includes(n.id);
                   const isSelected = selected === n.id;
                   const rowCopyTag = `row-${n.id}`;
+                  const freshAt = freshIndex.get(n.id);
                   return (
                     <div key={n.id}>
                       <div
@@ -1113,10 +1186,12 @@ function Workspace({
                         class={
                           "jx-row" +
                           (isSelected ? " current" : "") +
-                          (menu?.row.id === n.id ? " is-menu" : "")
+                          (menu?.row.id === n.id ? " is-menu" : "") +
+                          (freshAt !== undefined ? " is-fresh" : "")
                         }
                         style={{
                           paddingLeft: 8 + Math.min(n.level, 8) * 16,
+                          "--i": Math.min(freshAt ?? 0, 16),
                         }}
                         onContextMenu={(e) => {
                           e.preventDefault();
@@ -1138,13 +1213,7 @@ function Workspace({
                             type="button"
                             class={"jx-chev" + (isOpen ? " is-open" : "")}
                             aria-label={(isOpen ? "折叠 " : "展开 ") + n.key}
-                            onClick={() =>
-                              expand(
-                                isOpen
-                                  ? expanded.filter((i) => i !== n.id)
-                                  : [...expanded, n.id],
-                              )
-                            }
+                            onClick={() => toggle(n.id, isOpen)}
                           >
                             <ChevronRight size={13} />
                           </button>
@@ -1166,13 +1235,7 @@ function Workspace({
                             inspect(n.id);
                           }}
                           onDblClick={() => {
-                            if (n.count > 0) {
-                              expand(
-                                isOpen
-                                  ? expanded.filter((i) => i !== n.id)
-                                  : [...expanded, n.id],
-                              );
-                            }
+                            if (n.count > 0) toggle(n.id, isOpen);
                           }}
                           title={`${n.key} (${kindLabels[n.kind]})`}
                         >
@@ -1342,11 +1405,11 @@ function Workspace({
                             <th aria-label="操作" />
                           </tr>
                         </thead>
-                        <tbody>
-                          {r.entries?.map((item) => {
+                        <tbody key={r.detail.id}>
+                          {r.entries?.map((item, index) => {
                             const cellTag = `cell-${item.id}`;
                             return (
-                              <tr key={item.id}>
+                              <tr key={item.id} style={{ "--i": Math.min(index, 14) }}>
                                 <th title={item.key}>{item.key}</th>
                                 <td class={"jx-v-" + item.kind}>
                                   {item.count > 0 && item.id !== selected ? (
@@ -1413,7 +1476,7 @@ function Workspace({
             </section>
           </div>
         ) : (
-          <section class="jx-card jx-output-panel" key={`out-${mode}`}>
+          <section class="jx-card jx-output-panel jx-enter" key={`out-${mode}`}>
             <header class="jx-card-head">
               <span class="jx-head-icon is-output">{modeIcon(mode)}</span>
               <span class="jx-head-title">{modes[mode]}结果</span>
@@ -1453,25 +1516,9 @@ function Workspace({
                   第 {err.line} 行，第 {err.column} 列：{err.message}
                 </p>
                 {err.fix && (
-                  <Btn
-                    small
-                    primary
-                    onClick={() => {
-                      const fix = err.fix!;
-                      editor.current?.dispatch({
-                        changes: {
-                          from: fix.from,
-                          to: fix.to,
-                          insert: fix.insert,
-                        },
-                        selection: { anchor: fix.from + fix.insert.length },
-                        scrollIntoView: true,
-                      });
-                      editor.current?.focus();
-                    }}
-                  >
+                  <button type="button" class="jx-glass-btn is-primary" onClick={() => applyFix(err.fix!)}>
                     {err.fix.label}
-                  </Btn>
+                  </button>
                 )}
               </div>
             ) : (

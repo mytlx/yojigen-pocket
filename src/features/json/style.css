@@ -1,77 +1,107 @@
-/* JSON Studio：全新靛蓝×电光紫（亮色暖白瓷 / 暗色午夜黑曜石）设计体系。 */
+/*
+ * JSON 工具：液态玻璃。
+ *
+ * 和应用其他地方一样，玻璃材质由系统窗口提供，页面不铺不透明的底色：卡片是半透明的玻璃片，
+ * 顶边一道高光、四周一圈细边，背后一层缓慢漂移的强调色光晕，让玻璃有东西可以“折射”。
+ * 颜色跟随应用的强调色（设置 → 外观）。动效用回弹的弹簧曲线（shared/motion.css）。
+ */
 .jx {
-  --jx-bg: #f1f2f9;
-  --jx-surface: rgba(255, 255, 255, 0.94);
-  --jx-surface-soft: rgba(255, 255, 255, 0.72);
-  --jx-surface-code: #fafbfe;
-  --jx-ink: #3730a3;
-  --jx-accent: #5b50f0;
-  --jx-accent-2: #8b5cf6;
-  --jx-accent-rgb: 91, 80, 240;
-  --jx-grad: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-  --jx-wash: rgba(91, 80, 240, 0.09);
-  --jx-wash-strong: rgba(91, 80, 240, 0.15);
-  --jx-border: rgba(79, 70, 229, 0.13);
-  --jx-border-strong: rgba(79, 70, 229, 0.24);
-  --jx-shadow: 0 8px 26px -10px rgba(30, 27, 75, 0.11), 0 1px 3px rgba(30, 27, 75, 0.05);
-  --jx-key: #4338ca;
-  --jx-string: #059669;
-  --jx-number: #ea580c;
-  --jx-literal: #c026d3;
-  --jx-null: #64748b;
-  --jx-ok: #059669;
-  --jx-ok-bg: rgba(16, 185, 129, 0.13);
-  --jx-err: #e11d48;
-  --jx-err-bg: rgba(225, 29, 72, 0.08);
-  --jx-err-border: rgba(225, 29, 72, 0.25);
+  --jx-accent: var(--accent);
+  --jx-accent-rgb: var(--accent-rgb);
+  --jx-glass: rgba(255, 255, 255, 0.4);
+  --jx-glass-strong: rgba(255, 255, 255, 0.66);
+  --jx-glass-raised: rgba(255, 255, 255, 0.92);
+  --jx-track: rgba(16, 18, 24, 0.055);
+  --jx-edge: rgba(255, 255, 255, 0.9);
+  --jx-rim: rgba(16, 18, 24, 0.075);
+  --jx-divider: rgba(16, 18, 24, 0.07);
+  --jx-shadow: 0 18px 36px -22px rgba(16, 24, 48, 0.32), 0 2px 8px -4px rgba(16, 24, 48, 0.1);
+  --jx-sheen: rgba(255, 255, 255, 0.55);
+  --jx-wash: rgba(var(--accent-rgb), 0.1);
+  --jx-wash-strong: rgba(var(--accent-rgb), 0.17);
+  --jx-key: color-mix(in srgb, var(--accent) 72%, #16181d);
+  --jx-string: #11805a;
+  --jx-number: #c25409;
+  --jx-literal: #9b3fc4;
+  --jx-null: #6b7280;
+  --jx-punct: rgba(16, 18, 24, 0.42);
+  --jx-ok: var(--ok);
+  --jx-ok-rgb: 24, 134, 75;
+  --jx-err: var(--danger);
+  --jx-err-rgb: 212, 49, 43;
+  --jx-spring: var(--spring);
+  --jx-soft: var(--spring-soft);
 }
-
 :root[data-theme="dark"] .jx {
-  --jx-bg: #0c0f1a;
-  --jx-surface: rgba(20, 24, 39, 0.94);
-  --jx-surface-soft: rgba(24, 29, 48, 0.76);
-  --jx-surface-code: #101422;
-  --jx-ink: #e0e7ff;
-  --jx-accent: #818cf8;
-  --jx-accent-2: #c084fc;
-  --jx-accent-rgb: 129, 140, 248;
-  --jx-grad: linear-gradient(135deg, #6366f1 0%, #9333ea 100%);
-  --jx-wash: rgba(129, 140, 248, 0.14);
-  --jx-wash-strong: rgba(129, 140, 248, 0.22);
-  --jx-border: rgba(148, 163, 255, 0.14);
-  --jx-border-strong: rgba(148, 163, 255, 0.28);
-  --jx-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.65), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --jx-key: #93c5fd;
-  --jx-string: #6ee7b7;
-  --jx-number: #fdba74;
-  --jx-literal: #f0abfc;
-  --jx-null: #94a3b8;
-  --jx-ok: #34d399;
-  --jx-ok-bg: rgba(52, 211, 153, 0.15);
-  --jx-err: #fb7185;
-  --jx-err-bg: rgba(251, 113, 133, 0.12);
-  --jx-err-border: rgba(251, 113, 133, 0.3);
+  --jx-glass: rgba(255, 255, 255, 0.045);
+  --jx-glass-strong: rgba(255, 255, 255, 0.085);
+  --jx-glass-raised: rgba(255, 255, 255, 0.16);
+  --jx-track: rgba(0, 0, 0, 0.22);
+  --jx-edge: rgba(255, 255, 255, 0.17);
+  --jx-rim: rgba(255, 255, 255, 0.075);
+  --jx-divider: rgba(255, 255, 255, 0.07);
+  --jx-shadow: 0 20px 40px -22px rgba(0, 0, 0, 0.75), 0 2px 8px -4px rgba(0, 0, 0, 0.45);
+  --jx-sheen: rgba(255, 255, 255, 0.12);
+  --jx-wash: rgba(var(--accent-rgb), 0.16);
+  --jx-wash-strong: rgba(var(--accent-rgb), 0.26);
+  --jx-key: color-mix(in srgb, var(--accent) 45%, #ffffff);
+  --jx-string: #7ee2b0;
+  --jx-number: #ffb77a;
+  --jx-literal: #e2a6ff;
+  --jx-null: #9aa4b2;
+  --jx-punct: rgba(255, 255, 255, 0.4);
+  --jx-ok-rgb: 79, 209, 139;
+  --jx-err-rgb: 255, 122, 112;
+}
+/* 系统没有玻璃材质、或者要求减少透明：卡片换成实底，清晰优先。 */
+:root[data-glass="off"] .jx {
+  --jx-glass: var(--card-solid);
+  --jx-glass-strong: var(--card-solid);
 }
 
+/* ---------- 页面 ---------- */
 .jx.fx-page {
+  container: jxpage / inline-size;
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  padding: 10px 12px 12px;
-  background:
-    radial-gradient(65% 55% at 0% 0%, rgba(99, 102, 241, 0.14), transparent 60%),
-    radial-gradient(55% 55% at 100% 100%, rgba(236, 72, 153, 0.09), transparent 62%),
-    var(--jx-bg);
+  padding: 12px 14px 14px;
+  background: transparent;
 }
-
-:root[data-theme="dark"] .jx.fx-page {
+/* 背后的光：两团强调色的柔光缓慢漂移，玻璃卡片透过它们有一点流动感。 */
+.jx.fx-page::before {
+  content: "";
+  position: absolute;
+  inset: -25%;
+  z-index: -1;
+  pointer-events: none;
   background:
-    radial-gradient(65% 55% at 0% 0%, rgba(124, 58, 237, 0.22), transparent 60%),
-    radial-gradient(55% 55% at 100% 100%, rgba(56, 189, 248, 0.12), transparent 62%),
-    var(--jx-bg);
+    radial-gradient(32% 28% at 18% 14%, rgba(var(--accent-rgb), 0.16), transparent 70%),
+    radial-gradient(30% 34% at 86% 82%, rgba(var(--accent-rgb), 0.1), transparent 70%),
+    radial-gradient(26% 22% at 70% 18%, rgba(56, 189, 248, 0.07), transparent 70%);
+  animation: jx-ambient 22s ease-in-out infinite alternate;
+}
+:root[data-theme="dark"] .jx.fx-page::before {
+  background:
+    radial-gradient(32% 28% at 18% 14%, rgba(var(--accent-rgb), 0.24), transparent 70%),
+    radial-gradient(30% 34% at 86% 82%, rgba(var(--accent-rgb), 0.15), transparent 70%),
+    radial-gradient(26% 22% at 70% 18%, rgba(56, 189, 248, 0.1), transparent 70%);
+}
+@keyframes jx-ambient {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-1%, 2%, 0) scale(1.02);
+  }
 }
 
 .jx button,
@@ -80,348 +110,400 @@
   font: inherit;
   color: inherit;
 }
+.jx button {
+  -webkit-tap-highlight-color: transparent;
+}
 .jx button:focus-visible {
-  outline: 2px solid var(--jx-accent);
+  outline: 2px solid rgba(var(--accent-rgb), 0.7);
   outline-offset: 2px;
 }
-
-/* ---------- 顶部 Studio 标题与多文档滑块标签栏 ---------- */
-.jx-chrome {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
+.jx ::selection {
+  background: rgba(var(--accent-rgb), 0.24);
 }
 
-.jx-brand {
+/* 细一点的滚动条，不抢眼。 */
+.jx ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.jx ::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 99px;
+  background: rgba(127, 127, 127, 0.32);
+  background-clip: padding-box;
+}
+.jx ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(127, 127, 127, 0.5);
+}
+.jx ::-webkit-scrollbar-track,
+.jx ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---------- 玻璃按钮（复制、保存、修复） ---------- */
+.jx-glass-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  flex: none;
-  padding-left: 2px;
-}
-.jx-brand-badge {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--jx-grad);
-  color: #fff;
-  box-shadow: 0 3px 10px rgba(var(--jx-accent-rgb), 0.36);
-}
-.jx-brand-title {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  background: var(--jx-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-:root[data-theme="dark"] .jx-brand-title {
-  background: linear-gradient(135deg, #c7d2fe, #e9d5ff);
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-.jx-chrome-sep {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  background: var(--jx-border-strong);
-}
-
-.jx-tabs {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 2px;
-  scrollbar-width: none;
-}
-.jx-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.jx-tabs-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 10px;
-  background: var(--jx-surface);
-  border: 1px solid var(--jx-border-strong);
-  box-shadow: 0 3px 12px -3px rgba(var(--jx-accent-rgb), 0.2);
-  pointer-events: none;
-  transition:
-    transform var(--dur) var(--spring),
-    width var(--dur) var(--spring),
-    height var(--dur) var(--spring),
-    opacity var(--dur-fast);
-}
-
-.jx-tab {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
+  justify-content: center;
   gap: 6px;
-  flex: none;
-  height: 29px;
-  padding: 0 7px 0 10px;
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
   border-radius: 10px;
-  color: var(--text-2);
-  transition: color var(--dur-fast);
-}
-.jx-tab:hover:not(.current) {
-  color: var(--text);
-  background: var(--jx-surface-soft);
-}
-.jx-tab.current {
-  color: var(--jx-ink);
+  overflow: hidden;
+  background: var(--jx-glass-strong);
+  box-shadow: 0 4px 12px -8px rgba(16, 24, 48, 0.35), inset 0 0 0 0.5px var(--jx-rim), inset 0 1px 0 var(--jx-edge);
+  font-size: 12px;
   font-weight: 600;
-}
-
-.jx-tab-dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--text-3);
-  opacity: 0.45;
+  white-space: nowrap;
+  cursor: pointer;
   transition:
+    transform var(--dur) var(--jx-spring),
     background var(--dur-fast),
     box-shadow var(--dur-fast),
     opacity var(--dur-fast);
 }
-.jx-tab-dot.is-valid {
-  background: var(--jx-ok);
-  opacity: 1;
-  box-shadow: 0 0 0 2.5px var(--jx-ok-bg);
+/* 掠过的一道光 */
+.jx-glass-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, var(--jx-sheen) 50%, transparent 70%);
+  transform: translateX(-120%);
+  pointer-events: none;
 }
-.jx-tab-dot.is-error {
-  background: var(--jx-err);
-  opacity: 1;
-  box-shadow: 0 0 0 2.5px var(--jx-err-bg);
+.jx-glass-btn:hover:not(:disabled) {
+  background: var(--jx-glass-raised);
+  transform: translateY(-1px);
 }
-
-.jx-tab button {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
+.jx-glass-btn:hover:not(:disabled)::after {
+  transform: translateX(120%);
+  transition: transform 700ms var(--ease-out);
 }
-.jx-tab-label {
-  max-width: 13em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  line-height: 27px;
+.jx-glass-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.95);
+  transition-duration: 90ms;
 }
-.jx-tab input {
-  width: 7.5em;
-  height: 21px;
-  padding: 0 6px;
-  border: 1px solid var(--jx-accent);
-  border-radius: 6px;
-  background: var(--jx-bg);
-  outline: 0;
-  font-size: 12px;
+.jx-glass-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
 }
-
-.jx-tab-act {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  color: var(--text-3);
-  opacity: 0.72;
-  transition:
-    background var(--dur-fast),
-    color var(--dur-fast),
-    opacity var(--dur-fast);
+.jx-glass-btn.is-primary {
+  color: #fff;
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.96), rgba(var(--accent-rgb), 0.82));
+  box-shadow:
+    0 8px 18px -8px rgba(var(--accent-rgb), 0.75),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
 }
-.jx-tab-act:hover {
-  background: var(--jx-wash);
-  color: var(--jx-accent);
-  opacity: 1;
+.jx-glass-btn.is-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 1), rgba(var(--accent-rgb), 0.88));
+  box-shadow:
+    0 10px 22px -8px rgba(var(--accent-rgb), 0.85),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
-.jx-tab-act.is-close:hover {
-  color: var(--jx-err);
-  background: var(--jx-err-bg);
+.jx-glass-btn.is-primary::after {
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
 }
 
-.jx-tab-add {
-  position: relative;
-  z-index: 1;
-  display: inline-grid;
-  place-items: center;
+.jx-ok-pop {
+  color: var(--jx-ok);
+  animation: q-bob 420ms var(--jx-spring);
+}
+
+/* ---------- 顶栏：标签 + 模式 + 操作 ---------- */
+.jx-chrome {
   flex: none;
-  width: 27px;
-  height: 27px;
-  margin-left: 2px;
-  border: 1px dashed var(--jx-border-strong);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-  transition:
-    background var(--dur-fast),
-    border-color var(--dur-fast),
-    color var(--dur-fast),
-    transform var(--dur) var(--spring);
-}
-.jx-tab-add:hover {
-  background: var(--jx-wash);
-  border-color: var(--jx-accent);
-  color: var(--jx-accent);
-}
-.jx-tab-add:active {
-  transform: scale(0.9);
-}
-
-/* ---------- 工作区 & 悬浮命令坞 ---------- */
-.jx-work {
   display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  gap: 9px;
-  animation: jx-fade-up var(--dur) var(--ease-out);
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 36px;
 }
-.jx-work[hidden] {
+.jx-chrome-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.jx-chrome-tools:empty {
   display: none;
 }
-
-.jx-tools {
+.jx-chrome-sep {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: 13px;
-  background: var(--jx-surface-soft);
-  border: 1px solid var(--jx-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    0 4px 16px -8px rgba(30, 27, 75, 0.12);
-  backdrop-filter: blur(10px);
+  width: 1px;
+  height: 18px;
+  background: var(--line-strong);
+  opacity: 0.7;
 }
-:root[data-theme="dark"] .jx-tools {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 6px 20px -8px rgba(0, 0, 0, 0.55);
-}
-
-/* 滑动渐变模式切换 */
-.jx-modes {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
-  max-width: 100%;
-  padding: 3px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--jx-wash) 70%, var(--well));
-}
-.jx-modes-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 8px;
-  background: var(--jx-grad);
-  box-shadow: 0 3px 12px rgba(var(--jx-accent-rgb), 0.36);
-  pointer-events: none;
-  transition:
-    transform var(--dur) var(--spring),
-    width var(--dur) var(--spring),
-    height var(--dur) var(--spring),
-    opacity var(--dur-fast);
-}
-.jx-modes button {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-2);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--dur-fast);
-}
-.jx-mode-ic {
-  display: inline-flex;
-  align-items: center;
-  opacity: 0.78;
-}
-.jx-modes button:hover:not([aria-pressed="true"]) {
-  color: var(--text);
-}
-.jx-modes button[aria-pressed="true"] {
-  color: #fff;
-  font-weight: 600;
-}
-.jx-modes button[aria-pressed="true"] .jx-mode-ic {
-  opacity: 1;
-}
-
 .jx-actions {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.jx-actions .ui-btn,
-.jx-diag-actions .ui-btn {
-  border-radius: 9px;
-}
-.jx-actions .ui-btn.is-primary,
-.jx-diag-actions .ui-btn.is-primary,
-.jx-empty-card .ui-btn.is-primary {
-  background: var(--jx-grad);
-  color: #fff;
-  box-shadow: 0 3px 12px rgba(var(--jx-accent-rgb), 0.34);
-}
-.jx-actions .ui-btn.is-primary:hover:not(:disabled),
-.jx-diag-actions .ui-btn.is-primary:hover:not(:disabled),
-.jx-empty-card .ui-btn.is-primary:hover:not(:disabled) {
-  background: var(--jx-grad);
-  filter: brightness(1.08);
-}
-.jx-actions .ui-btn.is-primary:disabled {
-  opacity: 0.48;
-  filter: grayscale(0.35);
-  box-shadow: none;
-}
 
-/* 滑动胶囊开关 */
-.jx-switch-pill {
+/* 标签 */
+.jx-tabs {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 120px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.jx-tabs::-webkit-scrollbar {
+  display: none;
+}
+/* 液体一样的选中块：往哪边移，哪边的边先到，另一边跟上来（由 sliding.tsx 设置过渡）。 */
+.jx-tabs-thumb,
+.jx-modes-thumb,
+.jx-searchmodes-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 10px;
+  pointer-events: none;
+  background: var(--jx-glass-raised);
+  box-shadow:
+    0 6px 16px -8px rgba(16, 24, 48, 0.35),
+    0 1px 2px rgba(16, 24, 48, 0.08),
+    inset 0 0 0 0.5px var(--jx-rim),
+    inset 0 1px 0 var(--jx-edge);
+  opacity: 0;
+}
+.jx-tab {
+  position: relative;
+  z-index: 1;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 8px 0 4px;
+  height: 30px;
+  padding: 0 6px 0 11px;
+  border-radius: 10px;
+  color: var(--text-2);
+  transition:
+    color var(--dur-fast),
+    background var(--dur-fast);
+  animation: jx-tab-in 420ms var(--jx-spring) both;
+}
+.jx-tab:hover:not(.current) {
+  background: var(--hover);
+}
+.jx-tab.current {
+  color: var(--text);
+}
+.jx-tab-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition:
+    background var(--dur),
+    box-shadow var(--dur),
+    transform var(--dur) var(--jx-spring);
+}
+.jx-tab-dot.is-empty {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+.jx-tab-dot.is-valid {
+  background: var(--jx-ok);
+  box-shadow: 0 0 0 3px rgba(var(--jx-ok-rgb), 0.16);
+}
+.jx-tab-dot.is-error {
+  background: var(--jx-err);
+  animation: jx-dot-alert 1.8s ease-in-out infinite;
+}
+@keyframes jx-dot-alert {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(var(--jx-err-rgb), 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(var(--jx-err-rgb), 0);
+  }
+}
+.jx-tab-label {
+  max-width: 14em;
+  overflow: hidden;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.jx-tab input {
+  width: 9em;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  outline: 0;
+  background: var(--jx-track);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.6);
+  font-size: 12.5px;
+  font-weight: 600;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.jx-tab-act {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.8);
+  transition:
+    opacity var(--dur-fast),
+    transform var(--dur) var(--jx-spring),
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.jx-tab:hover .jx-tab-act,
+.jx-tab.current .jx-tab-act,
+.jx-tab-act:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+.jx-tab-act:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.jx-tab-act.is-close:hover {
+  background: rgba(var(--jx-err-rgb), 0.12);
+  color: var(--jx-err);
+}
+.jx-tab-add {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    transform var(--dur-slow) var(--jx-spring),
+    background var(--dur-fast),
+    color var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.jx-tab-add:hover {
+  background: var(--jx-glass-raised);
+  box-shadow: 0 4px 12px -6px rgba(16, 24, 48, 0.3), inset 0 0 0 0.5px var(--jx-rim);
+  color: var(--jx-accent);
+  transform: rotate(90deg);
+}
+.jx-tab-add:active {
+  transform: rotate(90deg) scale(0.88);
+}
+@keyframes jx-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.86);
+  }
+}
+
+/* 模式切换 */
+.jx-modes,
+.jx-searchmodes {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--jx-track);
+  box-shadow: inset 0 0 0 0.5px var(--jx-rim), inset 0 1px 2px rgba(16, 24, 48, 0.06);
+}
+.jx-modes button,
+.jx-searchmodes button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 10px;
   background: transparent;
   color: var(--text-2);
   font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast),
+    transform var(--dur) var(--jx-spring);
+}
+.jx-modes button:hover:not([aria-pressed="true"]),
+.jx-searchmodes button:hover:not([aria-pressed="true"]):not(:disabled) {
+  color: var(--text);
+}
+.jx-modes button:active,
+.jx-searchmodes button:active:not(:disabled) {
+  transform: scale(0.94);
+  transition-duration: 90ms;
+}
+.jx-modes button[aria-pressed="true"],
+.jx-searchmodes button[aria-pressed="true"] {
+  color: var(--jx-accent);
+}
+:root[data-theme="dark"] .jx-modes button[aria-pressed="true"],
+:root[data-theme="dark"] .jx-searchmodes button[aria-pressed="true"] {
+  color: var(--text);
+}
+.jx-mode-ic {
+  display: inline-flex;
+  transition: transform var(--dur-slow) var(--jx-spring);
+}
+.jx-modes button[aria-pressed="true"] .jx-mode-ic {
+  transform: scale(1.12) rotate(-6deg);
+}
+.jx-searchmodes button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 开关 */
+.jx-switch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 9px 0 4px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -429,365 +511,781 @@
     color var(--dur-fast);
 }
 .jx-switch-pill:hover {
-  background: var(--jx-wash);
+  background: var(--hover);
   color: var(--text);
 }
 .jx-switch-track {
   position: relative;
+  flex: none;
   width: 30px;
-  height: 17px;
-  border-radius: 999px;
-  background: var(--line-strong);
-  transition: background var(--dur-fast);
+  height: 18px;
+  border-radius: 99px;
+  background: rgba(127, 127, 127, 0.3);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: background var(--dur) var(--ease-out);
+}
+.jx-switch-pill.is-on .jx-switch-track {
+  background: var(--jx-accent);
 }
 .jx-switch-knob {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 13px;
-  height: 13px;
-  border-radius: 999px;
+  width: 14px;
+  height: 14px;
+  border-radius: 99px;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
   transition:
-    transform var(--dur) var(--spring),
-    width var(--dur) var(--spring);
-}
-.jx-switch-pill:active .jx-switch-knob {
-  width: 16px;
-}
-.jx-switch-pill.is-on .jx-switch-track {
-  background: var(--jx-grad);
+    transform var(--dur-slow) var(--jx-spring),
+    width var(--dur) var(--jx-spring);
 }
 .jx-switch-pill.is-on .jx-switch-knob {
-  transform: translateX(13px);
+  transform: translateX(12px);
+}
+/* 按住时旋钮被“压扁”拉长一点 */
+.jx-switch-pill:active .jx-switch-knob {
+  width: 18px;
 }
 .jx-switch-pill.is-on:active .jx-switch-knob {
-  transform: translateX(10px);
-}
-.jx-switch-pill.is-on {
-  color: var(--jx-ink);
-  font-weight: 500;
+  transform: translateX(8px);
 }
 
-/* ---------- 双栏非对称 Studio 主舞台 & 垂直堆叠节点探索器 ---------- */
+/* ---------- 工作区 ---------- */
+.jx-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.jx-work[hidden] {
+  display: none;
+}
 .jx-stage {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns:
-    minmax(0, var(--jx-col-left)) 9px minmax(0, var(--jx-col-right));
+  grid-template-columns: minmax(0, var(--jx-col-left)) 10px minmax(0, var(--jx-col-right));
   grid-template-rows: minmax(0, 1fr);
-  align-items: stretch;
 }
-
 .jx-explorer {
   min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows:
-    minmax(0, var(--jx-exp-top)) 9px minmax(0, var(--jx-exp-bottom));
-  animation: jx-stage-in var(--dur) var(--ease-out);
+  grid-template-rows: minmax(0, var(--jx-exp-top)) 10px minmax(0, var(--jx-exp-bottom));
 }
 .jx-explorer.is-folded {
-  grid-template-rows: minmax(0, 1fr) 38px;
-  row-gap: 8px;
+  grid-template-rows: minmax(0, 1fr) 0 42px;
+  row-gap: 0;
+}
+.jx-explorer.is-folded > .jx-inspector {
+  margin-top: 10px;
 }
 
-.jx-output-panel {
-  animation: jx-stage-in var(--dur) var(--ease-out);
-}
-
-.jx-splitter {
-  display: grid;
-  place-items: center;
-  cursor: col-resize;
-  touch-action: none;
-}
-.jx-splitter::after {
-  content: "";
-  width: 3px;
-  height: 32px;
-  border-radius: 99px;
-  background: var(--jx-border-strong);
-  transition:
-    background var(--dur-fast),
-    height var(--dur) var(--spring),
-    width var(--dur) var(--spring),
-    box-shadow var(--dur-fast);
-}
-.jx-splitter:hover::after,
-.jx-splitter:focus-visible::after,
-.jx-splitter:active::after {
-  background: var(--jx-accent);
-  height: 52px;
-  box-shadow: 0 0 10px rgba(var(--jx-accent-rgb), 0.45);
-}
-
-.jx-splitter.is-horizontal {
-  cursor: row-resize;
-}
-.jx-splitter.is-horizontal::after {
-  width: 38px;
-  height: 3px;
-}
-.jx-splitter.is-horizontal:hover::after,
-.jx-splitter.is-horizontal:focus-visible::after,
-.jx-splitter.is-horizontal:active::after {
-  width: 60px;
-  height: 3px;
-}
-
-/* ---------- 悬浮玻璃卡片 ---------- */
+/* ---------- 玻璃卡片 ---------- */
 .jx-card {
+  container: jxcard / inline-size;
   position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
-  border: 1px solid var(--jx-border);
-  background: var(--jx-surface);
-  box-shadow: var(--jx-shadow);
   overflow: hidden;
-  transition: border-color var(--dur-fast);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--jx-glass-strong), var(--jx-glass) 46%);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
+  box-shadow: var(--jx-shadow), inset 0 0 0 0.5px var(--jx-rim), inset 0 1px 0 var(--jx-edge);
 }
-:root[data-theme="dark"] .jx-card {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    var(--jx-shadow);
+/* 左上角一抹斜着的高光，像光打在玻璃的弧面上。 */
+.jx-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(110% 70% at 0% 0%, var(--jx-sheen), transparent 52%);
+  opacity: 0.55;
 }
-.jx-source-panel {
-  background: var(--jx-surface-code);
+.jx-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* 第一次打开、切到这个标签：卡片依次浮上来。 */
+.jx-work:not([hidden]) .jx-source-panel {
+  animation: jx-card-in 620ms var(--jx-soft) both;
+}
+/* 右边的面板：切换模式时从对应方向滑进来。 */
+.jx-stage[data-dir="next"] .jx-enter {
+  animation: jx-slide-next 560ms var(--jx-soft) both 60ms;
+}
+.jx-stage[data-dir="prev"] .jx-enter {
+  animation: jx-slide-prev 560ms var(--jx-soft) both 60ms;
+}
+.jx-explorer.jx-enter > .jx-inspector {
+  animation: jx-card-in 620ms var(--jx-soft) both 140ms;
+}
+@keyframes jx-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+    filter: blur(6px);
+  }
+}
+@keyframes jx-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.985);
+    filter: blur(6px);
+  }
+}
+@keyframes jx-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.985);
+    filter: blur(6px);
+  }
 }
 
 .jx-card-head {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 38px;
-  padding: 0 9px 0 11px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--jx-wash) 26%, transparent);
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px 0 12px;
+  border-bottom: 0.5px solid var(--jx-divider);
 }
 .jx-inspector.is-folded .jx-card-head {
   border-bottom: 0;
 }
-
 .jx-head-icon {
+  flex: none;
   display: inline-grid;
   place-items: center;
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-}
-.jx-head-icon.is-source {
-  background: rgba(91, 80, 240, 0.14);
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.08));
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   color: var(--jx-accent);
 }
-.jx-head-icon.is-tree {
-  background: rgba(139, 92, 246, 0.15);
-  color: var(--jx-accent-2);
+:root[data-theme="dark"] .jx-head-icon {
+  color: color-mix(in srgb, var(--accent) 55%, #fff);
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
-.jx-head-icon.is-detail {
-  background: rgba(236, 72, 153, 0.14);
-  color: #db2777;
-}
-:root[data-theme="dark"] .jx-head-icon.is-detail {
-  color: #f472b6;
-}
-.jx-head-icon.is-output {
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--jx-ok);
-}
-
 .jx-head-title {
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 650;
-  color: var(--text);
   letter-spacing: -0.01em;
 }
-
-.jx-meta-chip {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--jx-wash);
-  color: var(--jx-ink);
-  font: 500 11px var(--font-mono);
-}
-
 .jx-head-tools {
-  margin-left: auto;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 3px;
-  flex: none;
+  gap: 2px;
+  min-width: 0;
+  margin-left: auto;
 }
-.jx-head-tools button:not(.jx-switch-pill) {
+.jx-head-tools > button:not(.jx-switch-pill) {
   display: inline-grid;
   place-items: center;
-  width: 25px;
-  height: 25px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 9px;
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
   transition:
     background var(--dur-fast),
     color var(--dur-fast),
-    transform var(--dur) var(--spring);
+    transform var(--dur) var(--jx-spring),
+    box-shadow var(--dur-fast);
 }
-.jx-head-tools button:not(.jx-switch-pill):hover:not(:disabled) {
-  background: var(--jx-wash);
+.jx-head-tools > button:not(.jx-switch-pill):hover:not(:disabled) {
+  background: var(--jx-glass-raised);
+  box-shadow: 0 3px 10px -6px rgba(16, 24, 48, 0.35), inset 0 0 0 0.5px var(--jx-rim);
   color: var(--jx-accent);
+  transform: translateY(-1px);
 }
-.jx-head-tools button:not(.jx-switch-pill):active:not(:disabled) {
+.jx-head-tools > button:not(.jx-switch-pill):active:not(:disabled) {
   transform: scale(0.9);
+  transition-duration: 90ms;
 }
-.jx-head-tools button:disabled {
-  opacity: 0.34;
+.jx-head-tools > button:disabled {
+  opacity: 0.35;
   cursor: default;
 }
+.jx-head-tools .jx-switch-pill {
+  margin-right: 4px;
+}
 
-.jx-status-pill {
+/* 状态小标签 */
+.jx-status-pill,
+.jx-meta-chip,
+.jx-kind-badge {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 21px;
+  height: 22px;
   padding: 0 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 99px;
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 600;
   white-space: nowrap;
+  animation: q-chip var(--dur) var(--jx-spring);
 }
-.jx-status-pill.is-idle {
-  background: var(--well);
-  color: var(--text-3);
+.jx-status-pill.is-idle,
+.jx-meta-chip {
+  background: var(--jx-track);
+  color: var(--text-2);
+}
+.jx-meta-chip {
+  font-family: var(--font-mono);
+  font-weight: 500;
 }
 .jx-status-pill.is-ok {
-  background: var(--jx-ok-bg);
+  background: rgba(var(--jx-ok-rgb), 0.13);
   color: var(--jx-ok);
 }
 .jx-status-pill.is-err {
-  background: var(--jx-err-bg);
+  background: rgba(var(--jx-err-rgb), 0.12);
   color: var(--jx-err);
   cursor: pointer;
-  animation: q-chip var(--dur) var(--spring);
+  transition: transform var(--dur) var(--jx-spring), background var(--dur-fast);
 }
 .jx-status-pill.is-err:hover {
-  filter: brightness(1.06);
+  background: rgba(var(--jx-err-rgb), 0.2);
+  transform: scale(1.04);
 }
-
 .jx-kind-badge {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 6px;
-  font: 600 10.5px var(--font-mono);
-  background: var(--well);
-  color: var(--text-2);
-}
-.jx-kind-badge.is-string {
-  color: var(--jx-string);
-  background: color-mix(in srgb, var(--jx-string) 14%, transparent);
-}
-.jx-kind-badge.is-number {
-  color: var(--jx-number);
-  background: color-mix(in srgb, var(--jx-number) 14%, transparent);
-}
-.jx-kind-badge.is-boolean {
-  color: var(--jx-literal);
-  background: color-mix(in srgb, var(--jx-literal) 14%, transparent);
-}
-.jx-kind-badge.is-object,
-.jx-kind-badge.is-array {
+  background: var(--jx-wash);
   color: var(--jx-key);
-  background: color-mix(in srgb, var(--jx-key) 14%, transparent);
+  font-family: var(--font-mono);
 }
-
+.jx-kind-badge.is-array {
+  background: rgba(var(--accent-rgb), 0.08);
+}
 .jx-path-inline {
-  flex: 1;
   min-width: 0;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--well);
-  font: 11px var(--font-mono);
-  color: var(--text-2);
+  max-width: 46%;
   overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--jx-track);
+  color: var(--text-2);
+  font: 11px var(--font-mono);
   white-space: nowrap;
+  text-overflow: ellipsis;
   user-select: text;
   -webkit-user-select: text;
 }
 
-/* ---------- CodeMirror 源码 & 输出 ---------- */
+/* 后台还在解析：右边面板顶边流过一道光，旧结果淡一点（短暂的不显示，免得闪）。 */
+.jx-tree-panel .jx-card-head::after,
+.jx-output-panel .jx-card-head::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), 0.9), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 160ms;
+}
+.jx-stage.is-busy .jx-tree-panel .jx-card-head::after,
+.jx-stage.is-busy .jx-output-panel .jx-card-head::after {
+  opacity: 1;
+  transition: opacity 240ms ease 260ms;
+  animation: jx-shimmer 1.1s ease-in-out infinite;
+}
+.jx-stage .jx-scroll,
+.jx-stage .jx-result {
+  transition: opacity 200ms;
+}
+.jx-stage.is-busy .jx-scroll,
+.jx-stage.is-busy .jx-result {
+  opacity: 0.62;
+  transition: opacity 260ms ease 260ms;
+}
+@keyframes jx-shimmer {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+
+/* ---------- 分隔条 ---------- */
+.jx-splitter {
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  outline: 0;
+}
+.jx-splitter::after {
+  content: "";
+  width: 4px;
+  height: 34px;
+  border-radius: 99px;
+  background: var(--line-strong);
+  transition:
+    background var(--dur-fast),
+    height var(--dur-slow) var(--jx-spring),
+    width var(--dur-slow) var(--jx-spring),
+    box-shadow var(--dur-fast);
+}
+.jx-splitter:hover::after,
+.jx-splitter:focus-visible::after {
+  height: 58px;
+  background: rgba(var(--accent-rgb), 0.75);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.5);
+}
+.jx-splitter:active::after {
+  height: 84px;
+  background: var(--jx-accent);
+}
+.jx-splitter.is-horizontal {
+  cursor: row-resize;
+}
+.jx-splitter.is-horizontal::after {
+  width: 40px;
+  height: 4px;
+}
+.jx-splitter.is-horizontal:hover::after,
+.jx-splitter.is-horizontal:focus-visible::after {
+  width: 64px;
+  height: 4px;
+}
+.jx-splitter.is-horizontal:active::after {
+  width: 92px;
+  height: 4px;
+}
+
+/* ---------- 编辑器（源码、转换结果） ---------- */
 .jx-editor,
 .jx-scroll,
 .jx-detail,
 .jx-result {
-  min-height: 0;
   flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 .jx-editor .cm-editor {
   height: 100%;
-  font-size: 12.5px;
   background: transparent;
+  font-size: calc(12.5px * var(--zoom-code, 1));
 }
-.jx-editor .cm-scroller,
-.jx-result .cm-scroller,
-.jx-row,
-.jx-detail table {
+.jx-editor .cm-editor.cm-focused {
+  outline: 0;
+}
+.jx-editor .cm-scroller {
   font-family: var(--font-mono);
+  line-height: 1.7;
 }
-.jx-editor .cm-scroller,
-.jx-result .cm-scroller {
-  line-height: 1.68;
-}
-.jx-editor .cm-gutters {
-  background: color-mix(in srgb, var(--jx-wash) 30%, transparent);
-  color: var(--text-3);
-  border-right: 1px solid var(--line);
-  padding-right: 2px;
-}
-.jx-editor .cm-activeLineGutter {
-  background: var(--jx-wash);
-  color: var(--jx-accent);
-  font-weight: 600;
-}
-.jx-editor .cm-cursor {
-  border-left-color: var(--jx-accent);
-  border-left-width: 2px;
+.jx-editor .cm-content {
+  padding: 8px 0 24px;
+  caret-color: var(--jx-accent);
 }
 .jx-editor .cm-line {
-  padding-inline: 10px;
+  padding-inline: 12px;
 }
-.jx-result,
-.jx-result .cm-content,
-.jx-result .cm-content * {
-  -webkit-user-select: text;
-  user-select: text;
+.jx-editor .cm-gutters {
+  border-right: 0.5px solid var(--jx-divider);
+  background: transparent;
+  color: var(--text-3);
+}
+.jx-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 30px;
+  padding: 0 8px 0 10px;
+  font-size: 0.92em;
+}
+.jx-editor .cm-activeLineGutter {
+  background: transparent;
+  color: var(--jx-accent);
+  font-weight: 650;
+}
+.jx-editor .cm-cursor {
+  border-left: 2px solid var(--jx-accent);
+}
+.jx-editor .cm-selectionBackground,
+.jx-editor.cm-focused .cm-selectionBackground,
+.jx-editor .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: rgba(var(--accent-rgb), 0.22) !important;
+}
+.jx-editor .cm-placeholder {
+  color: var(--text-3);
+  font-family: var(--font-ui);
+}
+.jx-editor .cm-matchingBracket {
+  background: rgba(var(--accent-rgb), 0.18);
+  outline: 0;
+  border-radius: 3px;
 }
 .jx-token-key {
   color: var(--jx-key);
-  font-weight: 550;
 }
-.jx-token-string,
+.jx-token-string {
+  color: var(--jx-string);
+}
+.jx-token-number {
+  color: var(--jx-number);
+}
+.jx-token-literal {
+  color: var(--jx-literal);
+}
+.jx-token-punctuation {
+  color: var(--jx-punct);
+}
+
+/* 出错的行、位置 */
+.jx-cm-err-line {
+  background: linear-gradient(90deg, rgba(var(--jx-err-rgb), 0.12), rgba(var(--jx-err-rgb), 0.03) 60%, transparent);
+  box-shadow: inset 2px 0 0 rgba(var(--jx-err-rgb), 0.8);
+}
+.jx-cm-err-mark {
+  border-radius: 3px;
+  background: rgba(var(--jx-err-rgb), 0.16);
+  text-decoration: underline wavy rgba(var(--jx-err-rgb), 0.9);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+.jx-cm-err-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1.2em;
+  vertical-align: text-bottom;
+}
+.jx-cm-err-caret::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--jx-err);
+  box-shadow: 0 0 8px rgba(var(--jx-err-rgb), 0.7);
+  animation: jx-caret 1.2s ease-in-out infinite;
+}
+.jx-cm-err-caret::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--jx-err);
+  animation: jx-caret-drop 1.2s ease-in-out infinite;
+}
+@keyframes jx-caret {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes jx-caret-drop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(0.85);
+  }
+}
+.jx-cm-flash-line {
+  animation: jx-flash 900ms var(--ease-out);
+}
+@keyframes jx-flash {
+  from {
+    background: rgba(var(--accent-rgb), 0.28);
+    box-shadow: inset 3px 0 0 var(--jx-accent);
+  }
+}
+
+/* ---------- 错误条：从底下弹上来，修好以后收回去 ---------- */
+.jx-diag-wrap {
+  flex: none;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 420ms var(--jx-soft),
+    opacity 220ms ease;
+}
+.jx-diag-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.jx-diag-wrap > .jx-diagnostic {
+  min-height: 0;
+  overflow: hidden;
+}
+.jx-diagnostic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px;
+  padding: 0 8px 0 10px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, rgba(var(--jx-err-rgb), 0.12), rgba(var(--jx-err-rgb), 0.07));
+  box-shadow: inset 0 0 0 0.5px rgba(var(--jx-err-rgb), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transform: translateY(10px) scale(0.97);
+  transition:
+    transform 520ms var(--jx-spring),
+    margin 420ms var(--jx-soft),
+    padding 420ms var(--jx-soft);
+}
+.jx-diag-wrap.is-open > .jx-diagnostic {
+  margin: 0 8px 8px;
+  padding: 8px 8px 8px 10px;
+  transform: none;
+}
+.jx-err {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.jx-err-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: var(--jx-err);
+  color: #fff;
+  font: 600 11px var(--font-mono);
+  box-shadow: 0 4px 12px -4px rgba(var(--jx-err-rgb), 0.7);
+  transition: transform var(--dur) var(--jx-spring);
+}
+.jx-err:hover .jx-err-badge {
+  transform: scale(1.06);
+}
+.jx-err-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.jx-err-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.jx-err-hint {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.jx-diag-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.jx-diag-actions .jx-glass-btn {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+
+/* ---------- 节点树 ---------- */
+.jx-scroll {
+  position: relative;
+  padding: 6px 0;
+  outline: 0;
+}
+/* 选中行下面滑动的高亮 */
+.jx-glider {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  z-index: 0;
+  border-radius: 10px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.16), rgba(var(--accent-rgb), 0.1));
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px -8px rgba(var(--accent-rgb), 0.6);
+  opacity: 0;
+  transition:
+    transform 460ms var(--jx-soft),
+    height 300ms var(--jx-soft),
+    opacity 160ms;
+}
+:root[data-theme="dark"] .jx-glider {
+  box-shadow: inset 0 0 0 0.5px rgba(var(--accent-rgb), 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.jx-scroll:focus-visible .jx-glider {
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.6);
+}
+.jx-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 31px;
+  margin: 1px 6px;
+  padding-right: 6px;
+  border-radius: 10px;
+  transition: background var(--dur-fast);
+}
+.jx-row:hover:not(.current) {
+  background: var(--hover);
+}
+.jx-row.is-menu:not(.current) {
+  background: var(--jx-wash);
+}
+.jx-row.is-fresh {
+  animation: jx-row-in 460ms var(--jx-soft) both;
+  animation-delay: calc(var(--i, 0) * 22ms);
+}
+@keyframes jx-row-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+    filter: blur(2px);
+  }
+}
+.jx-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.jx-guides i {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  background: var(--jx-divider);
+}
+.jx-chev,
+.jx-indent {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.jx-chev {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.jx-chev:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.jx-chev svg {
+  transition: transform var(--dur-slow) var(--jx-spring);
+}
+.jx-chev.is-open svg {
+  transform: rotate(90deg);
+}
+.jx-type-pill {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--jx-track);
+  color: var(--text-2);
+  font: 700 9.5px var(--font-mono);
+  letter-spacing: -0.02em;
+}
+.jx-type-pill.is-object,
+.jx-type-pill.is-array {
+  background: var(--jx-wash);
+  color: var(--jx-key);
+}
+.jx-type-pill.is-string {
+  background: color-mix(in srgb, var(--jx-string) 14%, transparent);
+  color: var(--jx-string);
+}
+.jx-type-pill.is-number {
+  background: color-mix(in srgb, var(--jx-number) 14%, transparent);
+  color: var(--jx-number);
+}
+.jx-type-pill.is-boolean {
+  background: color-mix(in srgb, var(--jx-literal) 14%, transparent);
+  color: var(--jx-literal);
+}
+.jx-key {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-family: var(--font-mono);
+  cursor: default;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.jx-key-text {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  color: var(--jx-key);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.jx-key em {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-style: normal;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .jx-v-string {
   color: var(--jx-string);
 }
-.jx-token-number,
 .jx-v-number {
   color: var(--jx-number);
 }
-.jx-token-literal,
 .jx-v-boolean {
   color: var(--jx-literal);
 }
@@ -799,310 +1297,88 @@
 .jx-v-array {
   color: var(--text-3);
 }
-.jx-token-punctuation {
-  color: var(--text-3);
-}
-
-/* CodeMirror 错误高亮 & 跳转脉冲 */
-.jx-cm-err-line {
-  background: var(--jx-err-bg);
-}
-.jx-cm-err-mark {
-  background: rgba(225, 29, 72, 0.16);
-  text-decoration: underline wavy var(--jx-err);
-  text-underline-offset: 3px;
-  border-radius: 3px;
-}
-.jx-cm-err-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1.15em;
-  vertical-align: text-bottom;
-  margin: 0 1px;
-  background: var(--jx-err);
-  border-radius: 2px;
-  box-shadow: 0 0 0 2px var(--jx-err-bg);
-  animation: jx-pulse 1.1s ease-in-out infinite;
-}
-.jx-cm-flash-line {
-  animation: jx-flash 0.9s var(--ease-out);
-}
-@keyframes jx-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-@keyframes jx-flash {
-  0% {
-    background: rgba(var(--jx-accent-rgb), 0.28);
-  }
-  100% {
-    background: transparent;
-  }
-}
-
-/* ---------- 悬浮诊断卡片 ---------- */
-.jx-diagnostic {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 9px 9px;
-  padding: 8px 10px;
-  border-radius: 11px;
-  border: 1px solid var(--jx-err-border);
-  border-left: 3.5px solid var(--jx-err);
-  background: color-mix(in srgb, var(--jx-err-bg) 85%, var(--jx-surface));
-  box-shadow: 0 6px 18px -6px rgba(225, 29, 72, 0.2);
-  animation: jx-fade-up var(--dur) var(--spring);
-}
-.jx-err {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex: 1;
-  min-width: 170px;
-  padding: 2px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--jx-err);
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--dur-fast);
-}
-.jx-err:hover {
-  background: rgba(225, 29, 72, 0.08);
-}
-.jx-err-badge {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  margin-top: 1px;
-  border-radius: 6px;
-  background: rgba(225, 29, 72, 0.14);
-  font: 600 10.5px var(--font-mono);
-  color: var(--jx-err);
-}
-.jx-err-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.jx-err-title {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.jx-err-hint {
-  font-size: 11px;
-  color: var(--text-2);
-  overflow-wrap: anywhere;
-}
-.jx-diag-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-/* ---------- 节点树（无硬表格线，圆角胶囊行 + 类型徽标） ---------- */
-.jx-scroll {
-  outline: 0;
-  padding: 6px 0;
-}
-.jx-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 30px;
-  margin: 1px 6px;
-  padding-right: 6px;
-  border-radius: 8px;
-  transition:
-    background var(--dur-fast),
-    box-shadow var(--dur-fast);
-}
-.jx-row:hover {
-  background: var(--jx-wash);
-}
-.jx-row.current {
-  background: var(--jx-wash-strong);
-  box-shadow: inset 2.5px 0 0 var(--jx-accent);
-}
-
-.jx-guides {
-  position: absolute;
-  inset: 0 auto 0 0;
-  pointer-events: none;
-}
-.jx-guides i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--jx-border-strong);
-  opacity: 0.55;
-}
-
-.jx-chev {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-  transition:
-    transform var(--dur) var(--spring),
-    color var(--dur-fast),
-    background var(--dur-fast);
-}
-.jx-chev:hover {
-  color: var(--jx-accent);
-  background: var(--jx-wash);
-}
-.jx-chev.is-open {
-  transform: rotate(90deg);
-  color: var(--jx-accent);
-}
-.jx-indent {
-  width: 20px;
-  flex: none;
-}
-
-.jx-type-pill {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  min-width: 20px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 5px;
-  font: 700 9.5px/1 var(--font-mono);
-  letter-spacing: -0.02em;
-}
-.jx-type-pill.is-object {
-  background: rgba(79, 70, 229, 0.13);
-  color: var(--jx-key);
-}
-.jx-type-pill.is-array {
-  background: rgba(139, 92, 246, 0.14);
-  color: var(--jx-accent-2);
-}
-.jx-type-pill.is-string {
-  background: rgba(16, 185, 129, 0.13);
-  color: var(--jx-string);
-}
-.jx-type-pill.is-number {
-  background: rgba(234, 88, 12, 0.13);
-  color: var(--jx-number);
-}
-.jx-type-pill.is-boolean {
-  background: rgba(192, 38, 211, 0.13);
-  color: var(--jx-literal);
-}
-.jx-type-pill.is-null {
-  background: rgba(100, 116, 139, 0.14);
-  color: var(--jx-null);
-}
-
-.jx-key {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 4px 2px;
-  font-size: 12.5px;
-  overflow: hidden;
-  white-space: nowrap;
-  user-select: text;
-  -webkit-user-select: text;
-  cursor: default;
-}
-.jx-key-text {
-  color: var(--jx-key);
-  font-weight: 600;
-  flex-shrink: 0;
-  max-width: 52%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.jx-key em {
-  margin-left: auto;
-  font-style: normal;
-  font-size: 11.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .jx-row-actions {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  max-width: 0;
+  display: flex;
+  gap: 1px;
   opacity: 0;
-  overflow: hidden;
-  margin-left: 0;
+  transform: translateX(4px);
   transition:
-    max-width var(--dur-fast) var(--ease-out),
     opacity var(--dur-fast),
-    margin-left var(--dur-fast);
+    transform var(--dur) var(--jx-spring);
 }
 .jx-row:hover .jx-row-actions,
 .jx-row.current .jx-row-actions,
 .jx-row.is-menu .jx-row-actions,
-.jx-row:focus-within .jx-row-actions {
-  max-width: 52px;
+.jx-row-actions:focus-within {
   opacity: 1;
-  margin-left: 4px;
+  transform: none;
 }
-.jx-row-actions button {
+.jx-row-actions button,
+.jx-td-act button {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
   transition:
     background var(--dur-fast),
     color var(--dur-fast),
-    transform var(--dur) var(--spring);
+    transform var(--dur) var(--jx-spring);
 }
-.jx-row-actions button:hover {
-  background: var(--jx-surface);
+.jx-row-actions button:hover,
+.jx-td-act button:hover {
+  background: var(--jx-glass-raised);
   color: var(--jx-accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
-.jx-row-actions button:active {
+.jx-row-actions button:active,
+.jx-td-act button:active {
   transform: scale(0.88);
 }
 
-.jx-ok-pop {
-  color: var(--jx-ok);
-  animation: q-bob var(--dur-slow) var(--spring);
+/* 分页 */
+.jx-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.jx-pager button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--jx-track);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast),
+    transform var(--dur) var(--jx-spring);
+}
+.jx-pager button:hover:not(:disabled) {
+  background: var(--jx-wash-strong);
+  color: var(--jx-accent);
+}
+.jx-pager button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.jx-pager button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
-/* ---------- 节点详情面板 ---------- */
+/* ---------- 节点详情 ---------- */
 .jx-detail {
-  padding: 0;
   user-select: text;
   -webkit-user-select: text;
 }
@@ -1111,218 +1387,171 @@
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  font-size: 12px;
-  line-height: 1.55;
+  font: 12px/1.55 var(--font-mono);
 }
 .jx-detail th,
 .jx-detail td {
-  vertical-align: middle;
-  text-align: left;
   padding: 7px 10px;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
+  border-bottom: 0.5px solid var(--jx-divider);
+  text-align: left;
+  vertical-align: middle;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .jx-detail thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
-  background: var(--jx-surface);
-  font: 600 10.5px var(--font-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  z-index: 2;
+  padding-block: 6px;
+  background: var(--jx-glass-strong);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
   color: var(--text-3);
-  padding-block: 5px;
+  font: 650 10.5px var(--font-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .jx-detail th:first-child {
   width: 30%;
-  border-right: 1px solid var(--line);
+  padding-left: 14px;
 }
 .jx-detail th:last-child,
 .jx-detail td.jx-td-act {
-  width: 34px;
+  width: 36px;
   padding: 4px;
   text-align: center;
 }
 .jx-detail tbody th {
-  font-weight: 550;
   color: var(--jx-key);
+  font-weight: 600;
 }
 .jx-detail tbody tr {
   transition: background var(--dur-fast);
-}
-.jx-detail tbody tr:nth-child(even) {
-  background: color-mix(in srgb, var(--jx-wash) 24%, transparent);
+  animation: jx-cell-in 420ms var(--jx-soft) both;
+  animation-delay: calc(var(--i, 0) * 18ms);
 }
 .jx-detail tbody tr:hover {
   background: var(--jx-wash);
 }
-
-.jx-drill {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
+@keyframes jx-cell-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
 }
-.jx-drill:hover {
-  color: var(--jx-accent);
-}
-.jx-drill-chip {
-  flex: none;
-  padding: 2px 7px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--jx-accent);
-  background: var(--jx-wash);
-  white-space: nowrap;
-}
-.jx-drill-text {
-  flex: 1;
-  min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: normal;
-  word-break: normal;
-  overflow-wrap: anywhere;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-.jx-drill svg {
-  flex: none;
-  color: var(--text-3);
-}
-.jx-drill:hover svg {
-  color: var(--jx-accent);
-}
-
 .jx-td-act button {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-2);
-  opacity: 0.58;
-  cursor: pointer;
-  transition:
-    opacity var(--dur-fast),
-    background var(--dur-fast),
-    color var(--dur-fast);
+  opacity: 0;
 }
 .jx-detail tbody tr:hover .jx-td-act button,
 .jx-td-act button:focus-visible {
   opacity: 1;
 }
-.jx-td-act button:hover {
-  background: var(--jx-surface);
-  color: var(--jx-accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-}
-
-/* ---------- 分页 & 空状态 ---------- */
-.jx-pager {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-top: 1px solid var(--line);
-  font-size: 11.5px;
-  color: var(--text-2);
-}
-.jx-pager button {
+.jx-drill {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px 8px;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 6px 2px 2px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
-  transition: background var(--dur-fast);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
 }
-.jx-pager button:hover:not(:disabled) {
+.jx-drill:hover {
   background: var(--jx-wash);
   color: var(--jx-accent);
 }
-.jx-pager button:disabled {
-  opacity: 0.35;
-  cursor: default;
+.jx-drill svg {
+  flex: none;
+  transition: transform var(--dur) var(--jx-spring);
+}
+.jx-drill:hover svg {
+  transform: translateX(3px);
+}
+.jx-drill-chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--jx-wash);
+  color: var(--jx-key);
+  font-weight: 600;
+}
+.jx-drill-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
+/* ---------- 空状态 ---------- */
 .jx-empty-card {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  padding: 20px 16px;
-  text-align: center;
-  color: var(--text-3);
-}
-.jx-scroll > .jx-empty-card {
+  gap: 10px;
   min-height: 100%;
+  padding: 24px 16px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: center;
+  animation: q-fade-up var(--dur-slow) var(--jx-soft);
+}
+.jx-empty-card p {
+  margin: 0;
+}
+.jx-empty-card strong {
+  color: var(--text);
+  font-size: 13px;
 }
 .jx-empty-orb {
   display: inline-grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  background: var(--jx-wash);
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, var(--jx-glass-raised), var(--jx-glass));
+  box-shadow: 0 10px 24px -12px rgba(var(--accent-rgb), 0.55), inset 0 0 0 0.5px var(--jx-rim), inset 0 1px 0 var(--jx-edge);
   color: var(--jx-accent);
+  animation: jx-float 4.2s ease-in-out infinite;
 }
 .jx-empty-orb.is-error {
-  background: var(--jx-err-bg);
   color: var(--jx-err);
+  box-shadow: 0 10px 24px -12px rgba(var(--jx-err-rgb), 0.6), inset 0 0 0 0.5px var(--jx-rim), inset 0 1px 0 var(--jx-edge);
 }
-.jx-empty-card strong {
-  font-size: 13px;
-  color: var(--text);
-}
-.jx-empty-card p {
-  margin: 0;
-  font-size: 12px;
-  max-width: 280px;
-}
-.jx-empty-card.is-error strong {
-  color: var(--jx-err);
+@keyframes jx-float {
+  50% {
+    transform: translateY(-4px);
+  }
 }
 
-/* ---------- 节点右键菜单 ---------- */
+/* ---------- 右键菜单 ---------- */
 .jx-ctx-menu {
   position: fixed;
-  z-index: 200;
-  min-width: 186px;
+  z-index: 60;
+  min-width: 196px;
   padding: 5px;
-  border-radius: 12px;
-  background: var(--card-solid);
-  border: 1px solid var(--jx-border-strong);
-  box-shadow: var(--float-shadow);
-  animation: q-pop-in var(--dur-fast) var(--spring);
+  border-radius: 13px;
+  background: rgba(var(--surface-rgb), 0.82);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: var(--float-shadow), inset 0 0 0 0.5px var(--line-strong), inset 0 1px 0 var(--rim-top);
+  transform-origin: top left;
+  animation: jx-pop 320ms var(--jx-spring);
 }
 .jx-ctx-menu button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
-  padding: 7px 10px;
+  height: 30px;
+  padding: 0 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -1330,115 +1559,102 @@
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-fast);
-}
-.jx-ctx-menu button:hover {
-  background: var(--jx-wash);
-  color: var(--jx-ink);
+  transition: background 90ms;
 }
 .jx-ctx-menu button svg {
-  color: var(--jx-accent);
   flex: none;
+  color: var(--text-2);
+}
+.jx-ctx-menu button:hover {
+  background: var(--jx-accent);
+  color: #fff;
+}
+.jx-ctx-menu button:hover svg {
+  color: #fff;
 }
 .jx-ctx-sep {
-  height: 1px;
+  height: 0.5px;
   margin: 4px 8px;
-  background: var(--line);
+  background: var(--line-strong);
+}
+@keyframes jx-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(-4px);
+    filter: blur(4px);
+  }
 }
 
-/* ---------- Spotlight 查找对话框 ---------- */
+/* ---------- 查找 ---------- */
 .jx-searchbox {
   position: fixed;
-  width: min(460px, 90vw);
-  max-height: 82vh;
+  width: min(480px, 90vw);
+  max-height: 80vh;
   padding: 16px;
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
   color: var(--text);
-  background: var(--card-solid);
-  border: 1px solid var(--jx-border-strong);
-  border-radius: 16px;
-  box-shadow: var(--float-shadow);
+  background: rgba(var(--surface-rgb), 0.84);
+  -webkit-backdrop-filter: blur(32px) saturate(1.8);
+  backdrop-filter: blur(32px) saturate(1.8);
+  box-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.45), inset 0 0 0 0.5px var(--line-strong), inset 0 1px 0 var(--rim-top);
 }
 .jx-searchbox[open] {
-  animation: q-pop-in var(--dur) var(--spring);
+  display: flex;
+  flex-direction: column;
+  animation: jx-sheet-in 460ms var(--jx-spring);
 }
 .jx-searchbox::backdrop {
-  background: rgba(12, 15, 26, 0.45);
-  backdrop-filter: blur(5px);
+  background: rgba(10, 12, 20, 0.28);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: jx-dim-in 260ms ease;
+}
+@keyframes jx-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+    filter: blur(8px);
+  }
+}
+@keyframes jx-dim-in {
+  from {
+    opacity: 0;
+  }
 }
 .jx-searchbox header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--text);
+  gap: 9px;
   margin-bottom: 12px;
-  font-size: 14.5px;
+  font-size: 14px;
 }
 .jx-searchbox header button {
-  margin-left: auto;
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 9px;
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
+  transition:
+    background var(--dur-fast),
+    transform var(--dur) var(--jx-spring);
 }
 .jx-searchbox header button:hover {
-  background: var(--jx-wash);
-  color: var(--jx-accent);
+  background: var(--hover);
+  color: var(--text);
+  transform: rotate(90deg);
 }
-
 .jx-searchmodes {
-  position: relative;
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  margin-bottom: 11px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--jx-wash) 70%, var(--well));
+  align-self: flex-start;
+  margin-bottom: 10px;
 }
-.jx-searchmodes-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 8px;
-  background: var(--jx-grad);
-  box-shadow: 0 2px 10px rgba(var(--jx-accent-rgb), 0.34);
-  pointer-events: none;
-  transition:
-    transform var(--dur) var(--spring),
-    width var(--dur) var(--spring),
-    height var(--dur) var(--spring),
-    opacity var(--dur-fast);
-}
-.jx-searchmodes button {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  padding: 5px 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: color var(--dur-fast);
-}
-.jx-searchmodes button[aria-pressed="true"] {
-  color: #fff;
-  font-weight: 600;
-}
-.jx-searchmodes button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .jx-searchfield {
   position: relative;
   display: flex;
@@ -1446,161 +1662,136 @@
 }
 .jx-searchinput {
   width: 100%;
-  padding: 10px 34px 10px 12px;
-  border-radius: 10px;
-  border: 1.5px solid var(--jx-border-strong);
-  background: var(--jx-bg);
+  height: 38px;
+  padding: 0 36px 0 13px;
+  border: 0;
+  border-radius: 12px;
   outline: 0;
+  background: var(--jx-glass-strong);
+  box-shadow: inset 0 0 0 0.5px var(--jx-rim), inset 0 1px 2px rgba(16, 24, 48, 0.06);
   font-size: 13px;
-  transition:
-    border-color var(--dur-fast),
-    box-shadow var(--dur-fast);
+  user-select: text;
+  -webkit-user-select: text;
+  transition: box-shadow var(--dur-fast);
 }
 .jx-searchinput:focus {
-  border-color: var(--jx-accent);
-  box-shadow: 0 0 0 3px var(--jx-wash);
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.7), 0 0 0 4px rgba(var(--accent-rgb), 0.14);
 }
 .jx-searchclear {
   position: absolute;
-  right: 7px;
+  right: 6px;
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
+  animation: q-chip var(--dur) var(--jx-spring);
 }
 .jx-searchclear:hover {
-  background: var(--jx-wash);
-  color: var(--jx-accent);
+  background: var(--hover);
+  color: var(--text);
 }
-
 .jx-searchbox small {
   display: block;
+  margin: 10px 2px 6px;
   color: var(--text-2);
-  margin: 8px 0 6px;
   font-size: 11.5px;
 }
 .jx-hits {
-  max-height: 32vh;
+  min-height: 0;
+  max-height: 46vh;
   overflow: auto;
-  border-radius: 9px;
+  margin: 0 -6px;
+  padding: 0 6px;
 }
 .jx-hits button {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   width: 100%;
   padding: 7px 10px;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   text-align: left;
-  font-family: var(--font-mono);
-  font-size: 12px;
   cursor: pointer;
+  transition: background 110ms;
+  animation: jx-cell-in 360ms var(--jx-soft) both;
 }
-.jx-hits button:last-child {
-  border-bottom: 0;
-}
-.jx-hits button:hover,
 .jx-hits button.is-active {
-  background: var(--jx-wash);
-}
-.jx-hits b,
-.jx-hits span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--jx-wash-strong);
 }
 .jx-hits b {
-  color: var(--jx-key);
-  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  font: 600 12.5px var(--font-mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .jx-hits span {
-  font-size: 11px;
-  color: var(--text-3);
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-/* ---------- 动画关键帧 ---------- */
-@keyframes jx-fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes jx-stage-in {
-  from {
-    opacity: 0;
-    transform: translateX(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* ---------- 响应式 ---------- */
-@media (max-width: 800px) {
-  .jx-brand-title {
-    display: none;
-  }
-  .jx-mode-ic {
-    display: none;
-  }
-  .jx-modes button {
-    padding: 5px 8px;
-  }
-}
-
-@media (max-width: 580px) {
-  .jx.fx-page {
-    padding: 8px;
-    gap: 6px;
-  }
-  .jx-tools {
-    padding: 4px 6px;
-    gap: 5px;
-  }
-  .jx-modes button {
-    padding: 4px 6px;
-    font-size: 11.5px;
-  }
-  .jx-stage {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    row-gap: 8px;
-  }
-  .jx-stage > .jx-splitter {
+/* ---------- 窄的时候 ---------- */
+/* 模式按钮的图标在宽的窗口里才显示，留出地方让标签和模式在同一行。 */
+@container jxpage (max-width: 880px) {
+  .jx-modes .jx-mode-ic {
     display: none;
   }
 }
+@container jxpage (max-width: 640px) {
+  .jx-chrome {
+    flex-wrap: wrap;
+  }
+  .jx-chrome-tools {
+    width: 100%;
+    margin-left: 0;
+  }
+  .jx-actions {
+    margin-left: auto;
+  }
+  .jx-glass-btn span {
+    display: none;
+  }
+}
+/* 源码卡片窄的时候：标题先让位（图标已经说明了是源码），“自动转义”的字留着。 */
+@container jxcard (max-width: 400px) {
+  .jx-source-panel .jx-head-title,
+  .jx-path-inline {
+    display: none;
+  }
+}
+@container jxcard (max-width: 300px) {
+  .jx-head-tools .jx-switch-text,
+  .jx-head-title {
+    display: none;
+  }
+  .jx-head-tools .jx-switch-pill {
+    padding-right: 4px;
+  }
+}
 
+/* ---------- 减少动态效果 ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .jx-tabs-thumb,
-  .jx-modes-thumb,
-  .jx-searchmodes-thumb,
-  .jx-switch-knob,
-  .jx-chev,
-  .jx-work,
-  .jx-explorer,
-  .jx-output-panel,
-  .jx-diagnostic,
-  .jx-ctx-menu,
-  .jx-searchbox[open],
-  .jx-cm-err-caret,
-  .jx-cm-flash-line,
-  .jx-ok-pop {
-    animation: none !important;
+  .jx *,
+  .jx *::before,
+  .jx *::after,
+  .jx.fx-page::before {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
   }
 }

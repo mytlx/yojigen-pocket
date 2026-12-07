@@ -59,7 +59,14 @@ def window_by(part):
             return w
     return None
 def open_feature(keyword, wait_s=0.6):
-    typed(keyword); press('Enter'); wait(wait_s)
+    typed(keyword)
+    # 等结果列表稳定下来再回车：机器忙的时候，结果晚到一点，回车就会打开上一次列表里的第一项。
+    last=None
+    for _ in range(12):
+        cur=rows()[:3]
+        if cur and cur==last: break
+        last=cur; time.sleep(0.12)
+    press('Enter'); wait(wait_s)
 fails=[]
 def check(name, ok, detail=""):
     print(('ok  ' if ok else 'FAIL'), name, '' if ok else detail)
@@ -228,6 +235,10 @@ press('Enter'); wait(0.5); check('回车打开哈希面板', js('!!document.quer
 press('Escape'); wait(0.3)
 
 # 各开发工具
+def open_json():
+    """打开 JSON 工具，等编辑器挂好。"""
+    open_feature('json')
+    return wait_for('!!document.querySelector(".jx-work:not([hidden]) .cm-content")')
 def fill_json(value):
     js('(()=>{const v=document.querySelector(".jx-work:not([hidden]) .cm-content").cmTile.root.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:%s}});return true})()'%json.dumps(value))
 open_feature('json'); fill_json('{"b":1,"a":[true,null]}')
@@ -235,11 +246,23 @@ check('JSON 节点树', wait_for('document.querySelectorAll(".jx-row").length===
 click_text('.jx-modes button','格式化')
 check('JSON 格式化', wait_for('document.querySelector(".jx-result")?.textContent.includes(\"\\\"a\\\": [\")'))
 fill_json('{"a":1,}')
-check('JSON 错误指出行列', wait_for('document.querySelector(".jx-err")?.textContent.includes("第 1 行")'))
+check('JSON 错误指出行列', wait_for('(document.querySelector(".jx-diag-wrap.is-open .jx-err-badge")?.textContent||"").includes("L1:7")'), js('document.querySelector(".jx-diag-wrap")?.innerText'))
 click('.jx-err')
 check('JSON 错误定位', js('document.querySelector(".jx-editor .cm-content").cmTile.root.view.state.selection.main.from')==6)
-click_text('.jx-diagnostic button','移除尾逗号')
-check('JSON 修复尾逗号',wait_for('document.querySelector(".jx-result")?.textContent.includes("1") && !document.querySelector(".jx-err")'))
+# 错误条展开动画的头一百来毫秒里按钮还没露出来：等它出现再点。
+def diag_button(label): return wait_for('[...document.querySelectorAll(".jx-diag-wrap.is-open button")].some(b=>b.innerText.trim()===%s)' % json.dumps(label))
+diag_button('移除尾逗号')
+fixed=click_text('.jx-diagnostic button','移除尾逗号')
+check('JSON 修复尾逗号',wait_for('document.querySelector(".jx-result")?.textContent.includes("1") && !document.querySelector(".jx-diag-wrap.is-open")'), (fixed, js('[...document.querySelectorAll(".jx-diagnostic button")].map(b=>b.innerText)'), js('document.querySelector(".jx-work:not([hidden]) .jx-editor .cm-content").cmTile.root.view.state.doc.toString()')))
+def jsdoc(): return js('document.querySelector(".jx-work:not([hidden]) .jx-editor .cm-content").cmTile.root.view.state.doc.toString()')
+fill_json('{"a": "hello, "b": 2}')
+check('JSON 报错定位到真正缺引号的地方', wait_for('(document.querySelector(".jx-diag-wrap.is-open .jx-err-badge")?.textContent||"").includes("L1:13")') and '字符串缺少结束引号' in (js('document.querySelector(".jx-err-title")?.textContent') or ''), js('document.querySelector(".jx-diag-wrap")?.innerText'))
+diag_button('补上引号'); click_text('.jx-diagnostic button','补上引号')
+check('一键补上引号就合法了', wait_for('!document.querySelector(".jx-diag-wrap.is-open")') and jsdoc()=='{"a": "hello", "b": 2}', jsdoc())
+fill_json("{\n  foo: 'bar'\n  baz: True,\n}")
+wait_for('[...document.querySelectorAll(".jx-diag-wrap.is-open button")].some(b=>b.textContent.includes("修复全部"))')
+js('[...document.querySelectorAll(".jx-diag-wrap.is-open button")].find(b=>b.textContent.includes("修复全部"))?.click();1')
+check('修复全部：JS 风格的对象一次修好', wait_for('!document.querySelector(".jx-diag-wrap.is-open")', 6) and json.loads(jsdoc() or 'null')=={"foo":"bar","baz":True}, jsdoc())
 shot('feature-json'); press('Escape'); wait(0.2)
 open_feature('b64'); fill('.pk-feature textarea', '你好'); wait(0.2)
 check('Base64 编码中文', js('document.querySelector(".pk-feature .fx-out-text")?.innerText')=='5L2g5aW9')
@@ -300,14 +323,14 @@ r=js('mygo.call("Library.Books").then(b=>b[0].chapter)'); check('记住阅读进
 
 # ================= 分离成独立窗口 =================
 before=len(windows())
-open_feature('json'); fill_json('[1,2]'); wait(0.2)
+open_json(); fill_json('[1,2]'); wait(0.2)
 press('d', metaKey=True); wait(1.4)
 w=window_by('feature.html'); check('⌘D 分离成独立窗口', w is not None and len(windows())==before+1)
 check('分离后主窗口收起', not visible())
 if w:
     wait(0.4)
     check('独立窗口里是 JSON 工具', (js('document.querySelector(".dt-title")?.innerText', w['id']) or '').strip()=='JSON 工具')
-    check('分离时带上已经输入的内容', js('document.querySelector(".jx-editor .cm-content")?.innerText', w['id'])=='[1,2]')
+    check('分离时带上已经输入的内容', js('document.querySelector(".jx-work:not([hidden]) .jx-editor .cm-content")?.cmTile.root.view.state.doc.toString()', w['id'])=='[1,2]')
     check('独立窗口里功能可用', js('!!document.querySelector(".fx-page")', w['id']))
     shot('detached-json', w['id'])
     show(); typed('JSON'); r=rows()
