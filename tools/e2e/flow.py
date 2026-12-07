@@ -341,6 +341,26 @@ if w:
     js('setTimeout(()=>mygo.call("Windows.Control","close",0),30);1', w['id']); wait(0.8)
     check('关闭独立窗口', window_by('feature.html') is None)
 
+# ⌘D 不管焦点在哪都能用：页面空白处、编辑器里（编辑器自己也占着 ⌘D）、输入法开着（e.key 是 Process）
+def cmd_d(target_js, key='d'):
+    return js('(()=>{const t=%s;const e=new KeyboardEvent("keydown",{key:%s,code:"KeyD",metaKey:true,bubbles:true,cancelable:true});t.dispatchEvent(e);return e.defaultPrevented})()' % (target_js, json.dumps(key)))
+for label, target, key in [
+    ('焦点落在页面空白处', '(document.activeElement&&document.activeElement.blur(),document.body)', 'd'),
+    ('焦点在 JSON 编辑器里', 'document.querySelector(".jx-editor .cm-content")', 'd'),
+    ('输入法开着', 'document.querySelector(".jx-editor .cm-content")', 'Process'),
+]:
+    show(); open_json(); fill_json('{"k":1}'); wait(0.3)
+    before=len(windows())
+    taken=cmd_d(target, key); wait(1.4)
+    w=window_by('feature.html')
+    check('⌘D 分离（%s）' % label, taken is True and w is not None and len(windows())==before+1, (taken, len(windows()), before))
+    if w:
+        js('setTimeout(()=>mygo.call("Windows.Control","close",0),30);1', w['id'])
+        # 等窗口真的关掉：不然下一轮搜 json 会变成“切换到已分离的窗口”。
+        for _ in range(25):
+            if window_by('feature.html') is None: break
+            wait(0.2)
+
 # 摸鱼小窗 + 老板键
 show()
 js('mygo.call("Windows.Detach",{feature:"reader",mode:"stealth",title:"摸鱼阅读",icon:"svg:book-open"})', panel_id()); wait(1.6)
@@ -883,6 +903,14 @@ if langs.get('python',{}).get('tool'):
     check('颜色码画成对应的颜色和粗体', etexts('.fx-scratch-log .ansi-green.ansi-bold')==['总进程数'] and etexts('.fx-scratch-log .ansi-red')==['错误'], ejs('document.querySelector(".fx-scratch-log").innerHTML.slice(0,300)'))
 else:
     soft('这台电脑上没有 Python，跳过运行检查', False)
+# 扩展里的代码编辑器也占着 ⌘D（选中下一个相同的词），以前会被它吃掉，分离不了。
+before=len(windows())
+taken=ejs('(()=>{const c=document.querySelector(".code-editor .cm-content");c.focus();const e=new KeyboardEvent("keydown",{key:"d",code:"KeyD",metaKey:true,bubbles:true,cancelable:true});c.dispatchEvent(e);return e.defaultPrevented})()'); wait(1.6)
+sw=window_by('p=editors')
+check('扩展的代码编辑器里按 ⌘D 也能分离', taken is True and sw is not None and len(windows())==before+1, (taken, [x.get('url','')[-60:] for x in windows()]))
+if sw:
+    js('setTimeout(()=>mygo.call("Windows.Control","close",0),30);1', sw['id']); wait(0.8)
+show(); open_tool('scratch', '!!document.querySelector(".fx-scratch .code-editor")'); wait(0.6)
 # Ctrl + 滚轮：只在编辑区里调字号，别处什么都不发生（更不会缩放整个界面）
 wheel='(()=>{const el=document.querySelector(%s);const e=new WheelEvent("wheel",{ctrlKey:true,deltaY:%d,bubbles:true,cancelable:true});el.dispatchEvent(e);return e.defaultPrevented})()'
 fs0=ejs('parseFloat(getComputedStyle(document.querySelector(".code-editor .cm-editor")).fontSize)')

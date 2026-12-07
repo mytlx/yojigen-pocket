@@ -277,19 +277,27 @@ const pluginRuntime = `(() => {
     storageQueue = next.catch(() => {});
     return next;
   };
-  // Esc 返回（仅主窗口面板有效，独立窗口按 Esc 不关闭）、分离窗口快捷键：页面自己没处理时才交给宿主。
+  // 分离窗口快捷键（⌘D / Ctrl+D）：在捕获阶段最先拦下，交给宿主。
+  // 页面里的编辑器也占着这个键（CodeMirror 的“选中下一个相同的词”），等它处理完就收不到了。
+  // 认物理键位（e.code）：输入法开着时 e.key 是 "Process"，换了键盘布局也不是 "d"。
+  window.addEventListener("keydown", (e) => {
+    const k = context && context.detachKey;
+    if (!k) return;
+    const mac = context.platform === "darwin";
+    const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : /^Digit\d$/.test(e.code) ? e.code.slice(5) : (e.key || "").toLowerCase();
+    if (key !== k.key || !!k.mod !== mod || !!k.shift !== e.shiftKey || !!k.alt !== e.altKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) post({ __pocket: true, method: "ui.detach" });
+  }, true);
+  // Esc 返回（仅主窗口面板有效，独立窗口按 Esc 不关闭）：页面自己没处理时才交给宿主。
   window.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return;
     if (e.key === "Escape") {
       if (context && (context.detached || context.float)) return;
       e.preventDefault();
       post({ __pocket: true, method: "back" });
-      return;
-    }
-    const k = context && context.detachKey;
-    if (k && e.key.toLowerCase() === k.key && !!k.mod === (e.metaKey || e.ctrlKey) && !!k.shift === e.shiftKey && !!k.alt === e.altKey) {
-      e.preventDefault();
-      post({ __pocket: true, method: "ui.detach" });
     }
   });
   // Ctrl + 滚轮：WebView 默认会缩放整个页面，拦掉。扩展想用它调字号可以自己处理这个事件。

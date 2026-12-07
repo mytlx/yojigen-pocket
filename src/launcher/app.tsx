@@ -511,13 +511,7 @@ export function App() {
 
     if (actionsOpen) return; // 动作面板自己处理
 
-    if (view) {
-      if (detachable(view) && matchAccelerator(e, detachKey, keys.mac)) {
-        e.preventDefault();
-        detachView();
-      }
-      return; // Esc 在冒泡阶段处理：功能页里的弹层可以先拦下它
-    }
+    if (view) return; // 分离窗口的快捷键在下面的窗口级监听里处理；Esc 在冒泡阶段处理：功能页里的弹层可以先拦下它
 
     switch (e.key) {
       case "Escape":
@@ -631,6 +625,24 @@ export function App() {
 
   const detachKey = config?.config.keys?.detach || "CmdOrCtrl+D";
   const detachLabel = formatAccelerator(detachKey, info?.platform ?? "darwin");
+
+  // 分离窗口（⌘D / Ctrl+D）：挂在整个窗口的捕获阶段，焦点在哪都能用。
+  // 以前挂在面板元素上，焦点落到页面空白处（body）时收不到；编辑器自己也占着 ⌘D（选中下一个相同的词），会先被它吃掉。
+  // 按的是哪个键看物理键位（e.code），输入法开着、或者不是英文键盘布局时也认得出来。
+  const detachState = useRef({ view, detachKey, actionsOpen, confirm });
+  detachState.current = { view, detachKey, actionsOpen, confirm };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const st = detachState.current;
+      if (!st.view || st.actionsOpen || st.confirm || !detachable(st.view)) return;
+      if (!matchAccelerator(e, st.detachKey, keys.mac)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) detachView();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [keys.mac, detachView]);
 
   const featureCtx: FeatureCtx = {
     detached: false,
