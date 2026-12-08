@@ -354,19 +354,63 @@ func (s *Settings) SearchCommands(ctx context.Context, text string) ([]CommandTa
 		return nil, err
 	}
 	out := []CommandTarget{}
+	seen := map[string]bool{}
 	for _, it := range last.Items {
-		if !slices.Contains([]string{"apps", "scripts", "plugins", "system", "self", "snippets"}, it.Source) || it.Error {
+		if it.Error || it.Ephem || seen[it.ID] || !hotkeyable(it.Source, it.ID) {
 			continue
 		}
+		seen[it.ID] = true
 		out = append(out, CommandTarget{ID: it.ID, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
 	}
+	// 内置模块不是搜索结果，但道具库里能给它们绑快捷键（按下打开页面或带着前缀打开搜索框），这里也要能搜到。
+	q := strings.ToLower(strings.TrimSpace(text))
+	for _, id := range moduleOrder {
+		if q == "" {
+			break
+		}
+		t, ok := s.a.moduleTarget(id)
+		prefixes := s.a.config.Get().Modules[id].Prefixes()
+		_, hasPage := modulePages[id]
+		if !ok || seen[t.ID] || (!hasPage && len(prefixes) == 0) { // 没有页面也没有前缀：按下快捷键没有东西可以打开
+			continue
+		}
+		if strings.Contains(strings.ToLower(t.Title), q) || slices.ContainsFunc(prefixes, func(p string) bool { return strings.EqualFold(p, q) }) {
+			out = append(out, t)
+		}
+	}
 	return out, nil
+}
+
+// hotkeyable 报告一个搜索结果能不能绑直达快捷键。剪贴板记录、计算结果、窗口这些是临时的，不能绑。
+func hotkeyable(source, id string) bool {
+	switch source {
+	case "apps", "features", "scripts", "plugins", "system", "self", "snippets":
+		return true
+	case "web":
+		return strings.HasPrefix(id, "web:entry:") // 网页搜索的入口本身，不是带着某个搜索词的那一条
+	}
+	return false
+}
+
+// moduleTarget 是一个内置模块作为快捷键目标时的显示信息。模块没有对应的数据源，engine.Resolve 解析不了它。
+func (a *App) moduleTarget(name string) (CommandTarget, bool) {
+	meta, ok := moduleMeta[name]
+	if !ok {
+		return CommandTarget{}, false
+	}
+	return CommandTarget{ID: "module:" + name, Title: meta.title, Subtitle: "内置模块 · " + moduleDescriptions[name], Icon: a.engine.NormalizeIcon(meta.icon), Source: "module"}, true
 }
 
 // ResolveCommands 按 ID 查询命令的显示信息（设置页列出已绑定的快捷键、隐藏的项目用）。
 func (s *Settings) ResolveCommands(ids []string) []CommandTarget {
 	out := make([]CommandTarget, 0, len(ids))
 	for _, id := range ids {
+		if name, ok := strings.CutPrefix(id, "module:"); ok {
+			if t, ok := s.a.moduleTarget(name); ok {
+				out = append(out, t)
+				continue
+			}
+		}
 		if it, ok := s.a.engine.Resolve(id); ok {
 			out = append(out, CommandTarget{ID: id, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
 		} else {

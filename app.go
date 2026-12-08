@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"log"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -688,29 +689,58 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 		return
 	}
 	errs := map[string]string{}
+	owner := map[string]string{} // 已注册的组合键（统一写法）→ 用着它的那一项
 
 	register := func(id, accel string, fn func()) bool {
-		if accel == "" || slices.Contains(a.registered, accel) {
+		if accel == "" {
+			return false
+		}
+		key := accelKey(accel)
+		if first, taken := owner[key]; taken {
+			// 同一个组合键只能给一项。以前这里直接跳过，后绑的那一项按了没反应，也没有任何提示。
+			errs[id] = "和「" + a.hotkeyOwnerName(first) + "」用了同一个快捷键"
 			return false
 		}
 		if err := mygo.GlobalShortcut.Register(accel, fn); err != nil {
 			errs[id] = err.Error()
 			return false
 		}
+		owner[key] = id
 		a.registered = append(a.registered, accel)
 		return true
 	}
 
-	mainHotkey := cfg.Hotkey
-	if v := os.Getenv("POCKET_HOTKEY"); v != "" {
-		mainHotkey = v // 测试和开发时临时覆盖，不抢正式版的热键
-	}
+	mainHotkey := a.mainHotkey(cfg)
 	if !register("main", mainHotkey, a.togglePanel) {
 		// 主热键被占用时，退到一个备选组合，保证至少有一个入口；托盘图标也还能用。
 		if mainHotkey == store.DefaultHotkey && register("fallback", "Alt+Shift+Space", a.togglePanel) {
 			errs["main"] = "Alt+Space 已被其他程序占用，暂时改用 Alt+Shift+Space。可以在设置里换一个。"
 		}
 	}
+	for _, b := range a.hotkeyBindings(cfg) {
+		register(b.id, b.accel, b.run)
+	}
+	a.hotkeyErrors = errs
+}
+
+// mainHotkey 是实际生效的唤出快捷键。
+func (a *App) mainHotkey(cfg *store.Config) string {
+	if v := os.Getenv("POCKET_HOTKEY"); v != "" {
+		return v // 测试和开发时临时覆盖，不抢正式版的热键
+	}
+	return cfg.Hotkey
+}
+
+// hotkeyBinding 是一个要注册的全局快捷键。
+type hotkeyBinding struct {
+	id, accel string
+	run       func()
+}
+
+// hotkeyBindings 按注册顺序列出唤出快捷键以外的全部全局快捷键：直达快捷键（含脚本头部写的）、连点器和键盘宏、摸鱼阅读。
+// 按 ID 排好序：两项撞了同一个组合键时，每次都是同一项生效，提示也稳定。
+func (a *App) hotkeyBindings(cfg *store.Config) []hotkeyBinding {
+	var out []hotkeyBinding
 	all := map[string]string{}
 	for id, k := range a.commands.Hotkeys() {
 		all[id] = k
@@ -718,18 +748,70 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 	for id, k := range cfg.Hotkeys {
 		all[id] = k
 	}
-	for id, accel := range all {
-		register(id, accel, func() { a.runByHotkey(id) })
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		out = append(out, hotkeyBinding{id, all[id], func() { a.runByHotkey(id) }})
 	}
-	// 连点器和键盘宏的开始 / 停止键。
-	for id, accel := range a.auto.hotkeys() {
-		register(id, accel, func() { a.auto.toggle(id, a.host.Notify) })
+	autoKeys := a.auto.hotkeys()
+	for _, id := range slices.Sorted(maps.Keys(autoKeys)) {
+		out = append(out, hotkeyBinding{id, autoKeys[id], func() { a.auto.toggle(id, a.host.Notify) }})
 	}
 	r := cfg.Reader
-	register("reader-boss", r.BossKey, a.toggleReader)
-	register("reader-prev", r.PrevKey, func() { a.readerCommand("prev") })
-	register("reader-next", r.NextKey, func() { a.readerCommand("next") })
-	a.hotkeyErrors = errs
+	out = append(out,
+		hotkeyBinding{"reader-boss", r.BossKey, a.toggleReader},
+		hotkeyBinding{"reader-prev", r.PrevKey, func() { a.readerCommand("prev") }},
+		hotkeyBinding{"reader-next", r.NextKey, func() { a.readerCommand("next") }},
+	)
+	return out
+}
+
+// accelKey 把组合键统一成一种写法，用来比较两个组合键是不是同一个。
+func accelKey(accel string) string { return strings.ToLower(strings.ReplaceAll(accel, " ", "")) }
+
+// hotkeyTaken 返回已经用着这个组合键的另一项的 ID；没人用时返回空。
+func (a *App) hotkeyTaken(cfg *store.Config, id, accel string) string {
+	key := accelKey(accel)
+	if key == "" {
+		return ""
+	}
+	if id != "main" && key == accelKey(a.mainHotkey(cfg)) {
+		return "main"
+	}
+	for _, b := range a.hotkeyBindings(cfg) {
+		if b.id != id && b.accel != "" && accelKey(b.accel) == key {
+			return b.id
+		}
+	}
+	return ""
+}
+
+// hotkeyOwnerName 是一个快捷键使用者给人看的名字（提示“和谁重复了”用）。
+func (a *App) hotkeyOwnerName(id string) string {
+	switch id {
+	case "main", "fallback":
+		return "唤出 Yojigen Pocket"
+	case "reader-boss":
+		return "摸鱼阅读的老板键"
+	case "reader-prev":
+		return "摸鱼阅读的上一页"
+	case "reader-next":
+		return "摸鱼阅读的下一页"
+	case "auto:clicker":
+		return "连点器"
+	}
+	if strings.HasPrefix(id, "macro:") {
+		return "键盘宏"
+	}
+	if name, ok := strings.CutPrefix(id, "module:"); ok {
+		if meta, ok := moduleMeta[name]; ok {
+			return meta.title
+		}
+	}
+	if a.engine != nil {
+		if it, ok := a.engine.Resolve(id); ok {
+			return it.Title
+		}
+	}
+	return id
 }
 
 func normalizeHotkeyInputMode(v string) string {

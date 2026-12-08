@@ -1170,6 +1170,26 @@ if sys.platform=='darwin':
     r=js('mygo.call("Finder.Search",{query:"pocket-e2e-nothing-matches-this",kind:"all",scope:"home",limit:5})') or {}
     check('搜索结果在缺少磁盘权限时带提示', r.get('engine')=='spotlight' and (r.get('hint')=='disk')==(not perms.get('disk')), (r.get('engine'), r.get('hint'), perms.get('disk')))
 
+# --- 直达快捷键：功能和模块都能搜到；模块显示名字；同一个组合键不能给两项
+found=[t['id'] for t in (js('mygo.call("Settings.SearchCommands","翻译")') or [])]
+check('添加快捷键时能搜到内置功能', 'features:translate' in found, found[:8])
+found=[t['id'] for t in (js('mygo.call("Settings.SearchCommands","计算器")') or [])]
+check('添加快捷键时能搜到内置模块', 'module:calc' in found, found[:8])
+check('没有页面也没有前缀的模块搜不到（按了也没东西可开）', 'module:apps' not in [t['id'] for t in (js('mygo.call("Settings.SearchCommands","应用搜索")') or [])])
+err=js('mygo.call("Catalog.SetHotkey","module:calc","Ctrl+Alt+Shift+F9",false,"")'); wait(0.4)
+t=(js('mygo.call("Settings.ResolveCommands",["module:calc"])') or [{}])[0]
+check('模块的快捷键显示模块的名字', not err and t.get('title')=='计算器', (err, t))
+err=js('mygo.call("Catalog.SetHotkey","features:regex","ctrl+alt+shift+f9",false,"")'); wait(0.3)
+hk=js('mygo.call("Settings.Get").then(v=>v.config.hotkeys)') or {}
+check('同一个组合键给第二项：不保存，提示和谁重复（不分大小写）', '计算器' in (err or '') and 'features:regex' not in hk, (err, hk))
+err=js('mygo.call("Catalog.SetHotkey","features:regex","Ctrl+Alt+Shift+F12",false,"")')
+check('和唤出快捷键重复也会提示', '唤出' in (err or ''), err)
+cfgp=os.path.join(HOME,'config.json'); cfg=json.load(open(cfgp)); cfg['hotkeys']['features:regex']='Ctrl+Alt+Shift+F9'
+json.dump(cfg, open(cfgp,'w'), ensure_ascii=False, indent=2); wait(1.0)
+errs=js('mygo.call("Settings.Get").then(v=>v.hotkeyErrors||{})') or {}
+check('手改配置撞了：后注册的那一项带着“重复”的提示', '同一个快捷键' in errs.get('module:calc','') and not errs.get('features:regex'), errs)
+js('mygo.call("Catalog.SetHotkey","features:regex","",false,"")'); js('mygo.call("Catalog.SetHotkey","module:calc","",false,"")'); wait(0.3)
+
 # ================= 道具库 =================
 js('mygo.call("Settings.OpenCatalog")', panel_id()); wait(1.6)
 cw=window_by('catalog.html'); check('打开道具库窗口', cw is not None)
