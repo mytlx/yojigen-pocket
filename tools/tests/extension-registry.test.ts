@@ -157,7 +157,7 @@ describe("extension-registry CLI", () => {
     const parsed = JSON.parse(check.stdout) as { hostApi: number; extensions: Array<{ id: string }> };
     expect(parsed.hostApi).toBeGreaterThanOrEqual(2);
     const checkedIds = parsed.extensions.map((e) => e.id);
-    expect(checkedIds).toEqual(["editors", "mario3", "peer", "pet"]);
+    expect(checkedIds).toEqual(["editors", "mario3", "peer", "pet", "sql-toolkit"]);
 
     const tempDir = mkdtempSync(join(tmpdir(), "pocket-reg-test-"));
     try {
