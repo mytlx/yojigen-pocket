@@ -10,7 +10,8 @@ import "./style.css";
 import { Seg } from "../../../src/features/ui";
 import { installTooltips } from "../../../src/shared/tooltip";
 import { installZoom } from "../../../src/shared/zoom";
-import { DIALECTS, type Dialect, type QuoteStrategy } from "./core/dialect";
+import { ContextMenuProvider } from "./components/ContextMenu";
+import { DIALECTS, QUOTE_OPTIONS, type Dialect, type QuoteStrategy } from "./core/dialect";
 import { DEFAULT_IN_OPTIONS, type InBuilderOptions } from "./core/inBuilder";
 import { DEFAULT_TABLE_OPTIONS, type TableSqlOptions } from "./core/setAndTable";
 import {
@@ -39,6 +40,8 @@ interface StoredPrefs {
 
 const PREFS_KEY = "sql.prefs.v1";
 const FAVORITES_KEY = "sql.favorites.v1";
+
+const VALID_QUOTES = new Set<string>(QUOTE_OPTIONS.map((q) => q.value));
 
 const DEFAULT_PREFS: StoredPrefs = (() => {
   const { dialect: _d1, ...inRest } = DEFAULT_IN_OPTIONS;
@@ -95,13 +98,17 @@ function App() {
 
   const ctx = useMemo(() => makeCtx(hostCtx), [hostCtx]);
 
-  // 初次加载持久化的用户偏好与 SQL 收藏夹
+  // 初次加载持久化的用户偏好（含常驻字段名、业务表名、引号策略等）与 SQL 收藏夹
   useEffect(() => {
     void storage.get<StoredPrefs>(PREFS_KEY).then((saved) => {
       if (saved && typeof saved === "object") {
+        const mergedIn = { ...DEFAULT_PREFS.inOptions, ...(saved.inOptions ?? {}) };
+        if (!VALID_QUOTES.has(mergedIn.quote)) {
+          mergedIn.quote = DEFAULT_PREFS.inOptions.quote;
+        }
         setPrefs({
           dialect: saved.dialect ?? DEFAULT_PREFS.dialect,
-          inOptions: { ...DEFAULT_PREFS.inOptions, ...(saved.inOptions ?? {}) },
+          inOptions: mergedIn,
           tableOptions: { ...DEFAULT_PREFS.tableOptions, ...(saved.tableOptions ?? {}) },
         });
       }
@@ -113,7 +120,6 @@ function App() {
         setFavorites(savedFavs);
         setSelectedFavId(savedFavs[0]?.id ?? "");
       } else {
-        // 首次启动写入预设收藏示例
         void storage.set(FAVORITES_KEY, DEFAULT_FAVORITES);
       }
     });
@@ -207,86 +213,97 @@ function App() {
   );
 
   return (
-    <div class="sq-shell">
-      <header class="sq-header">
-        <Seg<MainTab>
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "in", label: "IN 拼接" },
-            { value: "settable", label: "集合 & 多列" },
-            { value: "logddl", label: "日志 & DDL" },
-            { value: "favorites", label: "变量收藏夹" },
-            { value: "cheatsheet", label: "语法速查" },
-          ]}
-        />
-        <span class="fx-spacer" />
-        <div class="sq-dialect-bar">
-          <span class="sq-dialect-tag">方言</span>
-          <Seg<Dialect>
-            value={prefs.dialect}
-            onChange={setDialect}
-            options={DIALECTS.map((d) => ({ value: d.value, label: d.short }))}
+    <ContextMenuProvider>
+      <div
+        class="sq-shell"
+        onContextMenu={(e) => {
+          // 全局拦截浏览器默认网页右键菜单，各子面板按区域展示定制菜单
+          e.preventDefault();
+        }}
+      >
+        <header class="sq-header">
+          <Seg<MainTab>
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "in", label: "IN 拼接" },
+              { value: "settable", label: "集合 & 多列" },
+              { value: "logddl", label: "日志 & DDL" },
+              { value: "favorites", label: "变量收藏夹" },
+              { value: "cheatsheet", label: "语法速查" },
+            ]}
           />
-        </div>
-      </header>
+          <span class="fx-spacer" />
+          <div class="sq-dialect-bar">
+            <span class="sq-dialect-tag">方言</span>
+            <Seg<Dialect>
+              value={prefs.dialect}
+              onChange={setDialect}
+              options={DIALECTS.map((d) => ({ value: d.value, label: d.short }))}
+            />
+          </div>
+        </header>
 
-      {tab === "in" && (
-        <InBuilderPanel
-          text={inText}
-          setText={setInText}
-          dialect={prefs.dialect}
-          options={prefs.inOptions}
-          updateOptions={updateInOptions}
-          ctx={ctx}
-        />
-      )}
+        {tab === "in" && (
+          <InBuilderPanel
+            text={inText}
+            setText={setInText}
+            dialect={prefs.dialect}
+            options={prefs.inOptions}
+            updateOptions={updateInOptions}
+            onSaveFavorite={(title, sql) => quickAddToFavorites(title, sql, prefs.dialect)}
+            ctx={ctx}
+          />
+        )}
 
-      {tab === "settable" && (
-        <SetAndTablePanel
-          dialect={prefs.dialect}
-          quote={prefs.inOptions.quote}
-          onChangeQuote={setQuoteStrategy}
-          tableOptions={prefs.tableOptions}
-          updateTableOptions={updateTableOptions}
-          initialTableText={incomingTable}
-          onSendToInBuilder={(itemsText) => {
-            setInText(itemsText);
-            setTab("in");
-            ctx.toast("已将比对结果带入 IN 拼接器");
-          }}
-          ctx={ctx}
-        />
-      )}
+        {tab === "settable" && (
+          <SetAndTablePanel
+            dialect={prefs.dialect}
+            quote={prefs.inOptions.quote}
+            onChangeQuote={setQuoteStrategy}
+            tableOptions={prefs.tableOptions}
+            updateTableOptions={updateTableOptions}
+            initialTableText={incomingTable}
+            onSendToInBuilder={(itemsText) => {
+              setInText(itemsText);
+              setTab("in");
+              ctx.toast("已将比对结果带入 IN 拼接器");
+            }}
+            onSaveFavorite={(title, sql) => quickAddToFavorites(title, sql, prefs.dialect)}
+            ctx={ctx}
+          />
+        )}
 
-      {tab === "logddl" && (
-        <LogAndDdlPanel
-          dialect={prefs.dialect}
-          initialSubTab={incomingLogDdl?.sub}
-          initialText={incomingLogDdl?.text}
-          onSaveFavorite={(title, sql) => quickAddToFavorites(title, sql, prefs.dialect)}
-          ctx={ctx}
-        />
-      )}
+        {tab === "logddl" && (
+          <LogAndDdlPanel
+            dialect={prefs.dialect}
+            initialSubTab={incomingLogDdl?.sub}
+            initialText={incomingLogDdl?.text}
+            onSaveFavorite={(title, sql) => quickAddToFavorites(title, sql, prefs.dialect)}
+            ctx={ctx}
+          />
+        )}
 
-      {tab === "favorites" && (
-        <FavoritesPanel
-          favorites={favorites}
-          onSaveList={saveFavorites}
-          selectedId={selectedFavId}
-          onSelectId={setSelectedFavId}
-          ctx={ctx}
-        />
-      )}
+        {tab === "favorites" && (
+          <FavoritesPanel
+            favorites={favorites}
+            onSaveList={saveFavorites}
+            selectedId={selectedFavId}
+            onSelectId={setSelectedFavId}
+            globalDialect={prefs.dialect}
+            ctx={ctx}
+          />
+        )}
 
-      {tab === "cheatsheet" && (
-        <CheatSheetPanel
-          dialect={prefs.dialect}
-          onSaveFavorite={(title, sql, d) => quickAddToFavorites(title, sql, d)}
-          ctx={ctx}
-        />
-      )}
-    </div>
+        {tab === "cheatsheet" && (
+          <CheatSheetPanel
+            dialect={prefs.dialect}
+            onSaveFavorite={(title, sql, d) => quickAddToFavorites(title, sql, d)}
+            ctx={ctx}
+          />
+        )}
+      </div>
+    </ContextMenuProvider>
   );
 }
 

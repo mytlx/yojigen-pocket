@@ -1,13 +1,22 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   BookmarkPlus,
   ClipboardPaste,
+  Code2,
   Eraser,
   FileDown,
+  FileText,
+  Minimize2,
+  Sparkles,
   Undo2,
   Wand2,
 } from "lucide-preact";
 import { Btn, CopyBtn, Seg } from "../../../../src/features/ui";
+import {
+  buildSqlOutputMenu,
+  buildTextInputMenu,
+  useContextMenu,
+} from "../components/ContextMenu";
 import { highlightSQL, type Dialect } from "../core/dialect";
 import {
   DEFAULT_DDL_OPTIONS,
@@ -41,8 +50,13 @@ export function LogAndDdlPanel({
   ctx: ToolkitCtx;
 }) {
   const [subTab, setSubTab] = useState<LogDdlSubTab>(initialSubTab ?? "log");
+  const menu = useContextMenu();
 
-  // 外部传入新内容与子页签时联动切换
+  const logAreaRef = useRef<HTMLTextAreaElement>(null);
+  const fmtAreaRef = useRef<HTMLTextAreaElement>(null);
+  const ddlAreaRef = useRef<HTMLTextAreaElement>(null);
+  const aliasInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     if (initialSubTab) setSubTab(initialSubTab);
   }, [initialSubTab]);
@@ -53,7 +67,7 @@ export function LogAndDdlPanel({
   );
   const [logPrettify, setLogPrettify] = useState(true);
 
-  // --- 4B: SQL 格式化与转义反转义状态（带与「文本处理」一致的撤销栈） ---
+  // --- 4B: SQL 格式化与转义反转义状态（带多步撤销栈） ---
   const [fmtText, setFmtText] = useState(
     initialSubTab === "format" && initialText ? initialText : "",
   );
@@ -155,6 +169,9 @@ export function LogAndDdlPanel({
 
   const updateDdl = (patch: Partial<Omit<DdlGenerateOptions, "dialect">>) =>
     setDdlOpts((prev) => ({ ...prev, ...patch }));
+
+  const ddlExt = { select: "sql", typescript: "ts", java: "java", go: "go" }[ddlOpts.target];
+  const ddlFileName = `${parsedDdl?.tableName || "model"}.${ddlExt}`;
 
   return (
     <div class="sq-panel">
@@ -273,6 +290,7 @@ export function LogAndDdlPanel({
               <span>ORM 控制台日志（含 Preparing 与 Parameters）</span>
             </div>
             <textarea
+              ref={logAreaRef}
               class="sq-area-clean"
               placeholder={
                 "粘贴包含 Preparing: 与 Parameters: 的日志片段（支持一次粘贴多条 SQL 日志连续还原）：\n==>  Preparing: SELECT * FROM user WHERE id = ? AND name = ?\n==> Parameters: 101(Long), 张三(String)"
@@ -280,6 +298,40 @@ export function LogAndDdlPanel({
               value={logInput}
               spellcheck={false}
               onInput={(e) => setLogInput((e.target as HTMLTextAreaElement).value)}
+              onContextMenu={(e) => {
+                if (logAreaRef.current) {
+                  menu.open(
+                    e,
+                    buildTextInputMenu({
+                      el: logAreaRef.current,
+                      value: logInput,
+                      onChange: setLogInput,
+                      ctx,
+                      extra: [
+                        {
+                          label: "粘贴日志并直接复制还原后 SQL",
+                          icon: <Sparkles size={13} />,
+                          onClick: () =>
+                            void ctx.readClipboard().then((clip) => {
+                              if (!clip.trim()) {
+                                ctx.toast("剪贴板为空", true);
+                                return;
+                              }
+                              setLogInput(clip);
+                              const r = restoreOrmLogs(clip, { dialect, prettify: logPrettify });
+                              if (r.sql) void ctx.copy(r.sql, "已粘入日志并复制还原后的 SQL");
+                            }),
+                        },
+                        {
+                          label: "填入 MyBatis 日志示例",
+                          icon: <FileText size={13} />,
+                          onClick: () => setLogInput(SAMPLE_MYBATIS_LOG),
+                        },
+                      ],
+                    }),
+                  );
+                }
+              }}
             />
             <div class="sq-pane-foot">
               <span class="fx-hint">
@@ -318,6 +370,19 @@ export function LogAndDdlPanel({
             ) : (
               <pre
                 class="sq-code"
+                onContextMenu={(e) =>
+                  menu.open(
+                    e,
+                    buildSqlOutputMenu({
+                      text: logResult.sql,
+                      dialect,
+                      ctx,
+                      isSql: true,
+                      saveFileName: "restored.sql",
+                      onSaveFavorite: (sql) => onSaveFavorite("日志还原 SQL", sql),
+                    }),
+                  )
+                }
                 dangerouslySetInnerHTML={{
                   __html:
                     highlightSQL(logResult.sql) ||
@@ -356,9 +421,10 @@ export function LogAndDdlPanel({
           <div class="sq-split">
             <div class="sq-pane">
               <div class="sq-pane-head">
-                <span>编辑区（点击上方胶囊一键转换，支持多步撤销）</span>
+                <span>编辑区（点击上方胶囊或右键一键转换，支持多步撤销）</span>
               </div>
               <textarea
+                ref={fmtAreaRef}
                 class="sq-area-clean"
                 placeholder={
                   "粘贴 SQL、MyBatis XML 片段（含 &lt; &gt; 或 <![CDATA[...]]>）、或 Java / Go 拼接字符串…"
@@ -366,6 +432,66 @@ export function LogAndDdlPanel({
                 value={fmtText}
                 spellcheck={false}
                 onInput={(e) => setFmtText((e.target as HTMLTextAreaElement).value)}
+                onContextMenu={(e) => {
+                  if (fmtAreaRef.current) {
+                    menu.open(
+                      e,
+                      buildTextInputMenu({
+                        el: fmtAreaRef.current,
+                        value: fmtText,
+                        onChange: (next) => {
+                          if (fmtText) setFmtHistory((h) => [...h.slice(-25), fmtText]);
+                          setFmtText(next);
+                        },
+                        ctx,
+                        extra: [
+                          {
+                            label: "SQL 美化格式化（大写关键字）",
+                            icon: <Wand2 size={13} />,
+                            disabled: !fmtText.trim(),
+                            onClick: () =>
+                              applyFmtOp((s) => formatSqlSafe(s, dialect, "upper"), "已格式化 SQL"),
+                          },
+                          {
+                            label: "单行压缩 SQL",
+                            icon: <Minimize2 size={13} />,
+                            disabled: !fmtText.trim(),
+                            onClick: () => applyFmtOp(minifySql, "已压缩为单行 SQL"),
+                          },
+                          {
+                            label: "清理 MyBatis XML 转义与 CDATA",
+                            icon: <Code2 size={13} />,
+                            disabled: !fmtText.trim(),
+                            onClick: () =>
+                              applyFmtOp(
+                                (s) => transformSqlCodeOrXml(s, "xml-unescape"),
+                                "已清理 MyBatis XML 转义",
+                              ),
+                          },
+                          {
+                            label: "从代码字符串反转义提取纯 SQL",
+                            icon: <Code2 size={13} />,
+                            disabled: !fmtText.trim(),
+                            onClick: () =>
+                              applyFmtOp(
+                                (s) => transformSqlCodeOrXml(s, "code-unescape"),
+                                "已提取纯 SQL",
+                              ),
+                          },
+                          {
+                            label: "撤销上一步转换",
+                            icon: <Undo2 size={13} />,
+                            disabled: fmtHistory.length === 0,
+                            onClick: () => {
+                              setFmtText(fmtHistory[fmtHistory.length - 1] ?? fmtText);
+                              setFmtHistory((h) => h.slice(0, -1));
+                            },
+                          },
+                        ],
+                      }),
+                    );
+                  }
+                }}
               />
               <div class="sq-pane-foot">
                 <span>
@@ -395,6 +521,19 @@ export function LogAndDdlPanel({
               </div>
               <pre
                 class="sq-code"
+                onContextMenu={(e) =>
+                  menu.open(
+                    e,
+                    buildSqlOutputMenu({
+                      text: fmtText,
+                      dialect,
+                      ctx,
+                      isSql: true,
+                      saveFileName: "formatted.sql",
+                      onSaveFavorite: (sql) => onSaveFavorite("格式化 SQL 片段", sql),
+                    }),
+                  )
+                }
                 dangerouslySetInnerHTML={{
                   __html:
                     highlightSQL(fmtText) ||
@@ -425,6 +564,7 @@ export function LogAndDdlPanel({
                 <label class="fx-inline">
                   表别名
                   <input
+                    ref={aliasInputRef}
                     class="ui-input is-mono sq-input-sm sq-w-num"
                     placeholder="如 t"
                     value={ddlOpts.tableAlias}
@@ -432,6 +572,19 @@ export function LogAndDdlPanel({
                     onInput={(e) =>
                       updateDdl({ tableAlias: (e.target as HTMLInputElement).value })
                     }
+                    onContextMenu={(e) => {
+                      if (aliasInputRef.current) {
+                        menu.open(
+                          e,
+                          buildTextInputMenu({
+                            el: aliasInputRef.current,
+                            value: ddlOpts.tableAlias,
+                            onChange: (v) => updateDdl({ tableAlias: v }),
+                            ctx,
+                          }),
+                        );
+                      }
+                    }}
                   />
                 </label>
                 <Btn
@@ -499,11 +652,32 @@ export function LogAndDdlPanel({
                 <span>CREATE TABLE 建表语句（支持四库 DDL 及 COMMENT ON COLUMN）</span>
               </div>
               <textarea
+                ref={ddlAreaRef}
                 class="sq-area-clean"
                 placeholder="粘贴 CREATE TABLE ... 建表 DDL 语句"
                 value={ddlInput}
                 spellcheck={false}
                 onInput={(e) => setDdlInput((e.target as HTMLTextAreaElement).value)}
+                onContextMenu={(e) => {
+                  if (ddlAreaRef.current) {
+                    menu.open(
+                      e,
+                      buildTextInputMenu({
+                        el: ddlAreaRef.current,
+                        value: ddlInput,
+                        onChange: setDdlInput,
+                        ctx,
+                        extra: [
+                          {
+                            label: "填入 CREATE TABLE 示例",
+                            icon: <FileText size={13} />,
+                            onClick: () => setDdlInput(SAMPLE_CREATE_TABLE_DDL),
+                          },
+                        ],
+                      }),
+                    );
+                  }
+                }}
               />
               <div class="sq-pane-foot">
                 {parsedDdl ? (
@@ -542,13 +716,7 @@ export function LogAndDdlPanel({
                   ghost
                   disabled={!ddlOutput}
                   title="另存为文件"
-                  onClick={() => {
-                    const ext = { select: "sql", typescript: "ts", java: "java", go: "go" }[
-                      ddlOpts.target
-                    ];
-                    const base = parsedDdl?.tableName || "model";
-                    void ctx.saveAs(`${base}.${ext}`, ddlOutput);
-                  }}
+                  onClick={() => void ctx.saveAs(ddlFileName, ddlOutput)}
                 >
                   <FileDown size={13} />
                 </Btn>
@@ -560,6 +728,26 @@ export function LogAndDdlPanel({
               </div>
               <pre
                 class="sq-code"
+                onContextMenu={(e) =>
+                  menu.open(
+                    e,
+                    buildSqlOutputMenu({
+                      text: ddlOutput,
+                      dialect,
+                      ctx,
+                      isSql: ddlOpts.target === "select",
+                      saveFileName: ddlFileName,
+                      onSaveFavorite:
+                        ddlOpts.target === "select"
+                          ? (sql) =>
+                              onSaveFavorite(
+                                `查询 ${parsedDdl?.tableName || "表"} 全字段`,
+                                sql,
+                              )
+                          : undefined,
+                    }),
+                  )
+                }
                 dangerouslySetInnerHTML={{
                   __html:
                     ddlOpts.target === "select"

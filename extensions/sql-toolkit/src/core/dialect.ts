@@ -1,6 +1,6 @@
 export type Dialect = "mysql" | "postgresql" | "oracle" | "sqlite";
 
-export type QuoteStrategy = "single" | "double" | "none" | "smart";
+export type QuoteStrategy = "single" | "double" | "backtick" | "none" | "smart";
 
 export interface DialectMeta {
   value: Dialect;
@@ -18,9 +18,10 @@ export const DIALECTS: DialectMeta[] = [
 ];
 
 export const QUOTE_OPTIONS: { value: QuoteStrategy; label: string; hint: string }[] = [
-  { value: "single", label: "单引号 '...'", hint: "标准 SQL 字符串字面量，内部单引号自动转义为 ''" },
-  { value: "double", label: '双引号 "..."', hint: '双引号包裹，内部双引号自动转义为 ""' },
-  { value: "none", label: "不加引号", hint: "原样输出，适用于纯数字 ID 或表达式" },
+  { value: "single", label: "单引号", hint: "标准 SQL 字符串单引号包裹，内部 ' 自动转义为 ''" },
+  { value: "double", label: "双引号", hint: '双引号包裹，内部 " 自动转义为 ""' },
+  { value: "backtick", label: "反引号", hint: "反引号包裹，内部 ` 自动转义为 ``（适合批量拼接列名/表名）" },
+  { value: "none", label: "无", hint: "不加任何引号，原样输出" },
   { value: "smart", label: "智能识别", hint: "纯数值（不含前导 0 与超长整数）不加引号，其余自动加单引号并转义" },
 ];
 
@@ -63,6 +64,11 @@ export function escapeDoubleQuoted(val: string, dialect: Dialect): string {
   return `"${inner}"`;
 }
 
+/** 按反引号转义包裹项（内部 ` 转义为 ``）。 */
+export function escapeBacktickQuoted(val: string): string {
+  return `\`${val.replace(/`/g, "``")}\``;
+}
+
 /** 按引号策略与方言格式化单个列表项。 */
 export function formatSqlItem(val: string, strategy: QuoteStrategy, dialect: Dialect): string {
   switch (strategy) {
@@ -70,6 +76,8 @@ export function formatSqlItem(val: string, strategy: QuoteStrategy, dialect: Dia
       return escapeSingleQuoted(val, dialect);
     case "double":
       return escapeDoubleQuoted(val, dialect);
+    case "backtick":
+      return escapeBacktickQuoted(val);
     case "none":
       return val;
     case "smart":

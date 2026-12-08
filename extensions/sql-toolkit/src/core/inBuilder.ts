@@ -46,6 +46,14 @@ export const DEFAULT_IN_OPTIONS: InBuilderOptions = {
   findMissing: false,
 };
 
+export interface DuplicateItemStat {
+  value: string;
+  /** 该值在输入中累计出现的总次数（>= 2） */
+  count: number;
+  /** 被去重剔除的多余次数（count - 1） */
+  removedCount: number;
+}
+
 export interface ParsedListStats {
   rawItems: string[];
   uniqueItems: string[];
@@ -53,6 +61,7 @@ export interface ParsedListStats {
   rawCount: number;
   uniqueCount: number;
   duplicateCount: number;
+  duplicateItems: DuplicateItemStat[];
 }
 
 function unquoteOuter(s: string): string {
@@ -63,6 +72,9 @@ function unquoteOuter(s: string): string {
     if (s.startsWith('"') && s.endsWith('"')) {
       return s.slice(1, -1).replace(/""/g, '"');
     }
+    if (s.startsWith("`") && s.endsWith("`")) {
+      return s.slice(1, -1).replace(/``/g, "`");
+    }
   }
   return s;
 }
@@ -71,7 +83,7 @@ function unquoteOuter(s: string): string {
  * 清洗输入列表：
  * - mixed 模式：兼容换行、空格、Tab、英文逗号、中文逗号、英文分号、中文分号混杂输入
  * - line 模式：仅按换行与中英文逗号/分号切分（保留词组内部的空格）
- * - 自动 Trim、过滤空项，并统计原项数与去重后项数
+ * - 自动 Trim、过滤空项，并统计原项数、去重后项数及每一项重复值的具体频次
  */
 export function parseListInput(
   raw: string,
@@ -89,6 +101,7 @@ export function parseListInput(
       rawCount: 0,
       uniqueCount: 0,
       duplicateCount: 0,
+      duplicateItems: [],
     };
   }
 
@@ -102,12 +115,25 @@ export function parseListInput(
     rawItems.push(item);
   }
 
-  const seen = new Set<string>();
+  const counts = new Map<string, number>();
   const uniqueItems: string[] = [];
   for (const item of rawItems) {
-    if (!seen.has(item)) {
-      seen.add(item);
+    const prev = counts.get(item) ?? 0;
+    if (prev === 0) {
       uniqueItems.push(item);
+    }
+    counts.set(item, prev + 1);
+  }
+
+  const duplicateItems: DuplicateItemStat[] = [];
+  for (const item of uniqueItems) {
+    const c = counts.get(item) ?? 1;
+    if (c > 1) {
+      duplicateItems.push({
+        value: item,
+        count: c,
+        removedCount: c - 1,
+      });
     }
   }
 
@@ -118,6 +144,7 @@ export function parseListInput(
     rawCount: rawItems.length,
     uniqueCount: uniqueItems.length,
     duplicateCount: rawItems.length - uniqueItems.length,
+    duplicateItems,
   };
 }
 

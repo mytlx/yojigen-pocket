@@ -1,18 +1,28 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   ArrowLeftRight,
   ArrowRight,
   ClipboardPaste,
+  Copy,
   Eraser,
   FileDown,
+  FileText,
+  List,
+  Table,
 } from "lucide-preact";
 import { Btn, CopyBtn, Seg } from "../../../../src/features/ui";
+import {
+  buildSqlOutputMenu,
+  buildTextInputMenu,
+  useContextMenu,
+} from "../components/ContextMenu";
 import {
   highlightSQL,
   QUOTE_OPTIONS,
   type Dialect,
   type QuoteStrategy,
 } from "../core/dialect";
+import { parseListInput } from "../core/inBuilder";
 import {
   buildTableSql,
   compareIdSets,
@@ -42,6 +52,7 @@ export function SetAndTablePanel({
   tableOptions,
   updateTableOptions,
   onSendToInBuilder,
+  onSaveFavorite,
   initialTableText,
   ctx,
 }: {
@@ -51,12 +62,14 @@ export function SetAndTablePanel({
   tableOptions: Omit<TableSqlOptions, "dialect">;
   updateTableOptions: (patch: Partial<Omit<TableSqlOptions, "dialect">>) => void;
   onSendToInBuilder: (itemsText: string) => void;
+  onSaveFavorite: (title: string, sql: string) => void;
   initialTableText?: string;
   ctx: ToolkitCtx;
 }) {
   const [subTab, setSubTab] = useState<"set" | "table">(
     initialTableText ? "table" : "set",
   );
+  const menu = useContextMenu();
 
   // --- 集合比对状态 ---
   const [leftText, setLeftText] = useState("");
@@ -66,23 +79,34 @@ export function SetAndTablePanel({
   const [setColName, setSetColName] = useState("");
   const [keepSpaces, setKeepSpaces] = useState(false);
 
+  const leftRef = useRef<HTMLTextAreaElement>(null);
+  const rightRef = useRef<HTMLTextAreaElement>(null);
+  const setColRef = useRef<HTMLInputElement>(null);
+  const tableAreaRef = useRef<HTMLTextAreaElement>(null);
+  const tblNameRef = useRef<HTMLInputElement>(null);
+
+  const splitMode = keepSpaces ? "line" : "mixed";
+
   const cmp = useMemo(
-    () => compareIdSets(leftText, rightText, keepSpaces ? "line" : "mixed"),
-    [leftText, rightText, keepSpaces],
+    () => compareIdSets(leftText, rightText, splitMode),
+    [leftText, rightText, splitMode],
   );
 
   const activeItems = cmp[selectedSet];
 
-  const setOutputText = useMemo(() => {
-    if (activeItems.length === 0) return "";
-    if (outFormat === "lines") return activeItems.join("\n");
-    return setItemsToInClause(activeItems, {
+  const toInForItems = (items: string[]) =>
+    setItemsToInClause(items, {
       dialect,
       quote,
       columnName: setColName,
       prefixIn: Boolean(setColName.trim()),
       chunkSize: dialect === "oracle" ? 1000 : 2000,
     });
+
+  const setOutputText = useMemo(() => {
+    if (activeItems.length === 0) return "";
+    if (outFormat === "lines") return activeItems.join("\n");
+    return toInForItems(activeItems);
   }, [activeItems, outFormat, dialect, quote, setColName]);
 
   // --- 多列表格转换状态 ---
@@ -115,6 +139,18 @@ export function SetAndTablePanel({
     );
     return hit ?? headers[0]!;
   }, [tableRes.parsed.headers, tableOptions.keyColumn]);
+
+  const swapSides = () => {
+    setLeftText(rightText);
+    setRightText(leftText);
+  };
+
+  const copySideAsIn = (raw: string, sideLabel: string) => {
+    const parsed = parseListInput(raw, { splitMode, dedupe: true });
+    if (parsed.uniqueItems.length === 0) return;
+    const sql = toInForItems(parsed.uniqueItems);
+    void ctx.copy(sql, `已将${sideLabel}转为 IN 语句并复制`);
+  };
 
   return (
     <div class="sq-panel">
@@ -201,11 +237,47 @@ export function SetAndTablePanel({
                 </Btn>
               </div>
               <textarea
+                ref={leftRef}
                 class="sq-area-clean"
                 placeholder="粘贴第一组 ID（例如：上游文件 / 期望单号）"
                 value={leftText}
                 spellcheck={false}
                 onInput={(e) => setLeftText((e.target as HTMLTextAreaElement).value)}
+                onContextMenu={(e) => {
+                  if (leftRef.current) {
+                    menu.open(
+                      e,
+                      buildTextInputMenu({
+                        el: leftRef.current,
+                        value: leftText,
+                        onChange: setLeftText,
+                        ctx,
+                        extra: [
+                          {
+                            label: "与右侧集合 B 交换 (A ⇄ B)",
+                            icon: <ArrowLeftRight size={13} />,
+                            disabled: !leftText && !rightText,
+                            onClick: swapSides,
+                          },
+                          {
+                            label: "将集合 A 直接复制为 IN 语句",
+                            icon: <Copy size={13} />,
+                            disabled: cmp.leftUniqueCount === 0,
+                            onClick: () => copySideAsIn(leftText, "集合 A"),
+                          },
+                          {
+                            label: "填入双侧对比示例",
+                            icon: <FileText size={13} />,
+                            onClick: () => {
+                              setLeftText(SAMPLE_LEFT);
+                              setRightText(SAMPLE_RIGHT);
+                            },
+                          },
+                        ],
+                      }),
+                    );
+                  }
+                }}
               />
             </div>
 
@@ -214,10 +286,7 @@ export function SetAndTablePanel({
                 small
                 icon
                 title="交换左右两组集合（A ⇄ B）"
-                onClick={() => {
-                  setLeftText(rightText);
-                  setRightText(leftText);
-                }}
+                onClick={swapSides}
               >
                 <ArrowLeftRight size={14} />
               </Btn>
@@ -237,25 +306,103 @@ export function SetAndTablePanel({
                 </Btn>
               </div>
               <textarea
+                ref={rightRef}
                 class="sq-area-clean"
                 placeholder="粘贴第二组 ID（例如：数据库查询结果 / 实际落库单号）"
                 value={rightText}
                 spellcheck={false}
                 onInput={(e) => setRightText((e.target as HTMLTextAreaElement).value)}
+                onContextMenu={(e) => {
+                  if (rightRef.current) {
+                    menu.open(
+                      e,
+                      buildTextInputMenu({
+                        el: rightRef.current,
+                        value: rightText,
+                        onChange: setRightText,
+                        ctx,
+                        extra: [
+                          {
+                            label: "与左侧集合 A 交换 (A ⇄ B)",
+                            icon: <ArrowLeftRight size={13} />,
+                            disabled: !leftText && !rightText,
+                            onClick: swapSides,
+                          },
+                          {
+                            label: "将集合 B 直接复制为 IN 语句",
+                            icon: <Copy size={13} />,
+                            disabled: cmp.rightUniqueCount === 0,
+                            onClick: () => copySideAsIn(rightText, "集合 B"),
+                          },
+                          {
+                            label: "填入双侧对比示例",
+                            icon: <FileText size={13} />,
+                            onClick: () => {
+                              setLeftText(SAMPLE_LEFT);
+                              setRightText(SAMPLE_RIGHT);
+                            },
+                          },
+                        ],
+                      }),
+                    );
+                  }
+                }}
               />
             </div>
           </div>
 
-          {/* 四个结果集卡片切换 */}
+          {/* 四个结果集卡片切换（支持右键直接对目标集合执行动作） */}
           <div class="sq-set-cards">
             {SET_CARDS.map((c) => {
-              const count = cmp[c.key].length;
+              const cardItems = cmp[c.key];
+              const count = cardItems.length;
               return (
                 <button
                   type="button"
                   key={c.key}
                   class={`sq-set-card${selectedSet === c.key ? " is-on" : ""}`}
                   onClick={() => setSelectedSet(c.key)}
+                  onContextMenu={(e) =>
+                    menu.open(e, [
+                      { kind: "label", text: `${c.title}（${count} 项）` },
+                      {
+                        label: `复制「${c.title}」为 IN 语句`,
+                        icon: <Copy size={13} />,
+                        disabled: count === 0,
+                        onClick: () =>
+                          void ctx.copy(
+                            toInForItems(cardItems),
+                            `已复制${c.title} IN 语句（${count} 项）`,
+                          ),
+                      },
+                      {
+                        label: `复制「${c.title}」为纯文本列表`,
+                        icon: <List size={13} />,
+                        disabled: count === 0,
+                        onClick: () =>
+                          void ctx.copy(
+                            cardItems.join("\n"),
+                            `已复制${c.title}列表（${count} 项）`,
+                          ),
+                      },
+                      { kind: "sep" },
+                      {
+                        label: `将「${c.title}」送入 IN 拼接器`,
+                        icon: <ArrowRight size={13} />,
+                        disabled: count === 0,
+                        onClick: () => onSendToInBuilder(cardItems.join("\n")),
+                      },
+                      {
+                        label: `将「${c.title}」设为左侧集合 A`,
+                        icon: <ArrowLeftRight size={13} />,
+                        disabled: count === 0,
+                        onClick: () => {
+                          setLeftText(cardItems.join("\n"));
+                          ctx.toast(`已将${c.title}填入左侧集合 A`);
+                        },
+                      },
+                    ])
+                  }
                 >
                   <div>
                     <div class="sq-set-card-title">{c.title}</div>
@@ -294,11 +441,25 @@ export function SetAndTablePanel({
                     ))}
                   </select>
                   <input
+                    ref={setColRef}
                     class="ui-input is-mono sq-input-sm sq-w-col"
                     placeholder="字段名(可选)"
                     value={setColName}
                     spellcheck={false}
                     onInput={(e) => setSetColName((e.target as HTMLInputElement).value)}
+                    onContextMenu={(e) => {
+                      if (setColRef.current) {
+                        menu.open(
+                          e,
+                          buildTextInputMenu({
+                            el: setColRef.current,
+                            value: setColName,
+                            onChange: setSetColName,
+                            ctx,
+                          }),
+                        );
+                      }
+                    }}
                   />
                 </>
               )}
@@ -326,6 +487,26 @@ export function SetAndTablePanel({
             </div>
             <pre
               class="sq-code"
+              onContextMenu={(e) =>
+                menu.open(
+                  e,
+                  buildSqlOutputMenu({
+                    text: setOutputText,
+                    dialect,
+                    ctx,
+                    isSql: outFormat === "in",
+                    saveFileName: outFormat === "in" ? "set-diff.sql" : "set-diff.txt",
+                    extra: [
+                      {
+                        label: "将当前结果集送入 IN 拼接器",
+                        icon: <ArrowRight size={13} />,
+                        disabled: activeItems.length === 0,
+                        onClick: () => onSendToInBuilder(activeItems.join("\n")),
+                      },
+                    ],
+                  }),
+                )
+              }
               dangerouslySetInnerHTML={{
                 __html:
                   outFormat === "in"
@@ -355,6 +536,7 @@ export function SetAndTablePanel({
               <label class="fx-inline">
                 表名
                 <input
+                  ref={tblNameRef}
                   class="ui-input is-mono sq-input-sm sq-w-tbl"
                   placeholder="target_table"
                   value={tableOptions.tableName}
@@ -362,6 +544,19 @@ export function SetAndTablePanel({
                   onInput={(e) =>
                     updateTableOptions({ tableName: (e.target as HTMLInputElement).value })
                   }
+                  onContextMenu={(e) => {
+                    if (tblNameRef.current) {
+                      menu.open(
+                        e,
+                        buildTextInputMenu({
+                          el: tblNameRef.current,
+                          value: tableOptions.tableName,
+                          onChange: (v) => updateTableOptions({ tableName: v }),
+                          ctx,
+                        }),
+                      );
+                    }
+                  }}
                 />
               </label>
             )}
@@ -433,6 +628,7 @@ export function SetAndTablePanel({
                 <span>Excel / 查询结果多列数据（Tab / CSV / Markdown）</span>
               </div>
               <textarea
+                ref={tableAreaRef}
                 class="sq-area-clean"
                 placeholder={
                   "直接从 Excel、DataGrip、DBeaver、Navicat 或 CSV 复制多行多列粘贴到这里：\nid\tusername\tstatus\n1001\talice\tACTIVE\n1002\tbob\tLOCKED"
@@ -440,6 +636,34 @@ export function SetAndTablePanel({
                 value={tableText}
                 spellcheck={false}
                 onInput={(e) => setTableText((e.target as HTMLTextAreaElement).value)}
+                onContextMenu={(e) => {
+                  if (tableAreaRef.current) {
+                    menu.open(
+                      e,
+                      buildTextInputMenu({
+                        el: tableAreaRef.current,
+                        value: tableText,
+                        onChange: setTableText,
+                        ctx,
+                        extra: [
+                          {
+                            label: tableOptions.hasHeader
+                              ? "切换：首行作为数据（自动生成列名）"
+                              : "切换：首行作为列名",
+                            icon: <Table size={13} />,
+                            onClick: () =>
+                              updateTableOptions({ hasHeader: !tableOptions.hasHeader }),
+                          },
+                          {
+                            label: "填入多列示例表格",
+                            icon: <FileText size={13} />,
+                            onClick: () => setTableText(SAMPLE_TABLE_TSV),
+                          },
+                        ],
+                      }),
+                    );
+                  }
+                }}
               />
               <div class="sq-pane-foot">
                 {tableRes.parsed.headers.length > 0 ? (
@@ -488,6 +712,20 @@ export function SetAndTablePanel({
               ) : (
                 <pre
                   class="sq-code"
+                  onContextMenu={(e) =>
+                    menu.open(
+                      e,
+                      buildSqlOutputMenu({
+                        text: tableRes.sql,
+                        dialect,
+                        ctx,
+                        isSql: true,
+                        saveFileName: `batch-${tableOptions.mode}.sql`,
+                        onSaveFavorite: (sql) =>
+                          onSaveFavorite(`多列批量 ${tableOptions.mode.toUpperCase()}`, sql),
+                      }),
+                    )
+                  }
                   dangerouslySetInnerHTML={{
                     __html:
                       highlightSQL(tableRes.sql) ||

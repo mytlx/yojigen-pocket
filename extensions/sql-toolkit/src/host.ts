@@ -5,6 +5,7 @@ export interface ToolkitCtx {
   detached: boolean;
   toast(text: string, error?: boolean): void;
   copy(text: string, label?: string): Promise<void>;
+  copySilent(text: string): Promise<void>;
   readClipboard(): Promise<string>;
   remember(value: string): void;
   saveAs(name: string, content: string): Promise<string | null>;
@@ -25,6 +26,16 @@ export function makeCtx(c?: PocketContext | null): ToolkitCtx {
       if (!text) return;
       if (hasPocket()) {
         await pocket.ui.copy(text, label);
+        return;
+      }
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+      }
+    },
+    async copySilent(text: string) {
+      if (!text) return;
+      if (hasPocket() && typeof pocket.copyText === "function") {
+        await pocket.copyText(text);
         return;
       }
       if (typeof navigator !== "undefined" && navigator.clipboard) {

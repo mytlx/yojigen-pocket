@@ -1,16 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
+  Braces,
   Check,
+  Copy,
   CopyPlus,
   Edit3,
+  Eye,
+  FileCode2,
+  FileDown,
   Pin,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
   X,
 } from "lucide-preact";
 import { Btn, CopyBtn, Empty } from "../../../../src/features/ui";
+import {
+  buildSqlOutputMenu,
+  buildTextInputMenu,
+  useContextMenu,
+} from "../components/ContextMenu";
+import { SearchInput } from "../components/Controls";
 import { DIALECTS, highlightSQL, type Dialect } from "../core/dialect";
 import {
   createFavoriteId,
@@ -34,12 +44,14 @@ export function FavoritesPanel({
   onSaveList,
   selectedId,
   onSelectId,
+  globalDialect,
   ctx,
 }: {
   favorites: SqlFavorite[];
   onSaveList: (next: SqlFavorite[]) => void;
   selectedId: string;
   onSelectId: (id: string) => void;
+  globalDialect: Dialect;
   ctx: ToolkitCtx;
 }) {
   const [query, setQuery] = useState("");
@@ -47,7 +59,12 @@ export function FavoritesPanel({
   const [editing, setEditing] = useState<DraftFavorite | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [showRawTpl, setShowRawTpl] = useState(false);
+
   const sqlEditorRef = useRef<HTMLTextAreaElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const catInputRef = useRef<HTMLInputElement>(null);
+  const tagsInputRef = useRef<HTMLInputElement>(null);
+  const menu = useContextMenu();
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -60,7 +77,11 @@ export function FavoritesPanel({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...favorites]
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+          b.updatedAt - a.updatedAt,
+      )
       .filter((f) => {
         if (catFilter !== "全部" && f.category !== catFilter) return false;
         if (!q) return true;
@@ -108,14 +129,14 @@ export function FavoritesPanel({
     onSaveList(next);
   };
 
-  const resetVariables = () => {
-    if (!active) return;
+  const resetVariablesFor = (target: SqlFavorite) => {
+    const vars = extractSqlVariables(target.sql);
     const defaults: Record<string, string> = {};
-    for (const v of variables) {
+    for (const v of vars) {
       if (v.defaultValue) defaults[v.name] = v.defaultValue;
     }
     const next = favorites.map((f) =>
-      f.id === active.id ? { ...f, values: defaults } : f,
+      f.id === target.id ? { ...f, values: defaults } : f,
     );
     onSaveList(next);
     ctx.toast("已恢复默认变量值");
@@ -257,25 +278,13 @@ export function FavoritesPanel({
         {/* 左侧列表与搜索筛选栏 */}
         <div class="sq-fav-side">
           <div class="sq-bar">
-            <div style={{ position: "relative", flex: 1, display: "flex" }}>
-              <Search
-                size={13}
-                style={{
-                  position: "absolute",
-                  left: "9px",
-                  top: "7px",
-                  color: "var(--text-3)",
-                  pointerEvents: "none",
-                }}
-              />
-              <input
-                class="ui-input sq-input-sm fx-grow-1"
-                style={{ paddingLeft: "27px !important", width: "100%" }}
-                placeholder="搜索收藏标题 / 标签 / SQL…"
-                value={query}
-                onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-              />
-            </div>
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="搜索标题 / 标签 / SQL…"
+              ctx={ctx}
+              className="fx-grow-1"
+            />
             <Btn small primary onClick={startCreate} title="新建动态变量 SQL 模板">
               <Plus size={13} /> 新建
             </Btn>
@@ -294,7 +303,29 @@ export function FavoritesPanel({
             ))}
           </div>
 
-          <div class="sq-fav-list">
+          <div
+            class="sq-fav-list"
+            onContextMenu={(e) => {
+              if (e.target === e.currentTarget) {
+                menu.open(e, [
+                  {
+                    label: "新建 SQL 收藏模板",
+                    icon: <Plus size={13} />,
+                    onClick: startCreate,
+                  },
+                  {
+                    label: "重置搜索与分类筛选",
+                    icon: <RotateCcw size={13} />,
+                    disabled: !query && catFilter === "全部",
+                    onClick: () => {
+                      setQuery("");
+                      setCatFilter("全部");
+                    },
+                  },
+                ]);
+              }
+            }}
+          >
             {filtered.length === 0 ? (
               <div class="fx-pad fx-meta" style={{ textAlign: "center" }}>
                 没有匹配的 SQL 收藏
@@ -312,9 +343,64 @@ export function FavoritesPanel({
                       setConfirmDelete(null);
                       onSelectId(f.id);
                     }}
+                    onContextMenu={(e) => {
+                      const rendered = renderFavoriteSql(f.sql, f.values ?? {});
+                      menu.open(e, [
+                        { kind: "label", text: f.title },
+                        {
+                          label: "复制可执行 SQL（代入当前参数）",
+                          icon: <Copy size={13} />,
+                          onClick: () => void ctx.copy(rendered, "已复制替换后的可执行 SQL"),
+                        },
+                        {
+                          label: "复制原始 SQL 模板",
+                          icon: <FileCode2 size={13} />,
+                          onClick: () => void ctx.copy(f.sql, "已复制原始 SQL 模板"),
+                        },
+                        { kind: "sep" },
+                        {
+                          label: f.pinned ? "取消置顶" : "置顶该模板",
+                          icon: <Pin size={13} />,
+                          onClick: () => togglePin(f),
+                        },
+                        {
+                          label: "编辑模板",
+                          icon: <Edit3 size={13} />,
+                          onClick: () => {
+                            onSelectId(f.id);
+                            startEdit(f);
+                          },
+                        },
+                        {
+                          label: "创建模板副本",
+                          icon: <CopyPlus size={13} />,
+                          onClick: () => duplicateFav(f),
+                        },
+                        {
+                          label: "重置该模板参数为默认值",
+                          icon: <RotateCcw size={13} />,
+                          disabled: vCount === 0,
+                          onClick: () => resetVariablesFor(f),
+                        },
+                        {
+                          label: "另存为 .sql 文件…",
+                          icon: <FileDown size={13} />,
+                          onClick: () => void ctx.saveAs(`${f.title}.sql`, rendered),
+                        },
+                        { kind: "sep" },
+                        {
+                          label: "删除模板",
+                          icon: <Trash2 size={13} />,
+                          danger: true,
+                          onClick: () => removeFav(f.id),
+                        },
+                      ]);
+                    }}
                   >
                     <div class="sq-fav-item-top">
-                      {f.pinned && <Pin size={12} style={{ color: "var(--accent)", flex: "none" }} />}
+                      {f.pinned && (
+                        <Pin size={12} style={{ color: "var(--accent)", flex: "none" }} />
+                      )}
                       <span class="sq-fav-item-title">{f.title}</span>
                     </div>
                     <div class="sq-fav-item-meta">
@@ -340,7 +426,11 @@ export function FavoritesPanel({
               <div class="sq-pane-head">
                 <span>{editing.id ? "编辑 SQL 收藏模板" : "新建 SQL 收藏模板"}</span>
                 <span class="fx-spacer" />
-                <Btn small onClick={insertPlaceholder} title="在光标处插入 {{变量名:默认值}} 占位符">
+                <Btn
+                  small
+                  onClick={insertPlaceholder}
+                  title="在光标处插入 {{变量名:默认值}} 占位符"
+                >
                   + 插入 {"{{变量}}"}
                 </Btn>
                 <Btn small ghost onClick={() => setEditing(null)}>
@@ -350,23 +440,63 @@ export function FavoritesPanel({
                   <Check size={13} /> 保存
                 </Btn>
               </div>
-              <div class="fx-pad" style={{ display: "flex", flexDirection: "column", gap: "8px", flex: 1, minHeight: 0 }}>
+              <div
+                class="fx-pad"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                  flex: 1,
+                  minHeight: 0,
+                }}
+              >
                 <div class="sq-form-grid">
                   <input
+                    ref={titleInputRef}
                     class="ui-input sq-input-sm"
                     placeholder="模板标题（如：按租户与日期排查异常订单）"
                     value={editing.title}
                     onInput={(e) =>
                       setEditing({ ...editing, title: (e.target as HTMLInputElement).value })
                     }
+                    onContextMenu={(e) => {
+                      if (titleInputRef.current) {
+                        menu.open(
+                          e,
+                          buildTextInputMenu({
+                            el: titleInputRef.current,
+                            value: editing.title,
+                            onChange: (title) => setEditing({ ...editing, title }),
+                            ctx,
+                          }),
+                        );
+                      }
+                    }}
                   />
                   <input
+                    ref={catInputRef}
                     class="ui-input sq-input-sm"
                     placeholder="分类（如：日常排查）"
                     value={editing.category}
                     onInput={(e) =>
-                      setEditing({ ...editing, category: (e.target as HTMLInputElement).value })
+                      setEditing({
+                        ...editing,
+                        category: (e.target as HTMLInputElement).value,
+                      })
                     }
+                    onContextMenu={(e) => {
+                      if (catInputRef.current) {
+                        menu.open(
+                          e,
+                          buildTextInputMenu({
+                            el: catInputRef.current,
+                            value: editing.category,
+                            onChange: (category) => setEditing({ ...editing, category }),
+                            ctx,
+                          }),
+                        );
+                      }
+                    }}
                   />
                   <select
                     class="ui-select sq-input-sm"
@@ -387,12 +517,29 @@ export function FavoritesPanel({
                   </select>
                 </div>
                 <input
+                  ref={tagsInputRef}
                   class="ui-input sq-input-sm"
                   placeholder="标签（多个标签用逗号或空格分隔，如：订单, 分页, 线上排查）"
                   value={editing.tagsText}
                   onInput={(e) =>
-                    setEditing({ ...editing, tagsText: (e.target as HTMLInputElement).value })
+                    setEditing({
+                      ...editing,
+                      tagsText: (e.target as HTMLInputElement).value,
+                    })
                   }
+                  onContextMenu={(e) => {
+                    if (tagsInputRef.current) {
+                      menu.open(
+                        e,
+                        buildTextInputMenu({
+                          el: tagsInputRef.current,
+                          value: editing.tagsText,
+                          onChange: (tagsText) => setEditing({ ...editing, tagsText }),
+                          ctx,
+                        }),
+                      );
+                    }
+                  }}
                 />
                 <textarea
                   ref={sqlEditorRef}
@@ -405,6 +552,26 @@ export function FavoritesPanel({
                   onInput={(e) =>
                     setEditing({ ...editing, sql: (e.target as HTMLTextAreaElement).value })
                   }
+                  onContextMenu={(e) => {
+                    if (sqlEditorRef.current) {
+                      menu.open(
+                        e,
+                        buildTextInputMenu({
+                          el: sqlEditorRef.current,
+                          value: editing.sql,
+                          onChange: (sql) => setEditing({ ...editing, sql }),
+                          ctx,
+                          extra: [
+                            {
+                              label: "在光标处插入 {{变量名:默认值}}",
+                              icon: <Braces size={13} />,
+                              onClick: insertPlaceholder,
+                            },
+                          ],
+                        }),
+                      );
+                    }
+                  }}
                 />
                 <div class="fx-meta">
                   已识别动态变量：
@@ -471,31 +638,83 @@ export function FavoritesPanel({
                       动态参数（实时替换预览，自动记忆上次输入）
                     </span>
                     <span class="fx-spacer" />
-                    <Btn small ghost onClick={resetVariables} title="重置为模板默认值">
+                    <Btn
+                      small
+                      ghost
+                      onClick={() => resetVariablesFor(active)}
+                      title="重置为模板默认值"
+                    >
                       <RotateCcw size={12} /> 重置参数
                     </Btn>
                   </div>
                   <div class="sq-vars-grid">
-                    {variables.map((v) => (
-                      <label class="sq-var-field" key={v.name}>
-                        <span>{`{{${v.name}}}`}</span>
-                        <input
-                          class="ui-input is-mono sq-input-sm"
-                          placeholder={v.defaultValue || `输入 ${v.name}`}
-                          value={active.values?.[v.name] ?? ""}
-                          spellcheck={false}
-                          onInput={(e) =>
-                            updateVarValue(v.name, (e.target as HTMLInputElement).value)
-                          }
-                        />
-                      </label>
-                    ))}
+                    {variables.map((v) => {
+                      const currentVal = active.values?.[v.name] ?? "";
+                      return (
+                        <label class="sq-var-field" key={v.name}>
+                          <span>{`{{${v.name}}}`}</span>
+                          <input
+                            class="ui-input is-mono sq-input-sm"
+                            placeholder={v.defaultValue || `输入 ${v.name}`}
+                            value={currentVal}
+                            spellcheck={false}
+                            onInput={(e) =>
+                              updateVarValue(v.name, (e.target as HTMLInputElement).value)
+                            }
+                            onContextMenu={(e) =>
+                              menu.open(
+                                e,
+                                buildTextInputMenu({
+                                  el: e.currentTarget as HTMLInputElement,
+                                  value: currentVal,
+                                  onChange: (val) => updateVarValue(v.name, val),
+                                  ctx,
+                                  extra: v.defaultValue
+                                    ? [
+                                        {
+                                          label: `恢复默认值 (${v.defaultValue})`,
+                                          icon: <RotateCcw size={13} />,
+                                          onClick: () => updateVarValue(v.name, v.defaultValue),
+                                        },
+                                      ]
+                                    : undefined,
+                                }),
+                              )
+                            }
+                          />
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
               <pre
                 class="sq-code"
+                onContextMenu={(e) =>
+                  menu.open(
+                    e,
+                    buildSqlOutputMenu({
+                      text: showRawTpl ? active.sql : renderedSql,
+                      dialect: active.dialect === "all" ? globalDialect : active.dialect,
+                      ctx,
+                      isSql: true,
+                      saveFileName: `${active.title}.sql`,
+                      extra: [
+                        {
+                          label: showRawTpl ? "切换查看参数替换结果" : "切换查看原始 {{模板}}",
+                          icon: <Eye size={13} />,
+                          onClick: () => setShowRawTpl((v) => !v),
+                        },
+                        {
+                          label: "编辑此模板",
+                          icon: <Edit3 size={13} />,
+                          onClick: () => startEdit(active),
+                        },
+                      ],
+                    }),
+                  )
+                }
                 dangerouslySetInnerHTML={{
                   __html: highlightSQL(showRawTpl ? active.sql : renderedSql),
                 }}

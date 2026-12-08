@@ -45,11 +45,13 @@ describe("SQL Toolkit - dialect quoting & escaping", () => {
     expect(formatSqlItem("42", "smart", "mysql")).toBe("42");
   });
 
-  test("escapes internal single/double quotes and MySQL trailing backslashes safely", () => {
+  test("escapes internal single/double/backtick quotes and MySQL trailing backslashes safely", () => {
     expect(formatSqlItem("O'Reilly", "single", "postgresql")).toBe("'O''Reilly'");
     expect(formatSqlItem("C:\\temp\\", "single", "mysql")).toBe("'C:\\\\temp\\\\'");
     expect(formatSqlItem("C:\\temp\\", "single", "oracle")).toBe("'C:\\temp\\'");
     expect(formatSqlItem('a"b', "double", "sqlite")).toBe('"a""b"');
+    expect(formatSqlItem("user_id", "backtick", "mysql")).toBe("`user_id`");
+    expect(formatSqlItem("a`b", "backtick", "mysql")).toBe("`a``b`");
   });
 
   test("highlightSQL escapes HTML tags to prevent XSS while highlighting keywords and {{vars}}", () => {
@@ -62,13 +64,17 @@ describe("SQL Toolkit - dialect quoting & escaping", () => {
 });
 
 describe("SQL Toolkit - IN & Batch List Builder", () => {
-  test("cleans mixed delimiters, trims, filters empty items, and deduplicates with accurate counts", () => {
-    const mixed = " 101, 102，103;\n102；\t104   105 \n\n ";
+  test("cleans mixed delimiters, trims, filters empty items, and deduplicates with accurate counts & duplicate details", () => {
+    const mixed = " 101, 102，103;\n102；\t104   105 \n 102, 104 \n ";
     const stats = parseListInput(mixed, { dedupe: true });
-    expect(stats.rawCount).toBe(6);
+    expect(stats.rawCount).toBe(8);
     expect(stats.uniqueCount).toBe(5);
-    expect(stats.duplicateCount).toBe(1);
+    expect(stats.duplicateCount).toBe(3);
     expect(stats.activeItems).toEqual(["101", "102", "103", "104", "105"]);
+    expect(stats.duplicateItems).toEqual([
+      { value: "102", count: 3, removedCount: 2 },
+      { value: "104", count: 2, removedCount: 1 },
+    ]);
   });
 
   test("auto-splits chunks beyond threshold into (col IN (...) OR col IN (...))", () => {
