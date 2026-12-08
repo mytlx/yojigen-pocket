@@ -1270,7 +1270,7 @@ if cw:
     shot('catalog-plugin-filter', cid)
     js('document.querySelector(".ct-filters .is-filter").click();1', cid); wait(0.3)
     js('(()=>{const s=[...document.querySelectorAll(".ct-section")].find(s=>s.querySelector("h2")?.innerText==="脚本命令");s.querySelector(".ct-home").click();return 1})()', cid); wait(0.6)
-    check('分类旁边的「管理」跳到对应的设置', texts('.st-nav.is-active span', cid)==['指令与插件'], texts('.st-nav.is-active span', cid))
+    check('分类旁边的「管理」跳到对应的设置', texts('.st-nav.is-active span', cid)==['脚本命令'], texts('.st-nav.is-active span', cid))
     js('mygo.call("Launcher.OpenSettings","catalog")', panel_id()); wait(0.8)
     show()
 
@@ -1341,7 +1341,68 @@ if st:
         check('通过辅助功能读到选中的文字', ax.get('ok') and ax.get('text')=='claude-opus-5-5', ax)
     else:
         print('    没有辅助功能权限，跳过读取选中文字的检查')
-    js('mygo.call("Launcher.OpenSettings","general")', panel_id()); wait(0.6)
+    sid=st['id']
+    def active(): return texts('.st-nav.is-active > span', sid)
+    def content(): return js('document.querySelector(".st-content")?.innerText||""', sid) or ''
+    def goto(sec, w=0.9):
+        js('mygo.call("Launcher.OpenSettings",%s)' % json.dumps(sec), panel_id()); wait(w)
+    def has(sel): return js('!!document.querySelector(%s)' % json.dumps(sel), sid)
+    # --- 侧栏分成四组
+    check('侧栏分组', texts('.st-nav-group', sid)==['道具与扩展','搜索与自定义','服务与诊断'], texts('.st-nav-group', sid))
+    navs=texts('.st-nav > span', sid)
+    check('侧栏 12 项', navs==['通用','外观','快捷键','道具库','扩展','搜索来源','网页搜索','文本片段','脚本命令','翻译与识别','日志','关于'], navs)
+    # --- 翻译与识别：翻译、识别文字、发音三个分段；旧的「发音」分区跳到发音分段
+    js('[...document.querySelectorAll(".st-section-tabs button")].find(b=>b.innerText.trim()=="识别文字").click();1', sid); wait(0.4)
+    check('识别文字分段', '截图识别文字' in content() and '翻译服务' not in content(), content()[:80])
+    goto('speech')
+    on=texts('.st-section-tabs button.is-on', sid)
+    check('旧的「发音」分区：跳到翻译与识别的发音分段', active()==['翻译与识别'] and on==['发音'] and '朗读用什么声音' in content(), (active(), on))
+    # --- 搜索来源：只列面向用户的 9 个来源；内部来源被关掉时单独列出来、可以恢复；“结果”的设置挪到这里
+    goto('modules')
+    srcs=texts('.st-table-row .st-module-name .st-row-label', sid)
+    check('旧的「功能模块」跳到搜索来源', active()==['搜索来源'], active())
+    check('搜索来源只列 9 个，没有内部来源和 Windows 工具', srcs==['应用搜索','文件搜索','剪贴板历史','文本片段','计算器','路径浏览','命令行','网页搜索','快捷小工具'], srcs)
+    check('最多显示、半衰期在搜索来源里', '最多显示' in content() and '半衰期' in content() and '已关闭的内部来源' not in content())
+    shot('settings-sources', sid)
+    js('mygo.call("Settings.Get").then(v=>{v.config.modules.system.enabled=false;return mygo.call("Settings.Save",v.config)})', sid); wait(1.0)
+    check('老配置里关掉的内部来源：单独列出来', '已关闭的内部来源' in content() and '系统' in texts('.st-row .st-row-label', sid), texts('.st-row .st-row-label', sid))
+    js('[...document.querySelectorAll(".st-row .st-button")].find(b=>b.innerText.trim()=="恢复").click();1', sid); wait(1.0)
+    m=js('mygo.call("Settings.Get").then(v=>v.config.modules.system.enabled)', sid)
+    check('点「恢复」重新打开', m is True and '已关闭的内部来源' not in content(), m)
+    # --- 脚本命令：只剩脚本；快捷键只显示，点一下去快捷键页
+    goto('commands')
+    check('旧的「指令与插件」跳到脚本命令，不再有网页插件和快捷键表', active()==['脚本命令'] and '网页插件' not in content() and '直达快捷键' not in content(), active())
+    check('脚本的快捷键显示成标签', len(texts('.st-kbd-link', sid))>0)
+    # --- 快捷键：全局快捷键都在一张表里
+    goto('hotkeys')
+    check('快捷键页：唤出、直达快捷键、窗口内按键', all(x in content() for x in ('唤出 Yojigen Pocket','直达快捷键','分离成独立窗口')), content()[:120])
+    ids=[h['id'] for h in (js('mygo.call("Settings.Hotkeys")', sid) or [])]
+    check('摸鱼阅读的三个键在表里', all(i in ids for i in ('reader-boss','reader-prev','reader-next')), ids)
+    boss0=js('mygo.call("Settings.Get").then(v=>v.config.reader.bossKey)', sid)
+    msg=js('mygo.call("Settings.SetHotkey","reader-boss","Ctrl+Alt+Shift+F7")', sid); wait(0.9)
+    boss=js('mygo.call("Settings.Get").then(v=>v.config.reader.bossKey)', sid)
+    shown=js('document.querySelector(\'[data-id="reader-boss"] .st-hotkey\')?.innerText||""', sid) or ''
+    check('老板键在快捷键页可以改', not msg and boss=='Ctrl+Alt+Shift+F7' and 'F7' in shown, (msg, boss, shown))
+    msg=js('mygo.call("Settings.SetHotkey","reader-prev","ctrl+alt+shift+f7")', sid)
+    check('和老板键重复：不保存，说清和谁重复', '老板键' in (msg or '') and js('mygo.call("Settings.Get").then(v=>v.config.reader.prevKey)', sid)!='ctrl+alt+shift+f7', msg)
+    js('mygo.call("Settings.SetHotkey","reader-boss",%s)' % json.dumps(boss0 or ''), sid); wait(0.4)
+    # 以前「网页插件」一节给整个扩展绑的快捷键：多工具扩展按下去打不开任何工具，提示改绑
+    js('mygo.call("Settings.Get").then(v=>{v.config.hotkeys["plugins:editors"]="Ctrl+Alt+Shift+F6";return mygo.call("Settings.Save",v.config)})', sid); wait(1.0)
+    row=next((h for h in (js('mygo.call("Settings.Hotkeys")', sid) or []) if h['id']=='plugins:editors'), {})
+    check('绑在整个多工具扩展上的快捷键：提示选一个工具', len(row.get('tools') or [])==3 and '选一个工具' in row.get('subtitle',''), row)
+    check('界面上有改绑的下拉框', has('[data-id="plugins:editors"] .st-hotkey-move'))
+    shot('settings-hotkeys', sid)
+    js('mygo.call("Settings.MoveHotkey","plugins:editors","plugins:editors/diff")', sid); wait(0.9)
+    hk=js('mygo.call("Settings.Get").then(v=>v.config.hotkeys)', sid) or {}
+    check('改绑到其中一个工具', hk.get('plugins:editors/diff')=='Ctrl+Alt+Shift+F6' and 'plugins:editors' not in hk, hk)
+    js('mygo.call("Settings.SetHotkey","plugins:editors/diff","")', sid); wait(0.4)
+    # 主窗口动作面板里的「设置快捷键…」：打开快捷键页，定位到这一项
+    show(); typed('正则测试'); wait(0.3)
+    press('k', metaKey=True); wait(0.3)
+    js('[...document.querySelectorAll(".pk-action")].find(a=>a.querySelector("span").innerText.startsWith("设置快捷键")).click();1'); wait(1.2)
+    foc=js('document.querySelector(".st-hotkey-row.is-focus")?.dataset.id', sid)
+    check('动作面板「设置快捷键…」：打开快捷键页并定位到这一项', active()==['快捷键'] and foc=='features:regex', (active(), foc))
+    goto('hotkeys', 0.6)
     # --- 录快捷键：按 Alt 不会被打断，录的时候全局热键暂停，还可以手动输入
     def key(kind, code, k, win, **mods):
         return js('(()=>{const e=new KeyboardEvent(%s,%s);window.dispatchEvent(e);return e.defaultPrevented})()' % (json.dumps(kind), json.dumps(dict(key=k, code=code, bubbles=True, cancelable=True, **mods))), win)
@@ -1364,6 +1425,9 @@ if st:
     js('document.querySelector(".st-hotkey-text").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));1', sid); wait(0.4)
     check('没有修饰键的写法被拒绝', js('!!document.querySelector(".st-hotkey-text.is-invalid")', sid))
     js('[...document.querySelectorAll(".st-hotkey-wrap .st-link")].find(b=>b.innerText.trim()=="取消").click();1', sid); wait(0.3)
+    goto('general', 0.6)
+    go=js('[...document.querySelectorAll(".st-content .st-row")].some(r=>r.querySelector(".st-row-label")?.innerText==="快捷键"&&r.querySelector(".st-button")?.innerText.trim()==="去设置")', sid)
+    check('通用里不再录快捷键、不再有结果设置，只留一个去快捷键页的入口', not has('.st-content .st-hotkey') and '最多显示' not in content() and go, (has('.st-content .st-hotkey'), go))
     shot('settings-general', st['id'])
     shot('settings-translate', st['id'])
     js('setTimeout(()=>mygo.call("Windows.Control","close",0),30);1', st['id']); wait(0.4)

@@ -300,7 +300,7 @@ func (a *App) selfCommands() []*providers.SelfCommand {
 			Keywords: []string{"new command", "new script", "create"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
-				a.openSettings("commands", "new")
+				a.openSettings("scripts", "new")
 				return nil
 			}},
 		{ID: "open-home", Title: "打开配置目录", Subtitle: "所有配置、脚本和插件都在这里", Icon: "svg:folder",

@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { CheckCircle2 } from "lucide-preact";
 import { OCR, Settings, Translator } from "../mygo";
 import type { SectionProps } from "./app";
+import { SpeechSettings } from "./speech";
 import { Button, Row, Section, Segmented, Text, Toggle } from "./ui";
 
 const KEY = { claude: "translate.claude", openai: "translate.openai", youdao: "translate.youdao", baidu: "translate.baidu" } as const;
@@ -46,7 +47,31 @@ function SecretField({ name, saved, onSaved, placeholder }: { name: string; save
   );
 }
 
-export function TranslateSettings({ info, config, update }: SectionProps) {
+type Part = "translate" | "ocr" | "speech";
+const parts: { value: Part; label: string }[] = [
+  { value: "translate", label: "翻译" },
+  { value: "ocr", label: "识别文字" },
+  { value: "speech", label: "发音" },
+];
+
+/** 翻译与识别：翻译、截图识别文字、发音三个分段。arg 可以直接指定分段（比如从旧的「发音」分区跳过来）。 */
+export function TranslateSettings(props: SectionProps) {
+  const pick = (a: string): Part => (a === "ocr" || a === "speech" ? a : "translate");
+  const [part, setPart] = useState<Part>(pick(props.arg));
+  useEffect(() => {
+    if (props.arg) setPart(pick(props.arg));
+  }, [props.arg]);
+  return (
+    <>
+      <div class="st-section-tabs">
+        <Segmented value={part} options={parts} onChange={setPart} />
+      </div>
+      {part === "speech" ? <SpeechSettings {...props} /> : <TranslateParts {...props} part={part} />}
+    </>
+  );
+}
+
+function TranslateParts({ info, config, update, part }: SectionProps & { part: "translate" | "ocr" }) {
   const t = config.translate;
   const set = (fn: (x: typeof t) => void) => update((c) => fn(c.translate));
   const [keys, setKeys] = useState<Record<string, boolean>>({});
@@ -71,6 +96,52 @@ export function TranslateSettings({ info, config, update }: SectionProps) {
     }
   };
 
+  function ocr() {
+    return (
+      <Section title="截图识别文字">
+        <Row label="识别引擎" description="系统识别离线、免费、速度快；大模型识别对排版复杂的图片更准，会用「翻译」里填写的接口和密钥">
+          <Segmented
+            value={config.ocr.engine as "system" | "claude" | "openai"}
+            options={[
+              { value: "system", label: "系统离线" },
+              { value: "claude", label: "Claude" },
+              { value: "openai", label: "OpenAI 兼容" },
+            ]}
+            onChange={(v) => update((c) => (c.ocr.engine = v))}
+          />
+        </Row>
+        {config.ocr.engine === "system" && (
+          <Row label="识别的语言" description="系统离线识别用。中文模式同时认英文和数字">
+            <Segmented
+              value={config.ocr.language as "zh" | "en" | "ja" | "ko"}
+              options={[
+                { value: "zh", label: "中文 + 英文" },
+                { value: "en", label: "英文" },
+                { value: "ja", label: "日文" },
+                { value: "ko", label: "韩文" },
+              ]}
+              onChange={(v) => update((c) => (c.ocr.language = v))}
+            />
+          </Row>
+        )}
+        {info.platform === "darwin" && (
+          <Row label="屏幕录制权限" description={screenOK ? "已授权" : "截图识别需要它。授权后要重启本应用才生效；识别剪贴板里的图片不需要"}>
+            {screenOK ? (
+              <CheckCircle2 size={18} class="st-ok" />
+            ) : (
+              <span class="st-inline">
+                <Button onClick={() => void OCR.requestPermission()}>去授权</Button>
+                <Button onClick={() => void Settings.relaunch()}>重启应用</Button>
+              </span>
+            )}
+          </Row>
+        )}
+        {info.platform === "windows" && <Row label="说明" description="Windows 用系统自带的截图工具框选；离线识别需要在「时间和语言 → 语言」里为中文装上「光学字符识别」" />}
+      </Section>
+    );
+  }
+
+  if (part === "ocr") return ocr();
   return (
     <>
       <Section title="翻译服务" description="密钥保存在系统的凭据管理器（钥匙串 / Windows 凭据管理器）里，不写进配置文件，同步配置目录时不会泄露。">
@@ -141,50 +212,9 @@ export function TranslateSettings({ info, config, update }: SectionProps) {
       </Section>
 
       <Section title="翻译选项">
-        <Row label="翻译完自动朗读译文" description="用什么声音读，在左边的「发音」里设置">
+        <Row label="翻译完自动朗读译文" description="用什么声音读，在上面的「发音」里设置">
           <Toggle label="自动朗读" checked={t.autoSpeak} onChange={(v) => set((x) => (x.autoSpeak = v))} />
         </Row>
-      </Section>
-
-      <Section title="截图识别文字">
-        <Row label="识别引擎" description="系统识别离线、免费、速度快；大模型识别对排版复杂的图片更准，会用上面填写的接口">
-          <Segmented
-            value={config.ocr.engine as "system" | "claude" | "openai"}
-            options={[
-              { value: "system", label: "系统离线" },
-              { value: "claude", label: "Claude" },
-              { value: "openai", label: "OpenAI 兼容" },
-            ]}
-            onChange={(v) => update((c) => (c.ocr.engine = v))}
-          />
-        </Row>
-        {config.ocr.engine === "system" && (
-          <Row label="识别的语言" description="系统离线识别用。中文模式同时认英文和数字">
-            <Segmented
-              value={config.ocr.language as "zh" | "en" | "ja" | "ko"}
-              options={[
-                { value: "zh", label: "中文 + 英文" },
-                { value: "en", label: "英文" },
-                { value: "ja", label: "日文" },
-                { value: "ko", label: "韩文" },
-              ]}
-              onChange={(v) => update((c) => (c.ocr.language = v))}
-            />
-          </Row>
-        )}
-        {info.platform === "darwin" && (
-          <Row label="屏幕录制权限" description={screenOK ? "已授权" : "截图识别需要它。授权后要重启本应用才生效；识别剪贴板里的图片不需要"}>
-            {screenOK ? (
-              <CheckCircle2 size={18} class="st-ok" />
-            ) : (
-              <span class="st-inline">
-                <Button onClick={() => void OCR.requestPermission()}>去授权</Button>
-                <Button onClick={() => void Settings.relaunch()}>重启应用</Button>
-              </span>
-            )}
-          </Row>
-        )}
-        {info.platform === "windows" && <Row label="说明" description="Windows 用系统自带的截图工具框选；离线识别需要在「时间和语言 → 语言」里为中文装上「光学字符识别」" />}
       </Section>
     </>
   );

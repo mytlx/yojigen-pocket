@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ScrollText, Blocks, Globe, Info as InfoIcon, Keyboard, Languages, LayoutGrid, Palette, Puzzle, SlidersHorizontal, TextQuote, Volume2 } from "lucide-preact";
+import { ScrollText, Globe, Info as InfoIcon, Keyboard, Languages, LayoutGrid, ListFilter, Palette, Puzzle, SlidersHorizontal, SquareTerminal, TextQuote } from "lucide-preact";
 import { onFileDrop } from "mygo-runtime";
 import { Extensions, Settings, events, type AppInfo, type Config, type ConfigView } from "../mygo";
 import { applyAppearance, applyUserStyles } from "../shared/theme";
 import { Launcher } from "../mygo";
 import { General } from "./general";
 import { Appearance } from "./appearance";
-import { Modules } from "./modules";
-import { Commands } from "./commands";
+import { Hotkeys } from "./hotkeys";
+import { Sources } from "./sources";
+import { Scripts } from "./scripts";
 import { WebSearch } from "./web";
 import { Snippets } from "./snippets";
 import { Logs } from "./logs";
 import { About } from "./about";
 import { TranslateSettings } from "./translate";
-import { SpeechSettings } from "./speech";
 import { CatalogSection } from "./catalog";
 import { ExtensionsSection, queueZips, zipsOf } from "./extensions";
 
@@ -29,27 +29,67 @@ export interface SectionProps {
   navigate: (section: string, arg?: string) => void;
 }
 
-const sections = [
-  { id: "general", title: "通用", icon: SlidersHorizontal, render: General },
-  { id: "appearance", title: "外观", icon: Palette, render: Appearance },
-  { id: "modules", title: "功能模块", icon: Blocks, render: Modules },
-  { id: "commands", title: "指令与插件", icon: Keyboard, render: Commands },
-  { id: "catalog", title: "道具库", icon: LayoutGrid, render: CatalogSection },
-  { id: "extensions", title: "扩展", icon: Puzzle, render: ExtensionsSection },
-  { id: "translate", title: "翻译与识别", icon: Languages, render: TranslateSettings },
-  { id: "speech", title: "发音", icon: Volume2, render: SpeechSettings },
-  { id: "web", title: "网页搜索", icon: Globe, render: WebSearch },
-  { id: "snippets", title: "文本片段", icon: TextQuote, render: Snippets },
-  { id: "logs", title: "日志", icon: ScrollText, render: Logs },
-  { id: "about", title: "关于", icon: InfoIcon, render: About },
-] as const;
+/** 侧栏按用途分成四组；第一组不写组名。 */
+const groups = [
+  {
+    title: "",
+    sections: [
+      { id: "general", title: "通用", icon: SlidersHorizontal, render: General },
+      { id: "appearance", title: "外观", icon: Palette, render: Appearance },
+      { id: "hotkeys", title: "快捷键", icon: Keyboard, render: Hotkeys },
+    ],
+  },
+  {
+    title: "道具与扩展",
+    sections: [
+      { id: "catalog", title: "道具库", icon: LayoutGrid, render: CatalogSection },
+      { id: "extensions", title: "扩展", icon: Puzzle, render: ExtensionsSection },
+    ],
+  },
+  {
+    title: "搜索与自定义",
+    sections: [
+      { id: "sources", title: "搜索来源", icon: ListFilter, render: Sources },
+      { id: "web", title: "网页搜索", icon: Globe, render: WebSearch },
+      { id: "snippets", title: "文本片段", icon: TextQuote, render: Snippets },
+      { id: "scripts", title: "脚本命令", icon: SquareTerminal, render: Scripts },
+    ],
+  },
+  {
+    title: "服务与诊断",
+    sections: [
+      { id: "translate", title: "翻译与识别", icon: Languages, render: TranslateSettings },
+      { id: "logs", title: "日志", icon: ScrollText, render: Logs },
+      { id: "about", title: "关于", icon: InfoIcon, render: About },
+    ],
+  },
+];
+const sections = groups.flatMap((g) => g.sections);
+
+/**
+ * 旧的分区名：托盘、功能页、老版本的扩展可能还按这些名字跳过来。
+ * 「指令与插件」拆成了「快捷键」和「脚本命令」：带着某一项的 ID 跳过来是要给它设快捷键。
+ */
+function resolveTarget(section: string, arg: string): [string, string] {
+  switch (section) {
+    case "modules":
+      return ["sources", arg];
+    case "speech":
+      return ["translate", "speech"];
+    case "commands":
+      return arg && arg !== "new" ? ["hotkeys", arg] : ["scripts", arg];
+    default:
+      return [section, arg];
+  }
+}
 
 export function App() {
   const params = new URLSearchParams(location.search);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [view, setView] = useState<ConfigView | null>(null);
-  const [section, setSection] = useState(params.get("section") || "general");
-  const [arg, setArg] = useState(params.get("arg") || "");
+  const initial = resolveTarget(params.get("section") || "general", params.get("arg") || "");
+  const [section, setSection] = useState(initial[0]);
+  const [arg, setArg] = useState(initial[1]);
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const [updates, setUpdates] = useState(0); // 可以更新的扩展有几个（侧栏「扩展」上的角标）
   // 从外面（托盘、搜索框里的命令）再跳一次：哪怕分区和参数都没变，也让它重新定位，比如又切回「商店」。
@@ -88,8 +128,9 @@ export function App() {
       }),
       events.assetsChanged.on(applyUserStyles),
       events.settingsNavigate.on((t) => {
-        setSection(t.section);
-        setArg(t.arg ?? "");
+        const [to, toArg] = resolveTarget(t.section, t.arg ?? "");
+        setSection(to);
+        setArg(toArg);
         setVisit((n) => n + 1);
       }),
       events.resultsChanged.on(() => void Extensions.updateCount().then(setUpdates)),
@@ -153,12 +194,13 @@ export function App() {
   }, [section, info, view === null]);
 
   const navigate = useCallback((to: string, toArg = "") => {
-    setSection(to);
-    setArg(toArg);
+    const [s2, a2] = resolveTarget(to, toArg);
+    setSection(s2);
+    setArg(a2);
   }, []);
 
   if (!info || !view) return <div class="st-loading" />;
-  const active = sections.find((s) => s.id === section) ?? sections[0];
+  const active = sections.find((s) => s.id === section) ?? sections[0]!;
   const Body = active.render;
 
   return (
@@ -167,22 +209,25 @@ export function App() {
         <div class="st-titlebar" style={{ "--app-region": "drag" } as never} />
         <nav ref={nav} class="st-nav-list">
           <div class="st-nav-cursor" ref={cursor} />
-          {sections.map((s) => (
-            <button
-              key={s.id}
-              class={`st-nav${s.id === active.id ? " is-active" : ""}`}
-              onClick={() => {
-                setSection(s.id);
-                setArg("");
-              }}
-            >
-              <s.icon size={16} strokeWidth={1.9} />
-              <span>{s.title}</span>
-              {s.id === "extensions" && updates > 0 && (
-                <em class="st-nav-badge" title={`${updates} 个扩展可以更新`}>{updates}</em>
-              )}
-            </button>
-          ))}
+          {groups.map((g) => [
+            g.title && <div class="st-nav-group" key={`g:${g.title}`}>{g.title}</div>,
+            ...g.sections.map((s) => (
+              <button
+                key={s.id}
+                class={`st-nav${s.id === active.id ? " is-active" : ""}`}
+                onClick={() => {
+                  setSection(s.id);
+                  setArg("");
+                }}
+              >
+                <s.icon size={16} strokeWidth={1.9} />
+                <span>{s.title}</span>
+                {s.id === "extensions" && updates > 0 && (
+                  <em class="st-nav-badge" title={`${updates} 个扩展可以更新`}>{updates}</em>
+                )}
+              </button>
+            )),
+          ])}
         </nav>
         <div class={`st-status${status?.error ? " is-error" : ""}`} key={status?.text ?? ""}>{status?.text}</div>
       </aside>

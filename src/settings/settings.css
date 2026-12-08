@@ -63,6 +63,18 @@ body,
   position: relative;
   z-index: 1;
 }
+/* 侧栏的组名：小号灰字，和上一组之间留一点距离 */
+.st-nav-group {
+  margin: 12px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+/* 分区里的分段（翻译 · 识别文字 · 发音）：放在内容最上面 */
+.st-section-tabs {
+  margin-bottom: 16px;
+}
 /* 侧栏的选中块：滑到当前分区，带回弹 */
 .st-nav-cursor {
   position: absolute;
@@ -571,6 +583,48 @@ body,
 .st-item-text {
   flex: 1;
   min-width: 0;
+}
+/* 快捷键表：停用的、找不到的灰一点；从别处跳过来的那一行描一圈 */
+.st-hotkey-row {
+  border-radius: 10px;
+  transition: box-shadow var(--speed);
+}
+.st-hotkey-row.is-off > svg,
+.st-hotkey-row.is-off > img,
+.st-hotkey-row.is-off .st-row-label {
+  opacity: 0.55;
+}
+.st-hotkey-row.is-focus {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.st-hotkey-move {
+  margin-top: 6px;
+}
+/* 只显示、点一下跳去改的快捷键（脚本列表、连点器和键盘宏） */
+.st-kbd-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: default;
+}
+button.st-kbd-link:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.st-kbd-link.is-empty {
+  background: transparent;
+  color: var(--text-3);
+}
+.st-kbd-link kbd {
+  font: inherit;
+  font-family: var(--font-mono);
 }
 .st-tag {
   display: inline-block;

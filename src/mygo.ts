@@ -435,6 +435,33 @@ export interface FinderKind {
   icon: string;
 }
 
+/** HotkeyRow 是「设置 → 快捷键」总表里的一行。 */
+export interface HotkeyRow {
+  id: string;
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  accel: string;
+  /**
+   * Kind 说明这一行怎么改：item 是给某一项绑的（配置里的 hotkeys）；script 是脚本头部写的默认快捷键，
+   * 在这里改会覆盖它、清掉就回到默认；reader 是摸鱼阅读的三个键；auto 是连点器和键盘宏，
+   * 存在它们自己的数据里，只能去 Feature 那个功能页改。
+   */
+  kind: string;
+  /** 脚本头部写的快捷键 */
+  default?: string;
+  /** 注册失败的原因，或者和谁重复了 */
+  error?: string;
+  /** 这一项停用了，快捷键暂时不生效 */
+  off?: boolean;
+  /** 绑的东西已经不在了 */
+  missing?: boolean;
+  /** 绑在一个多工具扩展整体上：按下去什么也打不开，从这里选一个工具改绑过去 */
+  tools?: CommandTarget[];
+  /** Kind 为 auto 时，在哪个功能页里改 */
+  feature?: string;
+}
+
 /** InstallFailure 记录批量安装或更新中失败的一项。 */
 export interface InstallFailure {
   source: string;
@@ -549,12 +576,18 @@ export interface Module {
   weight: number;
 }
 
-/** ModuleInfo 描述一个功能模块。 */
+/** ModuleInfo 描述一个搜索来源（内置模块）。 */
 export interface ModuleInfo {
   id: string;
   title: string;
   icon: string;
   description: string;
+  /**
+   * Internal 是内部来源：功能、窗口、脚本、扩展、系统、Pocket。它们在别处有更细的开关
+   * （道具库里的每一项、扩展分区里的每个扩展），关掉整个来源还会搜不到「打开设置」，
+   * 所以「搜索来源」页只在它被关掉时才列出来，给一个恢复的地方。
+   */
+  internal?: boolean;
 }
 
 export interface OCRConfig {
@@ -932,11 +965,24 @@ export const Settings = {
   exportLog: bind<[boolean], boolean>("Settings.ExportLog", (errorsOnly: boolean) => [errorsOnly]),
   /** Get 返回当前配置。 */
   get: bind<[], ConfigView>("Settings.Get", () => []),
+  /**
+   * Hotkeys 列出全部全局快捷键（唤出快捷键除外，它在页面顶上单独一节）：
+   * 给各项绑的、脚本自带的、摸鱼阅读的、连点器和键盘宏的。
+   */
+  hotkeys: bind<[], HotkeyRow[]>("Settings.Hotkeys", () => []),
   /** Info 返回页面启动时需要的信息。 */
   info: bind<[], AppInfo>("Settings.Info", () => []),
   logPage: bind<[number, string, boolean], LogPage>("Settings.LogPage", (offset: number, generation: string, previousError: boolean) => [offset, generation, previousError]),
-  /** Modules 返回全部功能模块。 */
+  /**
+   * Modules 返回「搜索来源」页的模块：先是面向用户的来源，名字和顺序和道具库一样；
+   * 「Windows 工具」只在 Windows 上算；最后是内部来源（Internal）。
+   */
   modules: bind<[], ModuleInfo[]>("Settings.Modules", () => []),
+  /**
+   * MoveHotkey 把一个快捷键连同“独立窗口”“带入”的选择改绑到另一项上
+   * （绑在整个多工具扩展上的快捷键，改绑到其中一个工具）。
+   */
+  moveHotkey: bind<[string, string], void>("Settings.MoveHotkey", (from: string, to: string) => [from, to]),
   /** OpenAccessibility 打开系统的辅助功能设置页。 */
   openAccessibility: bind<[], void>("Settings.OpenAccessibility", () => []),
   /** OpenCatalog 打开设置窗口的道具库分区。 */
@@ -949,8 +995,6 @@ export const Settings = {
   openScreenCapture: bind<[], void>("Settings.OpenScreenCapture", () => []),
   /** Permissions 报告系统权限的状态。disk 是“完全磁盘访问”，adhoc 表示应用没有固定的签名（更新后要重新授权）。 */
   permissions: bind<[], Record<string, boolean>>("Settings.Permissions", () => []),
-  /** Plugins 返回全部网页插件。 */
-  plugins: bind<[], PluginInfo[]>("Settings.Plugins", () => []),
   /** PreviewPanel 显示或收起主窗口，方便在调整外观时看效果。预览期间点回设置窗口不会把它隐藏。 */
   previewPanel: bind<[boolean], void>("Settings.PreviewPanel", (show: boolean) => [show]),
   readLog: bind<[], string>("Settings.ReadLog", () => []),
@@ -965,7 +1009,7 @@ export const Settings = {
    * 用来处理“系统设置里明明开着、应用却说没有权限”：更新或重装之后系统认的是旧版本。
    */
   resetPermission: bind<[string], void>("Settings.ResetPermission", (kind: string) => [kind]),
-  /** ResolveCommands 按 ID 查询命令的显示信息（设置页列出已绑定的快捷键、隐藏的项目用）。 */
+  /** ResolveCommands 按 ID 查询命令的显示信息（设置页列出已绑定的快捷键、停用的项目用）。 */
   resolveCommands: bind<[string[]], CommandTarget[]>("Settings.ResolveCommands", (ids: string[]) => [ids]),
   /** Reveal 在文件管理器中显示。 */
   reveal: bind<[string], void>("Settings.Reveal", (path: string) => [path]),
@@ -975,6 +1019,12 @@ export const Settings = {
   saveSnippet: bind<[string, string, string], void>("Settings.SaveSnippet", (oldName: string, name: string, body: string) => [oldName, name, body]),
   /** SearchCommands 搜索可以绑定快捷键的命令。 */
   searchCommands: bind<[string], CommandTarget[]>("Settings.SearchCommands", (text: string) => [text]),
+  /**
+   * SetHotkey 改一个全局快捷键：给某一项绑的，或者摸鱼阅读的三个键。accel 为空表示去掉
+   * （脚本自带的快捷键回到默认）。已经给了别的项的组合键不保存，返回和谁重复了；
+   * 保存了但注册失败时返回失败原因。
+   */
+  setHotkey: bind<[string, string], string>("Settings.SetHotkey", (id: string, accel: string) => [id, accel]),
   /** SetOpenAtLogin 设置开机启动。 */
   setOpenAtLogin: bind<[boolean], void>("Settings.SetOpenAtLogin", (open: boolean) => [open]),
   /** Snippets 返回全部文本片段。 */

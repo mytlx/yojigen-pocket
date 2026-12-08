@@ -24,9 +24,9 @@ const categoryDesc: Record<string, string> = {
 
 /** 每一类的内容在哪里编辑：道具库只管打开、关键词、快捷键、启停，编辑各回各的地方。 */
 const categoryHome: Record<string, { section: string; label: string }> = {
-  内置模块: { section: "modules", label: "前缀和排序" },
+  内置模块: { section: "sources", label: "前缀和排序" },
   扩展: { section: "extensions", label: "安装和卸载" },
-  脚本命令: { section: "commands", label: "新建和编辑" },
+  脚本命令: { section: "scripts", label: "新建和编辑" },
   网页搜索: { section: "web", label: "添加和修改" },
   文本片段: { section: "snippets", label: "添加和修改" },
 };

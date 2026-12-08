@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { Settings } from "../mygo";
 import type { SectionProps } from "./app";
-import { Button, Hotkey, NumberInput, Row, Section, Segmented, Slider, Text, Toggle } from "./ui";
+import { Button, Row, Section, Segmented, Slider, Text, Toggle } from "./ui";
 
-export function General({ view, info, config, update }: SectionProps) {
+export function General({ view, info, config, update, navigate }: SectionProps) {
   const [openAtLogin, setOpenAtLogin] = useState(view.openAtLogin);
   const [loginError, setLoginError] = useState("");
   useEffect(() => setOpenAtLogin(view.openAtLogin), [view.openAtLogin]);
@@ -27,8 +27,8 @@ export function General({ view, info, config, update }: SectionProps) {
   return (
     <>
       <Section>
-        <Row label="唤出快捷键" description="在任何地方按下它，打开或隐藏主窗口" error={view.hotkeyErrors?.main}>
-          <Hotkey value={config.hotkey} platform={info.platform} onChange={(v) => update((c) => (c.hotkey = v))} />
+        <Row label="快捷键" description="唤出快捷键、各项的直达快捷键、分离窗口的按键都在「快捷键」里">
+          <Button onClick={() => navigate("hotkeys")}>去设置</Button>
         </Row>
         <Row label="开机时启动" description="登录系统后在后台运行" error={loginError}>
           <Toggle
@@ -45,9 +45,6 @@ export function General({ view, info, config, update }: SectionProps) {
               );
             }}
           />
-        </Row>
-        <Row label="分离窗口快捷键" description="在功能页里按下，把它拆成一个独立窗口（会出现在任务栏 / 程序坞里）">
-          <Hotkey value={config.keys.detach} platform={info.platform} onChange={(v) => update((c) => (c.keys.detach = v))} />
         </Row>
         <Row label="失去焦点时隐藏" description="点到别的窗口，主窗口自动收起">
           <Toggle label="失去焦点时隐藏" checked={config.hideOnBlur} onChange={(v) => update((c) => (c.hideOnBlur = v))} />
@@ -97,15 +94,6 @@ export function General({ view, info, config, update }: SectionProps) {
       <Section title="输入">
         <Row label="保留上次输入" description="隐藏后这段时间内再次唤出，输入框内容还在">
           <Slider value={config.rememberSeconds} min={0} max={60} unit=" 秒" onChange={(v) => update((c) => (c.rememberSeconds = v))} />
-        </Row>
-      </Section>
-
-      <Section title="结果">
-        <Row label="最多显示" description="一次查询最多列出多少条">
-          <NumberInput value={config.maxResults} min={10} max={200} onChange={(v) => update((c) => (c.maxResults = v))} />
-        </Row>
-        <Row label="使用习惯的半衰期" description="多久没用，一个结果的排序加分就减半">
-          <Slider value={config.halfLifeDays} min={1} max={90} unit=" 天" onChange={(v) => update((c) => (c.halfLifeDays = v))} />
         </Row>
       </Section>
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Catalog, Settings, type KeywordConflict, type ModuleInfo } from "../mygo";
 import { Icon } from "../shared/icons";
 import type { SectionProps } from "./app";
-import { Button, NumberInput, Row, Section, Text, Toggle } from "./ui";
+import { Button, NumberInput, Row, Section, Slider, Text, Toggle } from "./ui";
 
 const weights = [
   { value: 0.5, label: "最低" },
@@ -16,11 +16,18 @@ function nearestWeight(value: number) {
   return weights.reduce((best, w) => (Math.abs(w.value - value) < Math.abs(best.value - value) ? w : best)).value;
 }
 
-export function Modules({ info, config, update }: SectionProps) {
+/**
+ * 搜索来源：搜索框里的结果从哪些内置模块来、各自的前缀和排序，以及结果列表本身的设置。
+ * 功能、扩展、脚本这些内部来源不在表里：它们在道具库和扩展分区里有更细的开关。
+ */
+export function Sources({ info, config, update, navigate }: SectionProps) {
   const [modules, setModules] = useState<ModuleInfo[]>([]);
   useEffect(() => {
     void Settings.modules().then(setModules);
   }, []);
+  const shown = modules.filter((m) => !m.internal);
+  // 老配置里被关掉的内部来源：表里没有它们，这里给一个恢复的地方。
+  const offInternal = modules.filter((m) => m.internal && config.modules[m.id] && !config.modules[m.id]!.enabled);
   // 前缀和别的功能的关键词撞了的话，在下面提示一句。改完稍等一下（等配置保存）再查。
   const [conflicts, setConflicts] = useState<Record<string, KeywordConflict[]>>({});
   const prefixes = Object.values(config.modules).map((m) => `${m.prefix}/${m.enabled}`).join("|");
@@ -32,15 +39,15 @@ export function Modules({ info, config, update }: SectionProps) {
   const c = config.clipboard;
   return (
     <>
-      <Section description="关掉不用的模块；前缀是这个模块的专属入口，比如输入「cb 关键词」只搜剪贴板。一个模块可以有多个前缀，用空格隔开。各个功能的关键词在道具库里改。">
+      <Section description="关掉不用的来源；前缀是它的专属入口，比如输入「cb 关键词」只搜剪贴板。一个来源可以有多个前缀，用空格隔开。各个功能、扩展的关键词和开关在道具库里。">
         <div class="st-table-head st-modules-grid">
-          <span>模块</span>
+          <span>来源</span>
           <span>前缀</span>
           <span>全局搜索</span>
           <span>排序</span>
           <span>启用</span>
         </div>
-        {modules.map((m) => {
+        {shown.map((m) => {
           const mod = config.modules[m.id];
           if (!mod) return null;
           return (
@@ -75,6 +82,25 @@ export function Modules({ info, config, update }: SectionProps) {
             </div>
           );
         })}
+      </Section>
+
+      {offInternal.length > 0 && (
+        <Section title="已关闭的内部来源" description="这些来源不在上面的表里：功能、扩展、脚本各自的开关在道具库和扩展里。整个关掉的话，它们下面的所有项都搜不到。">
+          {offInternal.map((m) => (
+            <Row key={m.id} label={m.title} description={m.description}>
+              <Button onClick={() => update((x) => (x.modules[m.id]!.enabled = true))}>恢复</Button>
+            </Row>
+          ))}
+        </Section>
+      )}
+
+      <Section title="结果" description="每一项的关键词、停用在道具库里改。" actions={<Button onClick={() => navigate("catalog")}>去道具库</Button>}>
+        <Row label="最多显示" description="一次查询最多列出多少条">
+          <NumberInput value={config.maxResults} min={10} max={200} onChange={(v) => update((x) => (x.maxResults = v))} />
+        </Row>
+        <Row label="使用习惯的半衰期" description="多久没用，一个结果的排序加分就减半">
+          <Slider value={config.halfLifeDays} min={1} max={90} unit=" 天" onChange={(v) => update((x) => (x.halfLifeDays = v))} />
+        </Row>
       </Section>
 
       <Section title="剪贴板历史" description="所有内容只保存在这台电脑上。带有「不要记录」标记的内容（密码管理器复制的密码）不会入库。">

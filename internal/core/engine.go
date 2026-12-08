@@ -590,7 +590,7 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 		actions = append(actions, Action{Type: ActionFunc, Title: "设置快捷键…", KeepOpen: false,
 			Fn: func(_ context.Context, r *Run) error {
 				r.Host.HidePanel()
-				r.Host.OpenSettings("commands", id)
+				r.Host.OpenSettings("hotkeys", id)
 				return nil
 			}})
 		if it.Source != "self" {

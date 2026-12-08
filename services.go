@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -264,18 +265,22 @@ func (s *Settings) Reset() (ConfigView, error) {
 // SetOpenAtLogin 设置开机启动。
 func (s *Settings) SetOpenAtLogin(open bool) error { return mygo.App.SetOpenAtLogin(open) }
 
-// ModuleInfo 描述一个功能模块。
+// ModuleInfo 描述一个搜索来源（内置模块）。
 type ModuleInfo struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	Icon        string `json:"icon"`
 	Description string `json:"description"`
+	// Internal 是内部来源：功能、窗口、脚本、扩展、系统、Pocket。它们在别处有更细的开关
+	// （道具库里的每一项、扩展分区里的每个扩展），关掉整个来源还会搜不到「打开设置」，
+	// 所以「搜索来源」页只在它被关掉时才列出来，给一个恢复的地方。
+	Internal bool `json:"internal,omitempty"`
 }
 
 var moduleDescriptions = map[string]string{
 	"apps":      "搜索并打开已安装的应用，支持拼音和首字母",
 	"scripts":   "commands 目录里的脚本，任何语言都可以",
-	"plugins":   "plugins 目录里的网页插件",
+	"plugins":   "plugins 目录里的扩展",
 	"system":    "锁屏、睡眠、关机、清空回收站、系统设置页",
 	"self":      "打开设置、重新加载、退出等",
 	"calc":      "四则运算、函数、进制和单位换算",
@@ -288,6 +293,7 @@ var moduleDescriptions = map[string]string{
 	"web":       "关键词搜索和网址别名，也是无结果时的兜底",
 	"features":  "翻译、截图识别、摸鱼阅读和各种开发工具",
 	"windows":   "在搜索里切换到已分离的独立窗口",
+	"wintools":  "服务、环境变量、磁盘清理这些 Windows 自带的管理工具",
 }
 
 func fileModuleDescription() string {
@@ -297,12 +303,26 @@ func fileModuleDescription() string {
 	return "用 Spotlight 搜索文件名"
 }
 
-// Modules 返回全部功能模块。
+// Modules 返回「搜索来源」页的模块：先是面向用户的来源，名字和顺序和道具库一样；
+// 「Windows 工具」只在 Windows 上算；最后是内部来源（Internal）。
 func (s *Settings) Modules() []ModuleInfo {
 	var out []ModuleInfo
+	for _, id := range moduleOrder {
+		meta := moduleMeta[id]
+		out = append(out, ModuleInfo{ID: id, Title: meta.title, Icon: meta.icon, Description: moduleDescriptions[id]})
+	}
 	for _, p := range s.a.engine.Providers() {
 		info := p.Info()
-		out = append(out, ModuleInfo{ID: info.ID, Title: info.Title, Icon: info.Icon, Description: moduleDescriptions[info.ID]})
+		if _, user := moduleMeta[info.ID]; user {
+			continue
+		}
+		if info.ID == "wintools" {
+			if runtime.GOOS == "windows" {
+				out = append(out, ModuleInfo{ID: info.ID, Title: info.Title, Icon: info.Icon, Description: moduleDescriptions[info.ID]})
+			}
+			continue
+		}
+		out = append(out, ModuleInfo{ID: info.ID, Title: info.Title, Icon: info.Icon, Description: moduleDescriptions[info.ID], Internal: true})
 	}
 	return out
 }
@@ -310,15 +330,6 @@ func (s *Settings) Modules() []ModuleInfo {
 // Commands 返回全部脚本命令。
 func (s *Settings) Commands() []providers.CommandInfo {
 	list := s.a.commands.Commands()
-	for i := range list {
-		list[i].Icon = s.a.engine.NormalizeIcon(list[i].Icon)
-	}
-	return list
-}
-
-// Plugins 返回全部网页插件。
-func (s *Settings) Plugins() []providers.PluginInfo {
-	list := s.a.plugins.List()
 	for i := range list {
 		list[i].Icon = s.a.engine.NormalizeIcon(list[i].Icon)
 	}
@@ -401,23 +412,202 @@ func (a *App) moduleTarget(name string) (CommandTarget, bool) {
 	return CommandTarget{ID: "module:" + name, Title: meta.title, Subtitle: "内置模块 · " + moduleDescriptions[name], Icon: a.engine.NormalizeIcon(meta.icon), Source: "module"}, true
 }
 
-// ResolveCommands 按 ID 查询命令的显示信息（设置页列出已绑定的快捷键、隐藏的项目用）。
+// ResolveCommands 按 ID 查询命令的显示信息（设置页列出已绑定的快捷键、停用的项目用）。
 func (s *Settings) ResolveCommands(ids []string) []CommandTarget {
 	out := make([]CommandTarget, 0, len(ids))
 	for _, id := range ids {
-		if name, ok := strings.CutPrefix(id, "module:"); ok {
-			if t, ok := s.a.moduleTarget(name); ok {
-				out = append(out, t)
-				continue
-			}
-		}
-		if it, ok := s.a.engine.Resolve(id); ok {
-			out = append(out, CommandTarget{ID: id, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
+		if t, ok := s.a.describeTarget(id); ok {
+			out = append(out, t)
 		} else {
 			out = append(out, CommandTarget{ID: id, Title: id, Subtitle: "已找不到这个命令"})
 		}
 	}
 	return out
+}
+
+// describeTarget 查一项给人看的名字、说明和图标：内置模块、搜索里有的项，
+// 还有整个停用了的扩展的工具（搜索里没有它们，但快捷键表、停用列表里还要显示名字）。
+func (a *App) describeTarget(id string) (CommandTarget, bool) {
+	if name, ok := strings.CutPrefix(id, "module:"); ok {
+		return a.moduleTarget(name)
+	}
+	if it, ok := a.engine.Resolve(id); ok {
+		return CommandTarget{ID: id, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source}, true
+	}
+	if strings.HasPrefix(id, "plugins:") {
+		for _, e := range a.plugins.ToolEntries() {
+			if e.Item.ID == id {
+				return CommandTarget{ID: id, Title: e.Item.Title, Subtitle: e.Item.Subtitle, Icon: a.engine.NormalizeIcon(e.Item.Icon), Source: "plugins"}, true
+			}
+		}
+	}
+	return CommandTarget{}, false
+}
+
+// HotkeyRow 是「设置 → 快捷键」总表里的一行。
+type HotkeyRow struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+	Icon     string `json:"icon,omitempty"`
+	Accel    string `json:"accel"`
+	// Kind 说明这一行怎么改：item 是给某一项绑的（配置里的 hotkeys）；script 是脚本头部写的默认快捷键，
+	// 在这里改会覆盖它、清掉就回到默认；reader 是摸鱼阅读的三个键；auto 是连点器和键盘宏，
+	// 存在它们自己的数据里，只能去 Feature 那个功能页改。
+	Kind    string          `json:"kind"`
+	Default string          `json:"default,omitempty"` // 脚本头部写的快捷键
+	Error   string          `json:"error,omitempty"`   // 注册失败的原因，或者和谁重复了
+	Off     bool            `json:"off,omitempty"`     // 这一项停用了，快捷键暂时不生效
+	Missing bool            `json:"missing,omitempty"` // 绑的东西已经不在了
+	Tools   []CommandTarget `json:"tools,omitempty"`   // 绑在一个多工具扩展整体上：按下去什么也打不开，从这里选一个工具改绑过去
+	Feature string          `json:"feature,omitempty"` // Kind 为 auto 时，在哪个功能页里改
+}
+
+// Hotkeys 列出全部全局快捷键（唤出快捷键除外，它在页面顶上单独一节）：
+// 给各项绑的、脚本自带的、摸鱼阅读的、连点器和键盘宏的。
+func (s *Settings) Hotkeys() []HotkeyRow {
+	a := s.a
+	cfg := a.config.Get()
+	a.hotkeyMu.Lock()
+	errs := maps.Clone(a.hotkeyErrors)
+	a.hotkeyMu.Unlock()
+
+	defaults := a.commands.Hotkeys()
+	ids := map[string]bool{}
+	for id := range defaults {
+		ids[id] = true
+	}
+	for id := range cfg.Hotkeys {
+		ids[id] = true
+	}
+	var items []HotkeyRow
+	for id := range ids {
+		row := HotkeyRow{ID: id, Kind: "item", Accel: defaults[id], Default: defaults[id], Error: errs[id], Off: a.itemOff(cfg, id)}
+		if _, ok := defaults[id]; ok {
+			row.Kind = "script"
+		}
+		if k, ok := cfg.Hotkeys[id]; ok {
+			row.Accel = k
+		}
+		if t, ok := a.describeTarget(id); ok {
+			row.Title, row.Subtitle, row.Icon = t.Title, t.Subtitle, t.Icon
+		} else if plug, single, ok := a.plugins.OwnerOf(id); ok && !single && !strings.Contains(id, "/") {
+			// 以前「网页插件」一节给整个扩展绑快捷键；多工具的扩展按下去不知道开哪个
+			for _, e := range a.plugins.ToolEntries() {
+				if e.Plugin != plug {
+					continue
+				}
+				if row.Title == "" {
+					row.Title, row.Icon = e.PluginTitle, a.engine.NormalizeIcon(e.Item.Icon)
+				}
+				row.Tools = append(row.Tools, CommandTarget{ID: e.Item.ID, Title: e.Item.Title, Icon: a.engine.NormalizeIcon(e.Item.Icon), Source: "plugins"})
+			}
+			row.Subtitle = "绑在整个扩展上，按下去打不开任何工具：选一个工具改绑过去"
+		} else {
+			row.Title, row.Subtitle, row.Missing = id, "已找不到这一项：它可能被删掉或卸载了", true
+		}
+		items = append(items, row)
+	}
+	slices.SortFunc(items, func(x, y HotkeyRow) int {
+		if c := strings.Compare(hotkeyGroup(x.ID), hotkeyGroup(y.ID)); c != 0 {
+			return c
+		}
+		return strings.Compare(x.Title, y.Title)
+	})
+
+	r := cfg.Reader
+	reader := []HotkeyRow{
+		{ID: "reader-boss", Title: "摸鱼阅读：老板键", Subtitle: "一键藏起或叫回阅读窗口", Accel: r.BossKey},
+		{ID: "reader-prev", Title: "摸鱼阅读：上一页", Subtitle: "不用切过去就能翻页", Accel: r.PrevKey},
+		{ID: "reader-next", Title: "摸鱼阅读：下一页", Subtitle: "不用切过去就能翻页", Accel: r.NextKey},
+	}
+	for i := range reader {
+		reader[i].Kind, reader[i].Icon, reader[i].Error = "reader", a.engine.NormalizeIcon("svg:book-open"), errs[reader[i].ID]
+	}
+
+	var auto []HotkeyRow
+	for _, h := range a.auto.hotkeyList() {
+		row := HotkeyRow{ID: h.id, Title: h.name, Accel: h.accel, Kind: "auto", Error: errs[h.id], Feature: "macro", Icon: a.engine.NormalizeIcon("svg:keyboard-macro")}
+		if h.id == "auto:clicker" {
+			row.Feature, row.Icon, row.Subtitle = "clicker", a.engine.NormalizeIcon("svg:mouse-click"), "开始或停止连点"
+		} else {
+			row.Subtitle = "运行或停止这个宏"
+		}
+		auto = append(auto, row)
+	}
+	return slices.Concat(items, reader, auto)
+}
+
+// hotkeyGroup 决定快捷键表里的先后：功能、模块、扩展、脚本、其余。
+func hotkeyGroup(id string) string {
+	for i, p := range []string{"features:", "module:", "plugins:", "scripts:"} {
+		if strings.HasPrefix(id, p) {
+			return string(rune('a' + i))
+		}
+	}
+	return "z"
+}
+
+// SetHotkey 改一个全局快捷键：给某一项绑的，或者摸鱼阅读的三个键。accel 为空表示去掉
+// （脚本自带的快捷键回到默认）。已经给了别的项的组合键不保存，返回和谁重复了；
+// 保存了但注册失败时返回失败原因。
+func (s *Settings) SetHotkey(id, accel string) (string, error) {
+	a := s.a
+	if other := a.hotkeyTaken(a.config.Get(), id, accel); other != "" {
+		return "和「" + a.hotkeyOwnerName(other) + "」用了同一个快捷键", nil
+	}
+	err := a.config.Update(func(c *store.Config) {
+		switch id {
+		case "reader-boss":
+			c.Reader.BossKey = accel
+		case "reader-prev":
+			c.Reader.PrevKey = accel
+		case "reader-next":
+			c.Reader.NextKey = accel
+		default:
+			if accel == "" {
+				delete(c.Hotkeys, id)
+			} else {
+				c.Hotkeys[id] = accel
+			}
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	a.configApplied()
+	a.hotkeyMu.Lock()
+	defer a.hotkeyMu.Unlock()
+	return a.hotkeyErrors[id], nil
+}
+
+// MoveHotkey 把一个快捷键连同“独立窗口”“带入”的选择改绑到另一项上
+// （绑在整个多工具扩展上的快捷键，改绑到其中一个工具）。
+func (s *Settings) MoveHotkey(from, to string) error {
+	if from == to || to == "" {
+		return nil
+	}
+	err := s.a.config.Update(func(c *store.Config) {
+		k, ok := c.Hotkeys[from]
+		if !ok {
+			return
+		}
+		delete(c.Hotkeys, from)
+		c.Hotkeys[to] = k
+		if c.DetachOnHotkey[from] {
+			delete(c.DetachOnHotkey, from)
+			c.DetachOnHotkey[to] = true
+		}
+		if m, ok := c.HotkeyInput[from]; ok {
+			delete(c.HotkeyInput, from)
+			c.HotkeyInput[to] = m
+		}
+	})
+	if err != nil {
+		return err
+	}
+	s.a.configApplied()
+	return nil
 }
 
 // Snippets 返回全部文本片段。
