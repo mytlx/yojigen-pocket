@@ -749,6 +749,9 @@ func (a *App) hotkeyBindings(cfg *store.Config) []hotkeyBinding {
 		all[id] = k
 	}
 	for _, id := range slices.Sorted(maps.Keys(all)) {
+		if a.itemOff(cfg, id) {
+			continue // 停用的项不占快捷键
+		}
 		out = append(out, hotkeyBinding{id, all[id], func() { a.runByHotkey(id) }})
 	}
 	autoKeys := a.auto.hotkeys()
@@ -762,6 +765,22 @@ func (a *App) hotkeyBindings(cfg *store.Config) []hotkeyBinding {
 		hotkeyBinding{"reader-next", r.NextKey, func() { a.readerCommand("next") }},
 	)
 	return out
+}
+
+// itemOff 报告一项是不是被停用了：在道具库里关掉的、所在的扩展整个停用了的、内置模块被关掉的。
+// 停用的项搜不到，快捷键不注册，从道具库、快捷键、URI 都打不开。
+func (a *App) itemOff(cfg *store.Config, id string) bool {
+	if slices.Contains(cfg.Disabled, id) {
+		return true
+	}
+	if name, ok := strings.CutPrefix(id, "module:"); ok {
+		m, exists := cfg.Modules[name]
+		return exists && !m.Enabled
+	}
+	if plug, _, ok := a.plugins.OwnerOf(id); ok {
+		return slices.Contains(cfg.DisabledPlugins, plug)
+	}
+	return false
 }
 
 // accelKey 把组合键统一成一种写法，用来比较两个组合键是不是同一个。
@@ -848,6 +867,9 @@ func resolveHotkeyInput(mode string, readSelection, readClipboard func() string)
 func (a *App) runByHotkey(id string) {
 	go func() {
 		cfg := a.config.Get()
+		if a.itemOff(cfg, id) {
+			return // 停用的项不注册快捷键；URI 和测试钩子也走这里，同样不执行
+		}
 		detach := cfg.DetachOnHotkey[id]
 		inputMode := cfg.HotkeyInput[id]
 		// 内置模块：有页面的开页面（计算器、剪贴板、文件搜索），其余的带着前缀打开搜索框。

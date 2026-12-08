@@ -1154,6 +1154,14 @@ else:
         check('停用扩展：悬浮窗跟着关掉', window_by('float.html') is None)
         js('mygo.call("Extensions.SetEnabled","pet",true)'); wait(2.2)
         check('重新启用：上次开着的悬浮窗回来了', window_by('float.html') is not None)
+        # 桌宠只有一个工具：道具库里关掉它的卡片 = 停用整个扩展（以前只是从搜索里藏起来，悬浮窗还在桌面上）
+        js('mygo.call("Catalog.SetEnabled","plugins:pet",false)'); wait(1.0)
+        cfgv=js('mygo.call("Settings.Get").then(v=>v.config)') or {}
+        it=next((x for x in (js('mygo.call("Catalog.Items")') or []) if x['id']=='plugins:pet'), {})
+        check('道具库关掉单工具扩展的卡片：整个扩展停用，悬浮窗关掉', 'pet' in cfgv.get('disabledPlugins',[]) and 'plugins:pet' not in cfgv.get('disabled',[]) and window_by('float.html') is None, (cfgv.get('disabledPlugins'), cfgv.get('disabled')))
+        check('卡片还在道具库里，标着扩展已停用', it.get('enabled') is False and it.get('pluginOff') is True and it.get('pluginSingle') is True, it)
+        js('mygo.call("Catalog.SetEnabled","plugins:pet",true)'); wait(2.2)
+        check('卡片打开：扩展重新启用，悬浮窗回来', 'pet' not in (js('mygo.call("Settings.Get").then(v=>v.config.disabledPlugins)') or []) and window_by('float.html') is not None)
         js('mygo.call("Extensions.Uninstall","pet",true)'); wait(1.0)
         show(); typed('宠物'); wait(0.4); r=rows()
         check('卸载：窗口、文件夹、存档都没了，搜索里也没有', window_by('float.html') is None and not os.path.exists(os.path.join(HOME,'plugins','pet')) and not os.path.exists(saved) and '桌面宠物' not in r, r[:3])
@@ -1203,10 +1211,40 @@ if cw:
     js('[...document.querySelectorAll(".st-nav")].find(b=>b.innerText.includes("开发工具")).click();1', cw['id']); wait(0.3)
     fill('.ct-search input', '', cw['id']); wait(0.3)
     check('按分类筛选', all(c=='开发工具' for c in texts('.ct-section h2', cw['id'])))
+    js('mygo.call("Catalog.SetHotkey","features:regex","Ctrl+Alt+Shift+F8",false,"")', cw['id'])
     js('mygo.call("Catalog.SetEnabled","features:regex",false)', cw['id']); wait(0.4)
     show(); typed('regex'); check('停用后搜不到', '正则测试' not in rows())
+    js('mygo.call("Launcher.Hide")'); wait(0.3)
+    js('mygo.call("E2E.Hotkey","features:regex")'); wait(0.8)
+    check('停用后快捷键不再打开它', not visible())
+    try:
+        js('mygo.call("Catalog.Open","features:regex")', cw['id']); opened=True
+    except RuntimeError:
+        opened=False
+    check('停用后从道具库也打不开', not opened)
     js('mygo.call("Catalog.SetEnabled","features:regex",true)', cw['id']); wait(0.4)
-    typed('regex'); check('重新启用', '正则测试' in rows())
+    show(); typed('regex'); check('重新启用', '正则测试' in rows())
+    js('mygo.call("Launcher.Hide")'); wait(0.3)
+    js('mygo.call("E2E.Hotkey","features:regex")'); wait(0.8)
+    check('重新启用后快捷键又能用了', visible() and js('!!document.querySelector(".pk-feature")'))
+    press('Escape'); wait(0.2)
+    js('mygo.call("Catalog.SetHotkey","features:regex","",false,"")', cw['id'])
+    # 多工具扩展里只关一个工具：只停这一个，扩展本身照常
+    js('mygo.call("Catalog.SetEnabled","plugins:editors/diff",false)', cw['id']); wait(0.6)
+    cfgv=js('mygo.call("Settings.Get").then(v=>v.config)') or {}
+    show(); typed('文本对比'); r=rows(); typed('scratch'); r2=rows()
+    check('多工具扩展只关一个工具：这个搜不到，同扩展的其他工具还在', 'plugins:editors/diff' in cfgv.get('disabled',[]) and 'editors' not in cfgv.get('disabledPlugins',[]) and '文本对比' not in r and '代码草稿' in r2, (r[:3], r2[:3]))
+    js('mygo.call("Catalog.SetEnabled","plugins:editors/diff",true)', cw['id']); wait(0.6)
+    typed('文本对比'); check('重新打开这个工具', '文本对比' in rows())
+    # 多工具扩展整个停用：卡片照样列出来，标着扩展已停用；打开其中一张就是把扩展打开
+    js('mygo.call("Extensions.SetEnabled","editors",false)', cw['id']); wait(0.8)
+    eds=[x for x in (js('mygo.call("Catalog.Items")', cw['id']) or []) if x.get('plugin')=='editors']
+    check('停用的扩展在道具库里还在，标着扩展已停用', len(eds)==3 and all(x.get('pluginOff') and not x.get('enabled') for x in eds), [(x['id'], x.get('pluginOff'), x.get('enabled')) for x in eds])
+    js('mygo.call("Catalog.SetEnabled","plugins:editors/notes",true)', cw['id']); wait(1.0)
+    cfgv=js('mygo.call("Settings.Get").then(v=>v.config)') or {}
+    eds=[x for x in (js('mygo.call("Catalog.Items")', cw['id']) or []) if x.get('plugin')=='editors']
+    check('打开停用扩展的一张卡片：整个扩展重新启用', 'editors' not in cfgv.get('disabledPlugins',[]) and all(x.get('enabled') for x in eds), cfgv.get('disabledPlugins'))
+    typed('')
 
     # --- 关键词和前缀：可以改、可以有多个，重复了有提示
     cid=cw['id']

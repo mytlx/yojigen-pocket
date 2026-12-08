@@ -239,10 +239,10 @@ export function Commands({ info, config, update, arg, view }: SectionProps) {
       </Section>
 
       {hidden.length > 0 && (
-        <Section title="已隐藏的项目">
+        <Section title="已停用的项目" description="停用的项目搜不到，快捷键也不响应。也可以在道具库里重新打开。">
           {hidden.map((t) => (
             <Row key={t.id} label={t.title} description={t.subtitle}>
-              <Button onClick={() => update((c) => (c.disabled = c.disabled.filter((id) => id !== t.id)))}>恢复</Button>
+              <Button onClick={() => update((c) => (c.disabled = c.disabled.filter((id) => id !== t.id)))}>重新启用</Button>
             </Row>
           ))}
         </Section>

@@ -713,6 +713,12 @@ type CatalogItem struct {
 	DefaultKeywords []string          `json:"defaultKeywords,omitempty"`
 	CustomKeywords  bool              `json:"customKeywords,omitempty"`
 	Conflicts       []KeywordConflict `json:"conflicts,omitempty"`
+	// 扩展的工具：属于哪个扩展、那个扩展是不是整个停用了（停用的扩展的卡片照样列出来，灰着显示）。
+	Plugin      string `json:"plugin,omitempty"`
+	PluginTitle string `json:"pluginTitle,omitempty"`
+	PluginOff   bool   `json:"pluginOff,omitempty"`
+	// 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。
+	PluginSingle bool `json:"pluginSingle,omitempty"`
 }
 
 // 道具库的分类顺序。
@@ -726,7 +732,7 @@ func (a *App) catalogItems() []CatalogItem {
 	}
 	var out []CatalogItem
 	owners := a.keywordOwners(cfg)
-	add := func(it core.Item, category string, keywords []string) {
+	add := func(it core.Item, category string, keywords []string) *CatalogItem {
 		ui := a.engine.NormalizeIcon(it.Icon)
 		canDetach := false
 		if len(it.Actions) > 0 && it.Actions[0].View != nil {
@@ -746,6 +752,7 @@ func (a *App) catalogItems() []CatalogItem {
 			item.Conflicts = conflictsOf(owners, a.ownerKey(it.ID), keywords)
 		}
 		out = append(out, item)
+		return &out[len(out)-1]
 	}
 	for _, it := range a.features.CatalogItems() {
 		add(it, it.SourceLabel, a.features.KeywordsOf(it.ID))
@@ -768,13 +775,18 @@ func (a *App) catalogItems() []CatalogItem {
 		}
 		out = append(out, item)
 	}
-	for _, it := range a.plugins.CatalogItems() {
+	for _, e := range a.plugins.ToolEntries() {
+		it := e.Item
 		// 扩展里的工具可以声明自己归到哪一类（效率工具、开发工具），没写的归到“扩展”。
 		category := "扩展"
 		if slices.Contains(catalogOrder, it.SourceLabel) {
 			category = it.SourceLabel
 		}
-		add(it, category, a.plugins.KeywordsOf(it.ID))
+		item := add(it, category, a.plugins.KeywordsOf(it.ID))
+		item.Plugin, item.PluginTitle, item.PluginOff, item.PluginSingle = e.Plugin, e.PluginTitle, e.PluginOff, e.Single
+		if e.PluginOff {
+			item.Enabled, item.Conflicts = false, nil
+		}
 	}
 	for _, it := range a.commands.CatalogItems() {
 		add(it, "脚本命令", a.commands.KeywordsOf(it.ID))
@@ -801,6 +813,9 @@ func (a *App) catalogItems() []CatalogItem {
 
 // openItem 以默认动作打开一项：功能页在主窗口里打开（或直接分离），其他命令直接执行。
 func (a *App) openItem(id string, detached bool) error {
+	if a.itemOff(a.config.Get(), id) {
+		return errors.New("这一项已停用，先把它打开")
+	}
 	if name, ok := strings.CutPrefix(id, "module:"); ok {
 		page, hasPage := modulePages[name]
 		if !hasPage {

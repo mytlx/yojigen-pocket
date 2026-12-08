@@ -133,6 +133,14 @@
 :root[data-theme="dark"] .ct-tag.is-prefix {
   color: #fff;
 }
+.ct-tag.is-off {
+  font-family: inherit;
+  background: rgba(230, 150, 0, 0.16);
+  color: #a65f00;
+}
+:root[data-theme="dark"] .ct-tag.is-off {
+  color: #ffc56b;
+}
 .ct-tag.is-hotkey {
   padding: 0;
   background: transparent;

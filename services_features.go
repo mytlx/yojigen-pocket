@@ -403,22 +403,50 @@ func (c *Catalog) Open(id string) error { return c.a.openItem(id, false) }
 // Detach 以独立窗口打开一项。
 func (c *Catalog) Detach(id string) error { return c.a.openItem(id, true) }
 
-// SetEnabled 启用或停用一项；内置模块（module:xxx）是整个模块的开关。
+// SetEnabled 启用或停用一项。停用的项搜不到、快捷键不响应、打不开，开着的悬浮窗也关掉。
+//   - 内置模块（module:xxx）是整个模块的开关；
+//   - 只有一个工具的扩展，工具就是扩展本身：直接停用或启用整个扩展，连同它的后台程序；
+//   - 多工具扩展里的一个工具只停这一个；扩展整个停用时，打开其中一张卡片就是先把扩展打开。
 func (c *Catalog) SetEnabled(id string, enabled bool) error {
-	err := c.a.config.Update(func(cfg *store.Config) {
+	a := c.a
+	plug, single, isPlugin := a.plugins.OwnerOf(id)
+	if isPlugin {
+		extOff := slices.Contains(a.config.Get().DisabledPlugins, plug)
+		if single || (enabled && extOff) {
+			if err := (&Extensions{a: a}).SetEnabled(plug, enabled); err != nil {
+				return err
+			}
+		}
+		if single {
+			// 以前在道具库里关过的会在工具级停用列表里留一条，开关现在只认扩展级，一并清掉。
+			return a.setItemDisabled(id, false)
+		}
+	}
+	if err := a.setItemDisabled(id, !enabled); err != nil {
+		return err
+	}
+	if !enabled && isPlugin {
+		a.pluginHost.closeToolFloat(id)
+	}
+	return nil
+}
+
+// setItemDisabled 把一项记进（或移出）停用列表；内置模块改的是模块自己的开关。
+func (a *App) setItemDisabled(id string, off bool) error {
+	err := a.config.Update(func(cfg *store.Config) {
 		if name, ok := strings.CutPrefix(id, "module:"); ok {
 			m := cfg.Modules[name]
-			m.Enabled = enabled
+			m.Enabled = !off
 			cfg.Modules[name] = m
 			return
 		}
 		cfg.Disabled = slices.DeleteFunc(cfg.Disabled, func(x string) bool { return x == id })
-		if !enabled {
+		if off {
 			cfg.Disabled = append(cfg.Disabled, id)
 		}
 	})
 	if err == nil {
-		c.a.configApplied()
+		a.configApplied()
 		ResultsChanged.Broadcast(struct{}{})
 	}
 	return err

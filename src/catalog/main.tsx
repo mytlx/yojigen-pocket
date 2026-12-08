@@ -188,9 +188,14 @@ function App() {
                         <b>{it.title}</b>
                         {it.subtitle && <span>{it.subtitle}</span>}
                       </div>
-                      <Toggle checked={it.enabled} label={`${it.enabled ? "停用" : "启用"}${it.title}`} onChange={(v) => void act(Catalog.setEnabled(it.id, v), v ? "已启用" : "已停用")} />
+                      <Toggle
+                        checked={it.enabled}
+                        label={`${it.enabled ? "停用" : "启用"}${it.title}`}
+                        onChange={(v) => void act(Catalog.setEnabled(it.id, v), enableMessage(it, v))}
+                      />
                     </div>
                     <div class="ct-tags">
+                      {it.pluginOff && <span class="ct-tag is-off" title={`在扩展管理里停用了「${it.pluginTitle}」。打开开关会重新启用这个扩展`}>扩展已停用</span>}
                       {it.kind === "module" && (it.prefix ?? "").split(/[\s,，]+/).filter(Boolean).map((k) => {
                         const clash = conflictOf(it, k);
                         return <span class={`ct-tag is-prefix${clash ? " is-conflict" : ""}`} key={k} title={clash}>前缀 {k}</span>;
@@ -244,6 +249,13 @@ function App() {
       </main>
     </div>
   );
+}
+
+/** 开关之后的提示：单工具扩展的开关就是整个扩展的开关，说清楚它的窗口和后台程序也跟着关了。 */
+function enableMessage(it: CatalogItem, on: boolean): string {
+  if (it.pluginOff && on) return `已重新启用扩展「${it.pluginTitle}」`;
+  if (!on && it.pluginSingle) return "已停用这个扩展，它的窗口和后台程序都关掉了";
+  return on ? "已启用" : "已停用：搜不到它，快捷键也不再响应";
 }
 
 /** 这个词和谁撞了（给标签的提示用）；没撞返回 undefined。 */

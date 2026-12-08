@@ -629,6 +629,49 @@ func (p *Plugins) CatalogItems() []core.Item {
 	return out
 }
 
+// ToolEntry 是道具库里的一个扩展工具：比 CatalogItems 多带上它属于哪个扩展、那个扩展是不是被停用了。
+type ToolEntry struct {
+	Item        core.Item
+	Plugin      string // 扩展的 ID
+	PluginTitle string // 扩展的名字
+	PluginOff   bool   // 整个扩展被停用了
+	Single      bool   // 扩展只有这一个工具（或者清单有问题，整个扩展就这一项）
+}
+
+// ToolEntries 列出全部扩展的工具，包括被停用的扩展（道具库里灰着显示，可以直接打开）。
+func (p *Plugins) ToolEntries() []ToolEntry {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	var out []ToolEntry
+	for _, x := range p.list {
+		if x.problem != "" {
+			out = append(out, ToolEntry{Item: problemItem(x), Plugin: x.id, PluginTitle: x.Name, PluginOff: x.disabled, Single: true})
+			continue
+		}
+		for _, t := range x.tools {
+			out = append(out, ToolEntry{Item: p.item(x, t, "", nil), Plugin: x.id, PluginTitle: x.Name, PluginOff: x.disabled, Single: len(x.tools) == 1})
+		}
+	}
+	return out
+}
+
+// OwnerOf 解析一个工具的 ID（plugins:<扩展>[/<工具>]），返回它属于的扩展、那个扩展是不是只有这一个工具。
+// 停用的扩展也算；不是扩展的工具时 ok 为 false。
+func (p *Plugins) OwnerOf(id string) (plugin string, single bool, ok bool) {
+	rest, isPlugin := strings.CutPrefix(id, "plugins:")
+	if !isPlugin {
+		return "", false, false
+	}
+	plug, _, _ := strings.Cut(rest, "/")
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	x := p.find(plug)
+	if x == nil {
+		return "", false, false
+	}
+	return x.id, x.problem != "" || len(x.tools) == 1, true
+}
+
 // KeywordsOf 返回一个工具实际生效的关键词。
 func (p *Plugins) KeywordsOf(id string) []string {
 	return effective(p.Custom, id, p.DefaultKeywordsOf(id))

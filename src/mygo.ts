@@ -143,6 +143,12 @@ export interface CatalogItem {
   defaultKeywords?: string[];
   customKeywords?: boolean;
   conflicts?: KeywordConflict[];
+  /** 扩展的工具：属于哪个扩展、那个扩展是不是整个停用了（停用的扩展的卡片照样列出来，灰着显示）。 */
+  plugin?: string;
+  pluginTitle?: string;
+  pluginOff?: boolean;
+  /** 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。 */
+  pluginSingle?: boolean;
 }
 
 export interface ChapterText {
@@ -1090,7 +1096,12 @@ export const Catalog = {
   open: bind<[string], void>("Catalog.Open", (id: string) => [id]),
   /** ResetKeywords 把一项的关键词恢复成自带的。 */
   resetKeywords: bind<[string], void>("Catalog.ResetKeywords", (id: string) => [id]),
-  /** SetEnabled 启用或停用一项；内置模块（module:xxx）是整个模块的开关。 */
+  /**
+   * SetEnabled 启用或停用一项。停用的项搜不到、快捷键不响应、打不开，开着的悬浮窗也关掉。
+   *   - 内置模块（module:xxx）是整个模块的开关；
+   *   - 只有一个工具的扩展，工具就是扩展本身：直接停用或启用整个扩展，连同它的后台程序；
+   *   - 多工具扩展里的一个工具只停这一个；扩展整个停用时，打开其中一张卡片就是先把扩展打开。
+   */
   setEnabled: bind<[string, boolean], void>("Catalog.SetEnabled", (id: string, enabled: boolean) => [id, enabled]),
   /** SetHotkey 给一项绑定直达热键，返回注册失败的原因（成功时为空）。 */
   setHotkey: bind<[string, string, boolean, string], string>("Catalog.SetHotkey", (id: string, accel: string, detach: boolean, inputMode: string) => [id, accel, detach, inputMode]),

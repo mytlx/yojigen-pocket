@@ -634,11 +634,28 @@ func (h *pluginHost) restoreFloats() {
 	a.stateMu.Lock()
 	keys := slices.Clone(a.state.Floats)
 	a.stateMu.Unlock()
+	cfg := a.config.Get()
 	for _, key := range keys {
 		plugin, tool, _ := strings.Cut(key, "/")
+		if t, ok := a.plugins.ToolOf(plugin, tool); ok && slices.Contains(cfg.Disabled, t.ItemID()) {
+			h.remember(key, false) // 这个工具在道具库里被关掉了
+			continue
+		}
 		if err := h.openFloat(plugin, tool); err != nil {
 			h.remember(key, false)
 		}
+	}
+}
+
+// closeToolFloat 关掉一个工具的悬浮窗（道具库里单独停用这个工具时）。不是悬浮窗工具时什么也不做。
+func (h *pluginHost) closeToolFloat(id string) {
+	rest, ok := strings.CutPrefix(id, "plugins:")
+	if !ok {
+		return
+	}
+	plug, tool, _ := strings.Cut(rest, "/")
+	if t, ok := h.a.plugins.ToolOf(plug, tool); ok && t.Window == "float" {
+		h.closeFloat(floatKey(plug, t.ID), true)
 	}
 }
 

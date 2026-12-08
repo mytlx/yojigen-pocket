@@ -594,8 +594,8 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 				return nil
 			}})
 		if it.Source != "self" {
-			actions = append(actions, Action{Type: ActionFunc, Title: "隐藏这一项", KeepOpen: true,
-				Confirm: "隐藏后不再出现在搜索结果中，可在设置 → 指令里恢复。",
+			actions = append(actions, Action{Type: ActionFunc, Title: "停用这一项", KeepOpen: true,
+				Confirm: "停用后搜不到它，快捷键也不再响应。可以在道具库里重新打开。",
 				Fn: func(_ context.Context, r *Run) error {
 					err := r.Engine.config.Update(func(c *store.Config) {
 						if !slices.Contains(c.Disabled, id) {
