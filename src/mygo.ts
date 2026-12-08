@@ -777,7 +777,7 @@ export interface StoreExtension {
   requiresAppUpdate?: boolean;
 }
 
-/** StoreResult 是返回给道具库扩展管理界面的商店状态。 */
+/** StoreResult 是返回给设置里「扩展」分区的商店状态。 */
 export interface StoreResult {
   updatedAt?: string;
   fromCache?: boolean;
@@ -939,7 +939,7 @@ export const Settings = {
   modules: bind<[], ModuleInfo[]>("Settings.Modules", () => []),
   /** OpenAccessibility 打开系统的辅助功能设置页。 */
   openAccessibility: bind<[], void>("Settings.OpenAccessibility", () => []),
-  /** OpenCatalog 打开道具库窗口。 */
+  /** OpenCatalog 打开设置窗口的道具库分区。 */
   openCatalog: bind<[], void>("Settings.OpenCatalog", () => []),
   /** OpenFolder 打开用户目录下的某个位置。 */
   openFolder: bind<[string], void>("Settings.OpenFolder", (which: string) => [which]),
@@ -1270,6 +1270,8 @@ export const Extensions = {
   uninstall: bind<[string, boolean], void>("Extensions.Uninstall", (id: string, removeData: boolean) => [id, removeData]),
   /** UpdateAll 下载并批量更新商店里全部可更新的已安装扩展。 */
   updateAll: bind<[], BatchInstallResult | null>("Extensions.UpdateAll", () => []),
+  /** UpdateCount 返回有多少个已安装的扩展可以更新。只读上次缓存的商店索引，不联网（设置侧栏的角标用）。 */
+  updateCount: bind<[], number>("Extensions.UpdateCount", () => []),
 } as const;
 
 // ---- Events ----

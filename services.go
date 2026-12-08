@@ -594,7 +594,7 @@ func (s *Settings) OpenScreenCapture() { platform.RequestScreenCapture() }
 // OpenAccessibility 打开系统的辅助功能设置页。
 func (s *Settings) OpenAccessibility() { platform.OpenAccessibilitySettings() }
 
-// OpenCatalog 打开道具库窗口。
+// OpenCatalog 打开设置窗口的道具库分区。
 func (s *Settings) OpenCatalog() { s.a.openCatalog() }
 
 // PreviewPanel 显示或收起主窗口，方便在调整外观时看效果。预览期间点回设置窗口不会把它隐藏。

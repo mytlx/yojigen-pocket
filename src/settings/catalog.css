@@ -1,37 +1,128 @@
-/* 道具库：沿用设置窗口的骨架，内容是卡片网格。 */
-.ct-nav {
-  position: relative;
+/* 道具库和扩展：设置窗口里的两个分区，内容是卡片网格和扩展列表。 */
+.ct-toolbar {
+  position: sticky;
+  top: -4px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: -4px -28px 14px;
+  padding: 4px 28px 12px;
+  background: rgba(var(--surface-rgb), max(var(--tint), 0.82));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
-.ct-nav-cursor {
-  position: absolute;
-  top: 0;
-  left: 10px;
-  right: 10px;
-  border-radius: 9px;
-  background: var(--sel);
-  box-shadow: inset 0 0 0 0.5px var(--sel-rim), inset 0 1px 0 var(--rim);
-  transition: transform 320ms var(--spring), height 200ms var(--ease-out);
-  pointer-events: none;
+.ct-chips,
+.ct-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.ct-nav .st-nav {
-  position: relative;
-  z-index: 1;
+.ct-filters {
+  width: 100%;
 }
-.ct-nav .st-nav.is-active {
-  background: transparent;
-  box-shadow: none;
+.ct-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: default;
+  transition: background var(--speed), color var(--speed);
 }
-.ct-nav .st-nav .pk-icon {
-  --icon: 22px !important;
+.ct-chip:hover {
+  background: var(--hover);
+  color: var(--text);
 }
-.ct-nav .st-nav em {
-  margin-left: auto;
+.ct-chip em {
   font-style: normal;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-3);
 }
-.ct-titlebar {
-  gap: 16px;
+.ct-chip.is-on {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
+  color: var(--accent);
+  font-weight: 500;
+}
+:root[data-theme="dark"] .ct-chip.is-on {
+  color: #fff;
+}
+.ct-chip.is-on em {
+  color: inherit;
+  opacity: 0.7;
+}
+/* 卡片上“来自哪个扩展”、扩展列表里“包含哪些工具”：点一下跳到另一个分区 */
+.ct-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11.5px;
+  cursor: default;
+}
+.ct-source:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.ct-ext-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.ct-ext-tools .ct-source {
+  margin-left: 0;
+  padding: 1px 6px;
+  background: var(--well);
+  color: var(--text-2);
+}
+.ct-home {
+  align-self: center;
+  flex: none;
+}
+.ct-ext.is-focus {
+  box-shadow: inset 0 0 0 1.5px var(--accent), inset 0 1px 0 var(--rim);
+}
+.ct-ext-index-time {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.ct-count {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.ct-count.is-badge,
+.st-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.st-nav-badge {
+  margin-left: auto;
 }
 .ct-search {
   display: flex;
@@ -39,7 +130,6 @@
   gap: 7px;
   width: min(360px, 50%);
   height: 32px;
-  margin-left: auto;
   padding: 0 11px;
   border-radius: 10px;
   background: var(--well);

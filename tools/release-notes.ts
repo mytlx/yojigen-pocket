@@ -93,7 +93,7 @@ export function buildAppReleaseNotes(opts: {
   if (opts.extensions && opts.extensions.length > 0) {
     const rows = opts.extensions.map((e) => `| ${e.name}（\`${e.id}\`） | \`${e.version}\` | API v${e.api} |`);
     sections.push(
-      `### 🧩 配套扩展包\n\n扩展包不内置于安装包中，可在应用内「道具库 → 扩展管理」在线安装或批量拖入对应 \`.zip\` 包：\n\n| 扩展 | 版本 | 接口要求 |\n| --- | --- | --- |\n${rows.join("\n")}`,
+      `### 🧩 配套扩展包\n\n扩展包不内置于安装包中，可在应用内「设置 → 扩展」在线安装或批量拖入对应 \`.zip\` 包：\n\n| 扩展 | 版本 | 接口要求 |\n| --- | --- | --- |\n${rows.join("\n")}`,
     );
   }
 

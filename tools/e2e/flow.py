@@ -1206,17 +1206,22 @@ errs=js('mygo.call("Settings.Get").then(v=>v.hotkeyErrors||{})') or {}
 check('手改配置撞了：后注册的那一项带着“重复”的提示', '同一个快捷键' in errs.get('module:calc','') and not errs.get('features:regex'), errs)
 js('mygo.call("Catalog.SetHotkey","features:regex","",false,"")'); js('mygo.call("Catalog.SetHotkey","module:calc","",false,"")'); wait(0.3)
 
-# ================= 道具库 =================
+# ================= 道具库：设置窗口里的一个分区 =================
 js('mygo.call("Settings.OpenCatalog")', panel_id()); wait(1.6)
-cw=window_by('catalog.html'); check('打开道具库窗口', cw is not None)
+check('没有单独的道具库窗口了', window_by('catalog.html') is None)
+cw=window_by('settings.html'); check('道具库在设置窗口里打开', cw is not None and texts('.st-nav.is-active span', cw['id'])==['道具库'], cw and texts('.st-nav.is-active span', cw['id']))
 if cw:
     n=js('document.querySelectorAll(".ct-card").length', cw['id']); check('道具库列出全部功能', n and n>40, n)
     op=js('getComputedStyle(document.querySelector(".ct-card")).opacity', cw['id']); check('道具库的卡片是可见的', op=='1', op)
-    cats=texts('.ct-nav .st-nav span', cw['id']); check('按分类展示', '效率工具' in cats and '开发工具' in cats and '脚本命令' in cats and '扩展' in cats, cats)
+    cats=texts('.ct-chips .ct-chip span', cw['id']); check('分类在顶上排成一行', '效率工具' in cats and '开发工具' in cats and '脚本命令' in cats and '扩展' in cats, cats)
+    navs=texts('.st-nav span', cw['id']); check('侧栏里有道具库和扩展，底下不再有单独的入口', '道具库' in navs and '扩展' in navs and not js('!!document.querySelector(".st-catalog-btn")', cw['id']), navs)
+    upd=js('mygo.call("Extensions.UpdateCount")', cw['id']) or 0
+    badge=texts('.st-nav-badge', cw['id'])
+    check('「扩展」上的角标是可以更新的扩展个数', badge==([str(upd)] if upd else []), (upd, badge))
     shot('catalog', cw['id'])
     fill('.ct-search input', 'md5', cw['id']); wait(0.3)
     found=texts('.ct-card b', cw['id']); check('道具库按关键词搜索', '哈希计算' in found, found)
-    js('[...document.querySelectorAll(".st-nav")].find(b=>b.innerText.includes("开发工具")).click();1', cw['id']); wait(0.3)
+    js('[...document.querySelectorAll(".ct-chips .ct-chip")].find(b=>b.innerText.includes("开发工具")).click();1', cw['id']); wait(0.3)
     fill('.ct-search input', '', cw['id']); wait(0.3)
     check('按分类筛选', all(c=='开发工具' for c in texts('.ct-section h2', cw['id'])))
     js('mygo.call("Catalog.SetHotkey","features:regex","Ctrl+Alt+Shift+F8",false,"")', cw['id'])
@@ -1253,6 +1258,21 @@ if cw:
     eds=[x for x in (js('mygo.call("Catalog.Items")', cw['id']) or []) if x.get('plugin')=='editors']
     check('打开停用扩展的一张卡片：整个扩展重新启用', 'editors' not in cfgv.get('disabledPlugins',[]) and all(x.get('enabled') for x in eds), cfgv.get('disabledPlugins'))
     typed('')
+    # 道具库和扩展互相跳：卡片上的扩展名 → 扩展分区定位到它；扩展的「包含」→ 道具库只看它的工具
+    js('mygo.call("Launcher.Hide")'); wait(0.2)
+    cid=cw['id']
+    fill('.ct-search input', '文本对比', cid); wait(0.4)
+    js('document.querySelector(".ct-card .ct-source").click();1', cid); wait(1.0)
+    check('卡片上点扩展名：跳到扩展分区，定位到这个扩展', texts('.st-nav.is-active span', cid)==['扩展'] and js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)=='editors', (texts('.st-nav.is-active span', cid), js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)))
+    js('document.querySelector(".ct-ext.is-focus .ct-ext-tools .ct-source").click();1', cid); wait(0.8)
+    shown={x.split('\n')[0] for x in texts('.ct-card b', cid)}
+    check('扩展里点「包含」的工具：回到道具库，只看这个扩展的工具', texts('.st-nav.is-active span', cid)==['道具库'] and len(texts('.ct-filters .is-filter', cid))==1 and shown=={'文本对比','代码草稿','Markdown 笔记'}, (texts('.st-nav.is-active span', cid), shown))
+    shot('catalog-plugin-filter', cid)
+    js('document.querySelector(".ct-filters .is-filter").click();1', cid); wait(0.3)
+    js('(()=>{const s=[...document.querySelectorAll(".ct-section")].find(s=>s.querySelector("h2")?.innerText==="脚本命令");s.querySelector(".ct-home").click();return 1})()', cid); wait(0.6)
+    check('分类旁边的「管理」跳到对应的设置', texts('.st-nav.is-active span', cid)==['指令与插件'], texts('.st-nav.is-active span', cid))
+    js('mygo.call("Launcher.OpenSettings","catalog")', panel_id()); wait(0.8)
+    show()
 
     # --- 关键词和前缀：可以改、可以有多个，重复了有提示
     cid=cw['id']
@@ -1298,6 +1318,15 @@ if cw:
     js('[...document.querySelectorAll(".ct-words-foot .ui-btn")].find(b=>b.innerText.includes("恢复默认")).click();1', cid); wait(0.8)
     check('编辑框里点恢复默认', 'json' in texts('.ct-words .ct-word', cid) and len(texts('.ct-conflict-bar', cid))==0, texts('.ct-words .ct-word', cid))
     fill('.ct-search input', '', cid); wait(0.2)
+    # 搜索框里的入口：「扩展商店」直接到商店页，「道具库」回到卡片
+    show(); typed('kzsd'); r=rows(); check('搜 kzsd 找到扩展商店', r[:1]==['扩展商店'], r[:3])
+    press('Enter'); wait(1.0)
+    on=''.join(texts('.st-segmented button.is-on', cid))
+    check('扩展商店：设置窗口切到扩展分区的商店页', texts('.st-nav.is-active span', cid)==['扩展'] and '商店' in on, (texts('.st-nav.is-active span', cid), on))
+    shot('settings-extensions-store', cid)
+    show(); typed('djk'); r=rows(); check('搜 djk 找到道具库', r[:1]==['道具库'], r[:3])
+    press('Enter'); wait(1.0)
+    check('道具库命令：设置窗口切回道具库', texts('.st-nav.is-active span', cid)==['道具库'] and (js('document.querySelectorAll(".ct-card").length', cid) or 0)>40, texts('.st-nav.is-active span', cid))
     js('setTimeout(()=>mygo.call("Windows.Control","close",0),30);1', cw['id']); wait(0.4)
 
 # 设置：翻译与识别分区

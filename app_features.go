@@ -241,13 +241,13 @@ func (a *App) windowsChanged() {
 	a.updatePolicy()
 }
 
-// updatePolicy 在 macOS 上：有普通窗口（独立功能窗口、设置、道具库）开着时出现在程序坞和 ⌘Tab 里，
+// updatePolicy 在 macOS 上：有普通窗口（独立功能窗口、设置）开着时出现在程序坞和 ⌘Tab 里，
 // 全部关掉后回到只在菜单栏的状态。摸鱼小窗不算。
 func (a *App) updatePolicy() {
 	if runtime.GOOS != "darwin" {
 		return
 	}
-	regular := (a.settings != nil && !a.settings.IsDestroyed()) || (a.catalog != nil && !a.catalog.IsDestroyed())
+	regular := a.settings != nil && !a.settings.IsDestroyed()
 	for _, w := range a.windowList() {
 		if w.Mode != "stealth" {
 			regular = true
@@ -528,40 +528,10 @@ func (a *App) refreshTray(list []WindowInfo) {
 	}
 }
 
-// --- 道具库窗口 ---
+// --- 道具库 ---
 
-func (a *App) openCatalog() {
-	if a.catalog != nil && !a.catalog.IsDestroyed() {
-		a.catalog.Show()
-		a.catalog.Focus()
-		mygo.App.Focus()
-		return
-	}
-	glass := platform.GlassSupported()
-	opts := mygo.WindowOptions{
-		Title: "道具库", URL: "/catalog.html", Width: 1040, Height: 700, MinWidth: 760, MinHeight: 480,
-		StateKey: "catalog", TitleBarStyle: mygo.TitleBarHidden, Hidden: true, Transparent: glass,
-	}
-	if glass && a.config.Get().Appearance.Material != "none" {
-		opts.Vibrancy = mygo.VibrancySidebar
-	} else {
-		opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
-	}
-	win := mygo.NewWindow(opts)
-	a.catalog = win
-	win.OnReadyToShow(func() {
-		a.registerHotkeyCapture(win)
-		win.Show()
-		win.Focus()
-		mygo.App.Focus()
-	})
-	win.OnClosed(func() {
-		a.catalog = nil
-		a.suspendHotkeys(false) // 录到一半就关了窗口：把热键恢复回来
-		a.updatePolicy()
-	})
-	a.updatePolicy()
-}
+// openCatalog 打开道具库。它是设置窗口里的一个分区，托盘菜单、搜「道具库」、设置里的接口都走这里。
+func (a *App) openCatalog() { a.openSettings("catalog", "") }
 
 // --- 朗读（网页的语音合成不可用时的后备） ---
 

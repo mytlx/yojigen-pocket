@@ -52,7 +52,6 @@ type App struct {
 
 	panel    *mygo.Window
 	settings *mygo.Window
-	catalog  *mygo.Window
 	tray     *mygo.Tray
 
 	features *providers.Features
@@ -283,11 +282,18 @@ func (a *App) selfCommands() []*providers.SelfCommand {
 				a.openSettings("", "")
 				return nil
 			}},
-		{ID: "catalog", Title: "道具库", Subtitle: "分类查看全部功能、插件和脚本", Icon: "svg:layout-grid",
+		{ID: "catalog", Title: "道具库", Subtitle: "分类查看全部功能、扩展和脚本", Icon: "svg:layout-grid",
 			Keywords: []string{"djk", "catalog", "gadgets", "all", "全部功能"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				a.openCatalog()
+				return nil
+			}},
+		{ID: "extensions", Title: "扩展商店", Subtitle: "安装、更新、停用和卸载扩展", Icon: "svg:puzzle",
+			Keywords: []string{"kzsd", "kz", "extensions", "store", "plugins", "扩展", "插件"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("extensions", "store")
 				return nil
 			}},
 		{ID: "new-command", Title: "新建脚本命令", Subtitle: "选一种语言，用模板写一个自己的工具", Icon: "svg:plus",
@@ -581,8 +587,8 @@ func (a *App) openSettings(section, arg string) {
 	cfg := a.config.Get()
 	opts := mygo.WindowOptions{
 		Title:         "Yojigen Pocket 设置",
-		Width:         960,
-		Height:        660,
+		Width:         1040, // 道具库的卡片网格要这么宽
+		Height:        700,
 		MinWidth:      780,
 		MinHeight:     520,
 		StateKey:      "settings",

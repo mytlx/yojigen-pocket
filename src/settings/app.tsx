@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ScrollText, Blocks, Globe, Info as InfoIcon, Keyboard, Languages, LayoutGrid, Palette, SlidersHorizontal, TextQuote, Volume2 } from "lucide-preact";
-import { Settings, events, type AppInfo, type Config, type ConfigView } from "../mygo";
+import { ScrollText, Blocks, Globe, Info as InfoIcon, Keyboard, Languages, LayoutGrid, Palette, Puzzle, SlidersHorizontal, TextQuote, Volume2 } from "lucide-preact";
+import { onFileDrop } from "mygo-runtime";
+import { Extensions, Settings, events, type AppInfo, type Config, type ConfigView } from "../mygo";
 import { applyAppearance, applyUserStyles } from "../shared/theme";
 import { Launcher } from "../mygo";
 import { General } from "./general";
@@ -13,6 +14,8 @@ import { Logs } from "./logs";
 import { About } from "./about";
 import { TranslateSettings } from "./translate";
 import { SpeechSettings } from "./speech";
+import { CatalogSection } from "./catalog";
+import { ExtensionsSection, queueZips, zipsOf } from "./extensions";
 
 export interface SectionProps {
   view: ConfigView;
@@ -20,6 +23,10 @@ export interface SectionProps {
   config: Config;
   update: (fn: (c: Config) => void) => void;
   arg: string;
+  /** 在窗口左下角显示一句提示；出错的提示一直留着，直到下一句。 */
+  flash: (text: string, error?: boolean) => void;
+  /** 切到另一个分区，arg 是给它的参数（比如要定位的那一项）。 */
+  navigate: (section: string, arg?: string) => void;
 }
 
 const sections = [
@@ -27,6 +34,8 @@ const sections = [
   { id: "appearance", title: "外观", icon: Palette, render: Appearance },
   { id: "modules", title: "功能模块", icon: Blocks, render: Modules },
   { id: "commands", title: "指令与插件", icon: Keyboard, render: Commands },
+  { id: "catalog", title: "道具库", icon: LayoutGrid, render: CatalogSection },
+  { id: "extensions", title: "扩展", icon: Puzzle, render: ExtensionsSection },
   { id: "translate", title: "翻译与识别", icon: Languages, render: TranslateSettings },
   { id: "speech", title: "发音", icon: Volume2, render: SpeechSettings },
   { id: "web", title: "网页搜索", icon: Globe, render: WebSearch },
@@ -42,6 +51,11 @@ export function App() {
   const [section, setSection] = useState(params.get("section") || "general");
   const [arg, setArg] = useState(params.get("arg") || "");
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  const [updates, setUpdates] = useState(0); // 可以更新的扩展有几个（侧栏「扩展」上的角标）
+  // 从外面（托盘、搜索框里的命令）再跳一次：哪怕分区和参数都没变，也让它重新定位，比如又切回「商店」。
+  const [visit, setVisit] = useState(0);
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
 
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
   const statusTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -76,8 +90,20 @@ export function App() {
       events.settingsNavigate.on((t) => {
         setSection(t.section);
         setArg(t.arg ?? "");
+        setVisit((n) => n + 1);
+      }),
+      events.resultsChanged.on(() => void Extensions.updateCount().then(setUpdates)),
+      // 扩展包拖进设置窗口的任何地方都能装：不在扩展分区时先切过去，由它接着装。
+      onFileDrop(({ paths }) => {
+        if (sectionRef.current === "extensions") return; // 扩展分区自己处理
+        const zips = zipsOf(paths);
+        if (!zips.length) return;
+        queueZips(zips);
+        setSection("extensions");
+        setArg("");
       }),
     ];
+    void Extensions.updateCount().then(setUpdates);
     return () => offs.forEach((off) => off());
   }, []);
 
@@ -126,6 +152,11 @@ export function App() {
     }
   }, [section, info, view === null]);
 
+  const navigate = useCallback((to: string, toArg = "") => {
+    setSection(to);
+    setArg(toArg);
+  }, []);
+
   if (!info || !view) return <div class="st-loading" />;
   const active = sections.find((s) => s.id === section) ?? sections[0];
   const Body = active.render;
@@ -147,25 +178,21 @@ export function App() {
             >
               <s.icon size={16} strokeWidth={1.9} />
               <span>{s.title}</span>
+              {s.id === "extensions" && updates > 0 && (
+                <em class="st-nav-badge" title={`${updates} 个扩展可以更新`}>{updates}</em>
+              )}
             </button>
           ))}
         </nav>
-        <button class="st-catalog-btn q-press" onClick={() => void Settings.openCatalog()}>
-          <LayoutGrid size={16} strokeWidth={1.9} />
-          <span>
-            <b>道具库</b>
-            <em>分类查看全部功能、插件和脚本</em>
-          </span>
-        </button>
         <div class={`st-status${status?.error ? " is-error" : ""}`} key={status?.text ?? ""}>{status?.text}</div>
       </aside>
       <main class="st-main">
         <div class="st-main-titlebar" style={{ "--app-region": "drag" } as never}>
           <h1>{active.title}</h1>
         </div>
-        <div class={active.id === "logs" ? "st-content st-log-content" : "st-content"} key={active.id}>
+        <div class={active.id === "logs" ? "st-content st-log-content" : "st-content"} key={`${active.id}#${visit}`}>
           {view.loadError && <div class="st-banner">配置文件有误，正在使用上一份有效配置：{view.loadError}</div>}
-          <Body view={view} info={info} config={view.config} update={update} arg={arg} />
+          <Body view={view} info={info} config={view.config} update={update} arg={arg} flash={flash} navigate={navigate} />
         </div>
       </main>
     </div>
