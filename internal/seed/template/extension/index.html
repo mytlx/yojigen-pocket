@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  :root { color-scheme: light dark; font: 14px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei UI", sans-serif; }
+  body { margin: 0; padding: 16px; display: grid; gap: 10px; background: transparent; }
+  textarea { box-sizing: border-box; width: 100%; height: 128px; padding: 10px 12px; border: 1px solid rgba(128,128,128,.3); border-radius: 10px; background: rgba(128,128,128,.08); color: inherit; font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; resize: none; outline: none; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .count { flex: 1; font-size: 12px; opacity: .65; }
+  button { padding: 7px 12px; border: 0; border-radius: 9px; background: rgba(128,128,128,.2); color: inherit; font: inherit; cursor: pointer; }
+  button:hover { background: rgba(128,128,128,.32); }
+  .hint { font-size: 12px; opacity: .6; margin: 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <textarea id="text" placeholder="写点什么。关掉再打开，内容还在：它存在这个扩展自己的存储里。"></textarea>
+  <div class="row">
+    <span class="count" id="count"></span>
+    <button id="upper">转成大写</button>
+    <button id="copy">复制</button>
+  </div>
+  <p class="hint">这是用「新建扩展」生成的示例：plugins/{{id}}。界面就是普通网页，通过 window.pocket 使用剪贴板、通知和存储。
+    改完保存，重新打开这个工具就生效。清单的全部字段和接口见扩展文档（docs/extensions.md）。</p>
+  <script src="/__pocket.js"></script>
+  <script>
+    const text = document.getElementById("text");
+    const count = document.getElementById("count");
+    function changed() {
+      count.textContent = `${[...text.value].length} 个字`;
+      pocket.setStorage("text", text.value); // 存进扩展自己的存储（data/plugins/{{id}}.json）
+    }
+    text.addEventListener("input", changed);
+    document.getElementById("upper").onclick = () => { text.value = text.value.toUpperCase(); changed(); };
+    document.getElementById("copy").onclick = async () => {
+      await pocket.copyText(text.value);
+      pocket.notify("已复制", `${[...text.value].length} 个字`);
+    };
+    pocket.getStorage("text").then((saved) => {
+      text.value = saved || "";
+      changed();
+      text.focus();
+    });
+    // 在搜索框里输入「关键词 空格 内容」回车，内容会带进来（ctx.input）。
+    pocket.onEnter((ctx) => {
+      if (ctx.input) { text.value = ctx.input; changed(); }
+    });
+  </script>
+</body>
+</html>

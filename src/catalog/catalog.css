@@ -219,6 +219,10 @@
 :root[data-theme="dark"] .ct-ext-badge.is-warn {
   color: #ffc56b;
 }
+.ct-ext-badge.is-local {
+  background: var(--well);
+  color: var(--text-2);
+}
 .ct-ext-meta {
   display: flex;
   flex-direction: column;

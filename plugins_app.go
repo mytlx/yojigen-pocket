@@ -27,6 +27,7 @@ import (
 	"yojigen-pocket/internal/peer"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/runner"
+	"yojigen-pocket/internal/seed"
 	"yojigen-pocket/internal/store"
 	"yojigen-pocket/internal/tts"
 	"yojigen-pocket/internal/workspace"
@@ -1067,6 +1068,33 @@ func (e *Extensions) SetEnabled(id string, enabled bool) error {
 		a.pluginHost.restoreFloats()
 	}
 	return nil
+}
+
+// Scaffold 按模板新建一个扩展（一个 plugin.json 加一个网页），放进扩展目录并加载。
+// id 是文件夹名，也是默认的关键词；name 是显示的名字，留空就用 id。
+func (e *Extensions) Scaffold(id, name string) (*providers.PluginInfo, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	name = strings.TrimSpace(name)
+	if !providers.ValidPluginID(id) {
+		return nil, errors.New("ID 只能用小写字母、数字和连字符，以字母或数字开头")
+	}
+	if name == "" {
+		name = id
+	}
+	dir := filepath.Join(e.a.paths.Plugins, id)
+	if _, err := os.Stat(dir); err == nil {
+		return nil, fmt.Errorf("扩展目录里已经有「%s」了，换一个 ID", id)
+	}
+	if err := seed.ScaffoldExtension(dir, id, name); err != nil {
+		return nil, err
+	}
+	e.reload()
+	for _, p := range e.List() {
+		if p.ID == id {
+			return &p, nil
+		}
+	}
+	return nil, errors.New("生成了文件，但没能加载，看看扩展目录里的 plugin.json")
 }
 
 // Reveal 在文件管理器里打开扩展的文件夹；id 为空时打开放扩展的总目录。

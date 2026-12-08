@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { onFileDrop } from "mygo-runtime";
-import { ArrowUpCircle, ChevronDown, ChevronUp, Download, FolderOpen, PackagePlus, RefreshCw, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-preact";
+import { ArrowUpCircle, ChevronDown, ChevronUp, Download, FilePlus2, FolderOpen, PackagePlus, RefreshCw, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-preact";
 import {
   Extensions,
   events,
@@ -80,6 +80,9 @@ export function ExtensionsPanel({ flash, query = "" }: { flash: (text: string, e
   const [registryInput, setRegistryInput] = useState("");
   const [mirrorInput, setMirrorInput] = useState("");
   const [savingSource, setSavingSource] = useState(false);
+  const [scaffolding, setScaffolding] = useState(false);
+  const [newID, setNewID] = useState("");
+  const [newName, setNewName] = useState("");
   const mounted = useRef(true);
 
   const refreshInstalled = () => void Extensions.list().then((l) => mounted.current && setList(l ?? []));
@@ -234,6 +237,21 @@ export function ExtensionsPanel({ flash, query = "" }: { flash: (text: string, e
 
   const remoteBusy = activeRemoteID !== null;
 
+  /** 按模板生成一个扩展，然后打开它的文件夹，接着就可以改了。 */
+  const scaffold = () =>
+    void Extensions.scaffold(newID, newName).then(
+      (p) => {
+        if (!p) return;
+        flash(`已新建「${p.title}」：输入 ${p.id} 就能打开，改它文件夹里的 index.html`);
+        setScaffolding(false);
+        setNewID("");
+        setNewName("");
+        refreshInstalled();
+        void Extensions.reveal(p.id);
+      },
+      (e: Error) => flash(e.message, true),
+    );
+
   return (
     <>
       <section class="ct-section">
@@ -252,11 +270,40 @@ export function ExtensionsPanel({ flash, query = "" }: { flash: (text: string, e
             <button class="ui-btn is-small q-press" onClick={() => void Extensions.reveal("")}>
               <FolderOpen size={13} /> 扩展目录
             </button>
+            <button class={`ui-btn is-small q-press${scaffolding ? " is-on" : ""}`} title="按模板生成一个最小的扩展，自己改成想要的功能" onClick={() => setScaffolding((v) => !v)}>
+              <FilePlus2 size={13} /> 新建扩展…
+            </button>
             <button class="ui-btn is-small is-primary q-press" disabled={busy || remoteBusy} onClick={() => runBatchInstall(Extensions.installDialogMany())}>
               <PackagePlus size={13} /> {busy ? "正在安装…" : "安装扩展…"}
             </button>
           </div>
         </div>
+
+        {scaffolding && (
+          <div class="ct-ext-source ct-ext-scaffold">
+            <div class="ct-ext-source-row">
+              <label>ID</label>
+              <input
+                class="ui-input is-mono"
+                placeholder="my-tool：文件夹名和默认关键词，只能用小写字母、数字和连字符"
+                value={newID}
+                onInput={(e) => setNewID((e.target as HTMLInputElement).value.toLowerCase())}
+                spellcheck={false}
+                autoFocus
+              />
+            </div>
+            <div class="ct-ext-source-row">
+              <label>名字</label>
+              <input class="ui-input" placeholder="显示在搜索结果里的名字，留空就用 ID" value={newName} onInput={(e) => setNewName((e.target as HTMLInputElement).value)} />
+            </div>
+            <div class="ct-ext-source-foot">
+              <span>生成 plugins/{newID || "<ID>"}/ 下的 plugin.json 和 index.html：一个能复制、能记住内容的小页面，演示 window.pocket 的用法。</span>
+              <button class="ui-btn is-small is-primary q-press" disabled={!newID.trim()} onClick={scaffold}>
+                生成并打开文件夹
+              </button>
+            </div>
+          </div>
+        )}
 
         {showSource && (
           <div class="ct-ext-source">
@@ -329,6 +376,9 @@ export function ExtensionsPanel({ flash, query = "" }: { flash: (text: string, e
                   <div class="ct-card-title">
                     <b>
                       {p.title} {p.version && <em class="ct-ext-version">{p.version}</em>}
+                      {store && !store.error && !remote && (
+                        <em class="ct-ext-badge is-local" title="不是从官方商店装的：自己写的、或者用 .zip 装的。商店里没有它，也不会提示更新">本地</em>
+                      )}
                       {hasUpdate && (
                         <em class="ct-ext-badge is-update">
                           可更新至 {remote.installableVersion}{remote.size ? ` · ${formatSize(remote.size)}` : ""}

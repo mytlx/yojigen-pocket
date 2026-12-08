@@ -1252,6 +1252,11 @@ export const Extensions = {
   reveal: bind<[string], void>("Extensions.Reveal", (id: string) => [id]),
   /** SaveStoreConfig 校验并保存扩展商店源地址和加速镜像配置。 */
   saveStoreConfig: bind<[PluginsConfig], PluginsConfig>("Extensions.SaveStoreConfig", (cfg: PluginsConfig) => [cfg]),
+  /**
+   * Scaffold 按模板新建一个扩展（一个 plugin.json 加一个网页），放进扩展目录并加载。
+   * id 是文件夹名，也是默认的关键词；name 是显示的名字，留空就用 id。
+   */
+  scaffold: bind<[string, string], PluginInfo | null>("Extensions.Scaffold", (id: string, name: string) => [id, name]),
   /** SetEnabled 启用或停用一个扩展。停用后它不出现在搜索里，快捷键注销，窗口和后端进程都关掉。 */
   setEnabled: bind<[string, boolean], void>("Extensions.SetEnabled", (id: string, enabled: boolean) => [id, enabled]),
   /** Store 返回官方扩展商店列表及与本地版本的对比状态。refresh 为 false 时优先秒读缓存，缓存不存在时再联网拉取。 */

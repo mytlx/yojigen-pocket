@@ -50,7 +50,9 @@ plugins/hello/
 ```
 
 文件夹名就是扩展的 id，只能用小写字母、数字和连字符。改完文件不用重启，重新打开工具即可。
-`plugins/color-tool` 是随应用附带的一个完整例子。
+不想从零写的话，扩展管理里点「新建扩展…」，填一个 ID 就会在 `plugins/<ID>/` 下生成一个能直接运行的例子：
+一个能复制、能记住内容的小页面，用到了 `copyText`、`notify` 和存储。（早期版本附带过一个 `plugins/color-tool`，
+它和内置的「颜色转换」重复，已经不再预装；目录里还有的话可以直接卸载。）
 
 要用构建工具（TypeScript、Preact、打包依赖），参考仓库里的 `extensions/`：每个子目录是一个扩展，
 `bun run build:ext` 会逐个构建并打成 `build/extensions/<id>-<版本>.zip`（加参数可单独打某个，如 `bun tools/build-extensions.ts editors`）。

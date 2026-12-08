@@ -193,14 +193,22 @@ open(cfgp,'w').write('{\n  "hotkey": \n}'); wait(0.6)
 typed('z'); check('配置写错时显示错误', '配置文件有误' in text_of('.pk-banner'), text_of('.pk-banner'))
 open(cfgp,'w').write(good); wait(0.6)
 typed('zz'); check('修好后错误消失', not js('!!document.querySelector(".pk-banner")'))
-# --- 插件
-typed('颜色工具'); r=rows(); check('插件可搜到', r[:1]==['颜色工具'], r[:3])
+# --- 扩展：不再预装示例（早期附带的 color-tool 和内置的「颜色转换」重复），用「新建扩展」按模板生成一个
+check('不再预装 color-tool 示例', not os.path.exists(os.path.join(HOME,'plugins','color-tool')))
+info=js('mygo.call("Extensions.Scaffold","e2e-sample","示例扩展")') or {}
+check('新建扩展：按模板生成并加载', info.get('id')=='e2e-sample' and info.get('title')=='示例扩展' and os.path.exists(os.path.join(HOME,'plugins','e2e-sample','index.html')), info)
+try:
+    js('mygo.call("Extensions.Scaffold","e2e-sample","")'); dup=None
+except RuntimeError as e:
+    dup=str(e)
+check('同名的扩展不会被覆盖', dup is not None and '已经有' in dup, dup)
+typed('e2e-sample'); r=rows(); check('扩展可搜到', r[:1]==['示例扩展'], r[:3])
 press('Enter'); wait(1.6)
-check('插件在 iframe 中打开', js('!!document.querySelector(".pk-frame")'))
+check('扩展在 iframe 中打开', js('!!document.querySelector(".pk-frame")'))
 shot('plugin')
-store=os.path.join(HOME,'data','plugins','color-tool.json')
-check('插件脚本运行并通过 window.pocket 写入存储', os.path.exists(store) and 'color' in open(store).read())
-check('视图标题图标是插件图标', js('document.querySelector(".pk-view-title .glyph")?.innerText')=='🎨')
+store=os.path.join(HOME,'data','plugins','e2e-sample.json')
+check('扩展脚本运行并通过 window.pocket 写入存储', os.path.exists(store) and '"text"' in open(store).read())
+check('视图标题图标是扩展图标', js('document.querySelector(".pk-view-title .glyph")?.innerText')=='🧩')
 press('Escape'); wait(0.2)
 # --- 插件无法调用 Go
 pr=js('''new Promise(res=>{const f=document.createElement("iframe");f.sandbox="allow-scripts";f.srcdoc=`<script>parent.postMessage(typeof window.mygo==="undefined"?"nomygo":"hasmygo:"+(typeof window.mygo.call),"*")<\\/script>`;const h=e=>{if(e.source===f.contentWindow){removeEventListener("message",h);f.remove();res(e.data)}};addEventListener("message",h);document.body.append(f);setTimeout(()=>res("timeout"),1500)})''')
@@ -440,7 +448,7 @@ for _ in range(30):
     if '已复制识别结果' in tip: break
     wait(0.1)
 check('识别后给出提示', '已复制识别结果' in tip, tip)
-clip=js('mygo.call("Launcher.PluginCall","color-tool","","readClipboard",[])') or ''
+clip=js('mygo.call("Launcher.PluginCall","e2e-sample","","readClipboard",[])') or ''
 check('识别并复制：结果进了剪贴板', '哈希计算' in clip and 'SHA-256' in clip, clip[:80])
 typed(''); wait(0.3); press('Enter'); wait(2.5)
 got=js('document.querySelector(".fx-ocr-text")?.value||""') or ''

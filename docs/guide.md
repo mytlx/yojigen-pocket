@@ -275,13 +275,13 @@ echo "你好，$1"
 `plugins/<id>/` 下放一个 `plugin.json` 和一个网页就是一个扩展，文件夹名只能用小写字母、数字和连字符：
 
 ```json
-{ "name": "颜色工具", "description": "…", "icon": "🎨", "keywords": ["color"], "main": "index.html", "height": 300 }
+{ "name": "我的扩展", "description": "…", "icon": "🧩", "keywords": ["my-tool"], "main": "index.html", "height": 300 }
 ```
 
 网页里引入 `<script src="/__pocket.js"></script>` 就有了 `window.pocket`。扩展运行在隔离的 iframe 里，
 只能使用清单里声明过的能力：私有存储和文件目录、代发网络请求、运行代码、悬浮窗、按需启动的本地程序。
-一个扩展可以带多个工具，打成 zip 就能分享给别人安装。`plugins/color-tool` 是一个完整的例子，
-清单的全部字段和接口见[扩展文档](extensions.md)。
+一个扩展可以带多个工具，打成 zip 就能分享给别人安装。扩展管理里的「新建扩展…」会按模板生成一个能直接运行的例子
+（复制、通知、存储都用到了），在它上面改最快；清单的全部字段和接口见[扩展文档](extensions.md)。
 
 ### 改外观
 
