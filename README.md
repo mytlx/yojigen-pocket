@@ -13,6 +13,7 @@ Go 写的，没有 Electron：Windows 安装包不到 10 MB，macOS 的通用安
 [![Build](https://github.com/mytlx/yojigen-pocket/actions/workflows/build.yml/badge.svg)](https://github.com/mytlx/yojigen-pocket/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/mytlx/yojigen-pocket)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/yojigen-pocket)
 
 [下载](#下载) · [功能](#里面有什么) · [使用手册](docs/guide.md) · [自己扩展](#自己扩展) · [参与开发](#参与开发)
 
@@ -55,12 +56,15 @@ uTools 很好用，但有些东西我想自己说了算：数据放在哪、界�
 **其他**
 
 - 鼠标连点器、键盘宏、键盘和鼠标按键测试
+- 外观：深浅色、玻璃材质、强调色（纯色之外还有静止的「彩虹」和缓缓流动的「流光」）
+- 日志：按级别和来源实时查看、搜索、导出，排查问题时可以打开详细日志
 
 **扩展包**（单独下载，在“设置 → 扩展”里安装）
 
 - 写作与代码：Markdown 笔记（所见即所得，也能切到源码）、代码草稿（27 种语言高亮和格式化，装了环境的直接运行）、文本对比（两边直接改，差异实时标出来）
 - 桌面宠物：一只可以养的 3D 小狸猫
 - 口袋直传：IPv6 点对点文件传输，数字配对、加密传输、进度与本地记录（[使用说明](docs/peer.md)）
+- SQL 助手：四种数据库方言的 IN 拼接、集合比对、表格转 SQL、MyBatis 日志还原、DDL 转实体、带变量的 SQL 收藏夹和运维速查；`.sql`、`.log` 文件直接拖进去就能用
 
 所有功能页都可以拆成独立窗口，也都可以绑一个全局快捷键。完整的清单和用法在[使用手册](docs/guide.md)里。
 
@@ -92,7 +96,7 @@ uTools 很好用，但有些东西我想自己说了算：数据放在哪、界�
 | macOS 13 及以上（Intel 和 Apple 芯片通用） | `yojigen-pocket-x.y.z.dmg` |
 | Windows 10 / 11（x64） | `yojigen-pocket-setup-x.y.z-amd64.exe`，或免安装的 `…-windows-amd64-portable.zip` |
 | Windows 11（ARM） | `yojigen-pocket-setup-x.y.z-arm64.exe` |
-| 扩展包（两个系统通用，按需下载） | `editors-x.y.z.zip`（笔记、代码草稿、文本对比）、`pet-x.y.z.zip`（桌面宠物）、`peer-x.y.z.zip`（口袋直传） |
+| 扩展包（两个系统通用，按需下载） | `editors-x.y.z.zip`（笔记、代码草稿、文本对比）、`pet-x.y.z.zip`（桌面宠物）、`peer-x.y.z.zip`（口袋直传）、`sql-toolkit-x.y.z.zip`（SQL 助手）；也可以在「设置 → 扩展」的商店里直接装 |
 
 > **macOS 提示“无法打开”或“已损坏”？** 安装包没有苹果的开发者签名。把应用拖进“应用程序”后，在终端里运行一次：
 >
@@ -118,6 +122,7 @@ Windows 上界面用的是系统自带的 WebView2，Windows 11 和更新过的 
 | `> ls -la` | 运行一条命令 |
 
 选中一段文字再唤出，文字会变成搜索框里的一个块，接着输入 `翻译`、`md5` 就是在处理它。
+读选中文字时优先走系统的辅助功能（macOS）或 UI 自动化（Windows），不碰剪贴板；在终端里也不会模拟 `Ctrl+C` 打断正在跑的程序。
 `⌘K` / `Ctrl + K` 看当前这一项还能做什么，`⌘D` / `Ctrl + D` 把功能页拆成独立窗口。
 
 ## 自己扩展
