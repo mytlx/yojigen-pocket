@@ -128,20 +128,28 @@ type plugin struct {
 	tools    []*Tool
 }
 
+// PluginTool 是扩展包含的一个可打开工具条目。
+type PluginTool struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	CanDetach bool   `json:"canDetach,omitempty"`
+}
+
 // PluginInfo 是道具库和设置页显示的扩展信息。
 type PluginInfo struct {
-	ID          string      `json:"id"`
-	Title       string      `json:"title"`
-	Description string      `json:"description,omitempty"`
-	Version     string      `json:"version,omitempty"`
-	Author      string      `json:"author,omitempty"`
-	Icon        string      `json:"icon,omitempty"`
-	Dir         string      `json:"dir"`
-	Problem     string      `json:"problem,omitempty"`
-	Enabled     bool        `json:"enabled"`
-	Tools       []string    `json:"tools"` // 各个工具的标题
-	Permissions Permissions `json:"permissions"`
-	Backend     bool        `json:"backend"` // 带本地程序：等同于安装了一个程序，不受上面权限的约束
+	ID          string       `json:"id"`
+	Title       string       `json:"title"`
+	Description string       `json:"description,omitempty"`
+	Version     string       `json:"version,omitempty"`
+	Author      string       `json:"author,omitempty"`
+	Icon        string       `json:"icon,omitempty"`
+	Dir         string       `json:"dir"`
+	Problem     string       `json:"problem,omitempty"`
+	Enabled     bool         `json:"enabled"`
+	Tools       []string     `json:"tools"`     // 各个工具的标题
+	ToolItems   []PluginTool `json:"toolItems"` // 各个工具的 ID 与打开能力
+	Permissions Permissions  `json:"permissions"`
+	Backend     bool         `json:"backend"` // 带本地程序：等同于安装了一个程序，不受上面权限的约束
 }
 
 // Plugins 是扩展的数据源。
@@ -321,10 +329,15 @@ func (p *Plugins) List() []PluginInfo {
 	for _, x := range p.list {
 		info := PluginInfo{
 			ID: x.id, Title: x.Name, Description: x.Description, Version: x.Version, Author: x.Author, Icon: p.icon(x, x.Icon), Dir: x.dir,
-			Problem: x.problem, Enabled: !x.disabled, Tools: []string{}, Permissions: x.Permissions, Backend: x.Backend != nil,
+			Problem: x.problem, Enabled: !x.disabled, Tools: []string{}, ToolItems: []PluginTool{}, Permissions: x.Permissions, Backend: x.Backend != nil,
 		}
 		for _, t := range x.tools {
 			info.Tools = append(info.Tools, t.Title)
+			info.ToolItems = append(info.ToolItems, PluginTool{
+				ID:        t.ItemID(),
+				Title:     t.Title,
+				CanDetach: t.Window != "float" && t.Window != "window",
+			})
 		}
 		out = append(out, info)
 	}

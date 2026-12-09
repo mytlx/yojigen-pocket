@@ -186,15 +186,28 @@ body,
   letter-spacing: 0.02em;
   color: var(--text-3);
 }
-/* 设置搜索定位高亮：柔和描边与底色渐隐提示 */
+/* 设置搜索定位高亮：用伪元素留足内外呼吸边距，绝不紧贴文字 */
 .is-search-hit {
   position: relative;
-  border-radius: 8px;
-  animation: st-search-pulse 1.9s ease-out;
+  z-index: 1;
+}
+.is-search-hit::after {
+  content: "";
+  position: absolute;
+  inset: 3px 5px;
+  border-radius: 9px;
+  pointer-events: none;
+  animation: st-search-pulse 2s ease-out forwards;
+}
+.st-section.is-search-hit::after,
+.ct-section.is-search-hit::after,
+[id^="source-panel-"].is-search-hit::after {
+  inset: -8px -10px;
+  border-radius: calc(var(--radius-card) + 6px);
 }
 @keyframes st-search-pulse {
   0%,
-  22% {
+  24% {
     background: var(--sel);
     box-shadow: inset 0 0 0 1.5px var(--accent);
   }
@@ -295,7 +308,7 @@ body,
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 28px 28px;
+  padding: 12px 28px 28px;
 }
 .st-content:has(.log-console),
 .st-content:has(.st-snippets) {
@@ -324,6 +337,13 @@ body,
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 8px;
+}
+.st-section-head:not(:has(h2)) {
+  align-items: center;
+  margin-bottom: 10px;
+}
+.st-section-head:not(:has(h2)) p {
+  margin: 0;
 }
 .st-section-head h2 {
   margin: 0;

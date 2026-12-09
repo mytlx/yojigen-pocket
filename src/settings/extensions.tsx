@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { onFileDrop } from "mygo-runtime";
-import { ArrowUpCircle, Check, ChevronDown, ChevronUp, Download, FilePlus2, FolderOpen, PackagePlus, RefreshCw, Search, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-preact";
+import { ArrowUpCircle, Check, ChevronDown, ChevronUp, Download, ExternalLink, FilePlus2, FolderOpen, PackagePlus, PictureInPicture2, RefreshCw, Search, SlidersHorizontal, Tag, Trash2, TriangleAlert } from "lucide-preact";
 import {
+  Catalog,
   Extensions,
   events,
   type BatchInstallResult,
@@ -206,8 +207,9 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
     [list, query],
   );
 
+  const installedByID = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
+
   const storeItems = useMemo(() => {
-    const installedByID = new Map(list.map((p) => [p.id, p]));
     const filtered = (store?.items ?? []).filter((it) =>
       matchesQuery(query, [it.name, it.id, it.description, it.tools]),
     );
@@ -220,9 +222,10 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
       };
       return rank(a) - rank(b);
     });
-  }, [store, list, query]);
+  }, [store, installedByID, query]);
 
-  const installedIDSet = useMemo(() => new Set(list.map((p) => p.id)), [list]);
+  const openTool = (id: string) => void Catalog.open(id).catch((e: Error) => flash(e.message, true));
+  const detachTool = (id: string) => void Catalog.detach(id).catch((e: Error) => flash(e.message, true));
 
   const toggleLog = (key: string) => setExpandedLogs((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -315,7 +318,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
             {updatable.length > 0 && <em class="ct-count is-badge" title={`${updatable.length} 个扩展可以更新`}>{updatable.length}</em>}
           </button>
           <button role="tab" aria-selected={tab === "store"} class={tab === "store" ? "is-on" : ""} onClick={() => setTab("store")}>
-            商店 {store?.items?.length ? <em class="ct-count">{store.items.length}</em> : null}
+            商店
           </button>
         </div>
         <label class="ct-search">
@@ -441,6 +444,8 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
             const hasUpdate = remote?.status === "update_available";
             const isUpdating = activeRemoteID === p.id || (activeRemoteID === "__all__" && hasUpdate);
             const logOpen = !!expandedLogs[`inst:${p.id}`];
+            const tools = p.toolItems ?? [];
+            const single = tools.length === 1 ? tools[0]! : null;
 
             return (
               <article key={p.id} data-ext={p.id} class={`ct-ext${p.enabled ? "" : " is-off"}${focusID === p.id ? " is-focus" : ""}`}>
@@ -478,12 +483,19 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                   />
                 </div>
                 <div class="ct-ext-meta">
-                  {(p.tools ?? []).length > 0 && (
+                  {tools.length > 1 && (
                     <span class="ct-ext-tools">
-                      包含：
-                      {p.tools.map((t) => (
-                        <button key={t} class="ct-source q-press" title="在道具库里看它的工具：关键词、快捷键、单独停用" onClick={() => navigate("catalog", `plugin:${p.id}`)}>
-                          {t}
+                      包含（点击直接打开）：
+                      {tools.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          class="ct-source q-press"
+                          disabled={!p.enabled}
+                          title={p.enabled ? `打开「${t.title}」` : "扩展已停用，请先打开右侧开关"}
+                          onClick={() => openTool(t.id)}
+                        >
+                          <ExternalLink size={10.5} /> {t.title}
                         </button>
                       ))}
                     </span>
@@ -502,6 +514,26 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                   <pre class="ct-ext-changelog">{remote.changelog}</pre>
                 )}
                 <div class="ct-actions">
+                  {single && (
+                    <button
+                      class="ui-btn is-small q-press"
+                      disabled={!p.enabled}
+                      title={p.enabled ? `打开「${single.title}」` : "扩展已停用，请先打开右侧开关"}
+                      onClick={() => openTool(single.id)}
+                    >
+                      <ExternalLink size={13} /> 打开
+                    </button>
+                  )}
+                  {single?.canDetach && (
+                    <button
+                      class="ui-btn is-small q-press"
+                      disabled={!p.enabled}
+                      title={p.enabled ? `在独立窗口打开「${single.title}」` : "扩展已停用，请先打开右侧开关"}
+                      onClick={() => detachTool(single.id)}
+                    >
+                      <PictureInPicture2 size={13} /> 独立窗口
+                    </button>
+                  )}
                   {hasUpdate && (
                     <button class="ui-btn is-small is-primary q-press" disabled={busy || remoteBusy} onClick={() => installRemoteOne(remote, "更新")}>
                       <Download size={13} /> {isUpdating ? "更新中…" : `更新到 ${remote.installableVersion}`}
@@ -510,6 +542,15 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                   {hasUpdate && remote.changelog && (
                     <button class="ui-btn is-small q-press" onClick={() => toggleLog(`inst:${p.id}`)}>
                       {logOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />} 更新日志
+                    </button>
+                  )}
+                  {tools.length > 0 && (
+                    <button
+                      class="ui-btn is-small q-press ct-ext-catalog-btn"
+                      title="在道具库里配置触发关键词、直达快捷键或单独停用某个工具"
+                      onClick={() => navigate("catalog", `plugin:${p.id}`)}
+                    >
+                      <Tag size={13} /> 关键词与快捷键
                     </button>
                   )}
                   <button class="ui-btn is-small q-press" onClick={() => void Extensions.reveal(p.id)}>
@@ -580,7 +621,10 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
             const perms = permissionText(item.permissions);
             const versionLabel = item.installableVersion || item.latestVersion;
             const incompatible = item.status === "incompatible";
-            const isInstalled = installedIDSet.has(item.id);
+            const inst = installedByID.get(item.id);
+            const isInstalled = !!inst;
+            const instTools = inst?.toolItems ?? [];
+            const instSingle = instTools.length === 1 ? instTools[0]! : null;
             const hasUpdate = item.status === "update_available";
             const isInstalling = activeRemoteID === item.id || (activeRemoteID === "__all__" && hasUpdate);
             const logOpen = !!expandedLogs[`store:${item.id}`];
@@ -606,16 +650,27 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                     <span>{item.description || item.id}</span>
                   </div>
                   {isInstalled && !hasUpdate ? (
-                    <button
-                      class="ui-btn is-small q-press"
-                      title="在已安装列表里管理此扩展"
-                      onClick={() => {
-                        setTab("installed");
-                        setFocusID(item.id);
-                      }}
-                    >
-                      <Check size={13} /> 管理
-                    </button>
+                    <span class="ct-inline">
+                      {instSingle && inst.enabled && (
+                        <button
+                          class="ui-btn is-small q-press"
+                          title={`直接打开「${instSingle.title}」`}
+                          onClick={() => openTool(instSingle.id)}
+                        >
+                          <ExternalLink size={13} /> 打开
+                        </button>
+                      )}
+                      <button
+                        class="ui-btn is-small q-press"
+                        title="在已安装列表里管理此扩展"
+                        onClick={() => {
+                          setTab("installed");
+                          setFocusID(item.id);
+                        }}
+                      >
+                        <Check size={13} /> 管理
+                      </button>
+                    </span>
                   ) : (
                     <button
                       class="ui-btn is-small is-primary q-press"
@@ -627,7 +682,18 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                   )}
                 </div>
                 <div class="ct-ext-meta">
-                  {(item.tools ?? []).length > 0 && <span>包含：{item.tools!.join("、")}</span>}
+                  {inst && inst.enabled && instTools.length > 1 ? (
+                    <span class="ct-ext-tools">
+                      包含（点击直接打开）：
+                      {instTools.map((t) => (
+                        <button key={t.id} type="button" class="ct-source q-press" title={`打开「${t.title}」`} onClick={() => openTool(t.id)}>
+                          <ExternalLink size={10.5} /> {t.title}
+                        </button>
+                      ))}
+                    </span>
+                  ) : (
+                    (item.tools ?? []).length > 0 && <span>包含：{item.tools!.join("、")}</span>
+                  )}
                   {perms.length > 0 && <span>需要权限：{perms.join("；")}</span>}
                   {item.publishedAt && (
                     <span title={item.publishedAt}>发布时间：{formatLocalTime(item.publishedAt)}</span>

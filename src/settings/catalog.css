@@ -124,7 +124,7 @@
 .ct-list-head,
 .ct-row {
   display: grid;
-  grid-template-columns: minmax(200px, 1.35fr) minmax(185px, 1.45fr) 118px auto;
+  grid-template-columns: minmax(188px, 1.3fr) minmax(180px, 1.45fr) 116px 140px;
   align-items: center;
   gap: 12px;
   padding: 0 14px;

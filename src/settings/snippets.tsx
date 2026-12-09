@@ -68,23 +68,18 @@ export function Snippets({ config, update, navigate }: SectionProps) {
   const mod = config.modules.snippets;
   return (
     <>
-    <div class="st-source-bar">
-      {mod && !mod.enabled ? (
-        <>
-          <span class="st-warn-text">「文本片段」搜索来源已停用，当前在主窗口搜不到片段。</span>
-          <Button onClick={() => update((c) => (c.modules.snippets!.enabled = true))}>启用</Button>
-        </>
-      ) : (
-        <span>
-          {mod?.prefix ? <>在搜索框输入 <code>{mod.prefix} 关键词</code> 可只搜文本片段</> : "当前未设置专属前缀"}
-          {mod?.global ? "（同时参与全局搜索）" : "（仅通过前缀触发）"}。
-        </span>
+      {mod && !mod.enabled && (
+        <div class="st-source-bar">
+          <span class="st-warn-text">「文本片段」来源已在搜索来源中停用，当前在主窗口搜不到片段。</span>
+          <span class="st-inline">
+            <Button onClick={() => update((c) => (c.modules.snippets!.enabled = true))}>启用</Button>
+            <button type="button" class="st-pill-link" onClick={() => navigate("sources")}>
+              搜索来源设置 →
+            </button>
+          </span>
+        </div>
       )}
-      <button type="button" class="st-pill-link" onClick={() => navigate("sources")}>
-        搜索来源设置 →
-      </button>
-    </div>
-    <div class="st-snippets">
+      <div class="st-snippets">
       <div class="st-snippet-list st-card">
         <div class="st-snippet-toolbar">
           <Button primary onClick={create}>新建</Button>

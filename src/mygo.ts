@@ -667,8 +667,15 @@ export interface PluginInfo {
   problem?: string;
   enabled: boolean;
   tools: string[];
+  toolItems: PluginTool[];
   permissions: Permissions;
   backend: boolean;
+}
+
+export interface PluginTool {
+  id: string;
+  title: string;
+  canDetach?: boolean;
 }
 
 export interface PluginsConfig {
