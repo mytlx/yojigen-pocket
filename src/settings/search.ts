@@ -195,8 +195,9 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     section: "extensions",
     sectionTitle: "扩展",
     title: "扩展下载源与 GitHub 加速镜像",
-    focusText: "下载源",
-    keywords: ["mirror", "proxy", "gh-proxy", "github", "registry", "镜像源", "下载慢", "扩展源"],
+    arg: "source",
+    selector: ".ct-ext-source",
+    keywords: ["mirror", "proxy", "gh-proxy", "github", "registry", "镜像源", "下载慢", "扩展源", "下载源"],
   },
 
   // --- 搜索来源 ---

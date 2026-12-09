@@ -197,8 +197,9 @@ export function CatalogSection(props: SectionProps) {
 
   let index = 0;
   return (
-    <>
-      <div class="ct-toolbar">
+    <div class="ct-page">
+      <header class="ct-page-head">
+        <div class="ct-toolbar">
         <div class="ct-toolbar-top">
           <label class="ct-search">
             <Search size={14} />
@@ -273,8 +274,10 @@ export function CatalogSection(props: SectionProps) {
             </div>
           )}
         </div>
-      </div>
+        </div>
+      </header>
 
+      <div class="ct-page-body">
       {conflictCount > 0 && (
         <div class="ct-conflict-bar">
           <TriangleAlert size={15} />
@@ -624,7 +627,8 @@ export function CatalogSection(props: SectionProps) {
           </section>
         );
       })}
-    </>
+      </div>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { onFileDrop } from "mygo-runtime";
-import { ArrowUpCircle, Check, ChevronDown, ChevronUp, Download, ExternalLink, FilePlus2, FolderOpen, PackagePlus, PictureInPicture2, RefreshCw, Search, SlidersHorizontal, Tag, Trash2, TriangleAlert } from "lucide-preact";
+import { ArrowUpCircle, Check, ChevronDown, ChevronUp, Download, ExternalLink, FilePlus2, FolderOpen, PackagePlus, PictureInPicture2, RefreshCw, Search, SlidersHorizontal, Tag, Trash2, TriangleAlert, X } from "lucide-preact";
 import {
   Catalog,
   Extensions,
@@ -86,8 +86,8 @@ function summarizeBatch(res: BatchInstallResult | null | undefined, action: stri
  * 停用或卸载会关掉它的窗口和后台程序；把 .zip 扩展包拖进设置窗口的任何地方都会装上。
  */
 export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
-  const [tab, setTab] = useState<"installed" | "store">(arg === "store" ? "store" : "installed");
-  const [focusID, setFocusID] = useState(arg && arg !== "store" ? arg : "");
+  const [tab, setTab] = useState<"installed" | "store">(arg === "store" || arg === "source" ? "store" : "installed");
+  const [focusID, setFocusID] = useState(arg && arg !== "store" && arg !== "source" ? arg : "");
   const [query, setQuery] = useState("");
   const [list, setList] = useState<PluginInfo[]>([]);
   const [store, setStore] = useState<StoreResult | null>(null);
@@ -97,7 +97,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
   const [busy, setBusy] = useState(false);
   const [activeRemoteID, setActiveRemoteID] = useState<string | null>(null);
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
-  const [showSource, setShowSource] = useState(false);
+  const [showSource, setShowSource] = useState(arg === "source");
   const [registryInput, setRegistryInput] = useState("");
   const [mirrorInput, setMirrorInput] = useState("");
   const [savingSource, setSavingSource] = useState(false);
@@ -106,12 +106,32 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
   const [newName, setNewName] = useState("");
   const mounted = useRef(true);
 
-  // 从道具库卡片上的扩展名点过来（arg 是扩展 ID），或者从「扩展商店」入口进来（arg 是 store）。
+  const loadSourceInputs = () => {
+    if (store) {
+      setRegistryInput(store.registryUrl ?? "");
+      setMirrorInput(store.mirrorUrl ?? "");
+    } else {
+      void Extensions.storeConfig().then((cfg) => {
+        if (!mounted.current) return;
+        setRegistryInput(cfg.registryUrl ?? "");
+        setMirrorInput(cfg.mirrorUrl ?? "");
+      });
+    }
+  };
+
+  // 从道具库卡片上的扩展名点过来（arg 是扩展 ID），或者从「扩展商店 / 下载源」入口进来（arg 是 store / source）。
   useEffect(() => {
     if (arg === "store") {
       setTab("store");
+      setScaffolding(false);
+    } else if (arg === "source") {
+      setTab("store");
+      setScaffolding(false);
+      loadSourceInputs();
+      setShowSource(true);
     } else if (arg) {
       setTab("installed");
+      setShowSource(false);
       setFocusID(arg);
       setQuery("");
     }
@@ -278,16 +298,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
 
   const toggleSourcePanel = () => {
     if (!showSource) {
-      if (store) {
-        setRegistryInput(store.registryUrl ?? "");
-        setMirrorInput(store.mirrorUrl ?? "");
-      } else {
-        void Extensions.storeConfig().then((cfg) => {
-          if (!mounted.current) return;
-          setRegistryInput(cfg.registryUrl ?? "");
-          setMirrorInput(cfg.mirrorUrl ?? "");
-        });
-      }
+      loadSourceInputs();
     }
     setShowSource((v) => !v);
   };
@@ -310,35 +321,57 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
     );
 
   return (
-    <>
-      <div class="ct-toolbar ct-ext-toolbar">
-        <div class="st-segmented" role="tablist">
-          <button role="tab" aria-selected={tab === "installed"} class={tab === "installed" ? "is-on" : ""} onClick={() => setTab("installed")}>
-            已安装 <em class="ct-count">{list.length}</em>
-            {updatable.length > 0 && <em class="ct-count is-badge" title={`${updatable.length} 个扩展可以更新`}>{updatable.length}</em>}
-          </button>
-          <button role="tab" aria-selected={tab === "store"} class={tab === "store" ? "is-on" : ""} onClick={() => setTab("store")}>
-            商店
-          </button>
-        </div>
-        <label class="ct-search">
-          <Search size={15} />
-          <input placeholder={tab === "store" ? "搜索商店里的扩展…" : "搜索已安装的扩展…"} value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} spellcheck={false} />
-        </label>
-      </div>
-      <section class="ct-section">
-        <div class="st-section-head">
-          <div>
-            <p>{tab === "store" ? "官方扩展在线安装与更新，下载时自动校验 SHA-256。" : "停用或卸载会关掉它的窗口和后台程序。可以多选安装，也可以把一个或多个 .zip 扩展包拖进这个窗口。"}</p>
+    <div class="ct-page">
+      <header class="ct-page-head">
+        <div class="ct-toolbar ct-ext-toolbar">
+          <div class="st-segmented" role="tablist">
+            <button
+              role="tab"
+              aria-selected={tab === "installed"}
+              class={tab === "installed" ? "is-on" : ""}
+              onClick={() => {
+                setTab("installed");
+                setShowSource(false);
+              }}
+            >
+              已安装 <em class="ct-count">{list.length}</em>
+              {updatable.length > 0 && <em class="ct-count is-badge" title={`${updatable.length} 个扩展可以更新`}>{updatable.length}</em>}
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === "store"}
+              class={tab === "store" ? "is-on" : ""}
+              onClick={() => {
+                setTab("store");
+                setScaffolding(false);
+              }}
+            >
+              商店
+            </button>
           </div>
+          <label class="ct-search">
+            <Search size={14} />
+            <input
+              placeholder={tab === "store" ? "搜商店扩展…" : "搜已安装扩展…"}
+              value={query}
+              onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+              spellcheck={false}
+            />
+            {query && (
+              <button type="button" class="ct-search-clear" aria-label="清空搜索" onClick={() => setQuery("")}>
+                <X size={13} />
+              </button>
+            )}
+          </label>
           <div class="ct-ext-actions">
             <button class="ui-btn is-small q-press" disabled={loadingStore || remoteBusy} onClick={() => void loadStore(true)}>
               <RefreshCw size={13} class={loadingStore ? "ct-spin" : ""} /> {loadingStore ? "检查中…" : tab === "store" ? "刷新索引" : "检查更新"}
             </button>
-            <button class={`ui-btn is-small q-press${showSource ? " is-on" : ""}`} onClick={toggleSourcePanel}>
-              <SlidersHorizontal size={13} /> 下载源
-            </button>
-            {tab === "installed" && (
+            {tab === "store" ? (
+              <button class={`ui-btn is-small q-press${showSource ? " is-on" : ""}`} onClick={toggleSourcePanel}>
+                <SlidersHorizontal size={13} /> 下载源
+              </button>
+            ) : (
               <>
                 <button class="ui-btn is-small q-press" onClick={() => void Extensions.reveal("")}>
                   <FolderOpen size={13} /> 扩展目录
@@ -354,7 +387,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
           </div>
         </div>
 
-        {scaffolding && (
+        {tab === "installed" && scaffolding && (
           <div class="ct-ext-source ct-ext-scaffold">
             <div class="ct-ext-source-row">
               <label>ID</label>
@@ -380,7 +413,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
           </div>
         )}
 
-        {showSource && (
+        {tab === "store" && showSource && (
           <div class="ct-ext-source">
             <div class="ct-ext-source-row">
               <label>加速镜像（可选）</label>
@@ -416,6 +449,15 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
             </div>
           </div>
         )}
+      </header>
+
+      <div class="ct-page-body">
+      <section class="ct-section">
+        <p class="ct-ext-intro">
+          {tab === "store"
+            ? `官方扩展在线安装与更新，下载时自动校验 SHA-256${store?.updatedAt ? ` · 索引更新于 ${formatLocalTime(store.updatedAt)}` : ""}`
+            : "停用或卸载会关掉它的窗口和后台程序；可以多选安装，也可把一个或多个 .zip 扩展包直接拖进这个窗口。"}
+        </p>
 
         {updatable.length > 0 && (
           <div class="ct-ext-update-bar">
@@ -592,14 +634,9 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
           })}
         </div>
         )}
-      </section>
 
-      {tab === "store" && (
-      <section class="ct-section">
-        {store?.updatedAt && (
-          <p class="ct-ext-index-time" title={store.updatedAt}>商店索引更新于 {formatLocalTime(store.updatedAt)}</p>
-        )}
-
+        {tab === "store" && (
+        <>
         {store?.error && (
           <div class="ct-conflict-bar">
             <TriangleAlert size={15} />
@@ -714,8 +751,10 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
             );
           })}
         </div>
+        </>
+        )}
       </section>
-      )}
-    </>
+      </div>
+    </div>
   );
 }

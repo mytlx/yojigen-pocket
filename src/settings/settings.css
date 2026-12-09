@@ -311,11 +311,17 @@ body,
   padding: 12px 28px 28px;
 }
 .st-content:has(.log-console),
-.st-content:has(.st-snippets) {
+.st-content:has(.st-snippets),
+.st-content:has(.ct-page) {
   display: flex;
   flex-direction: column;
 }
-.st-content:has(.log-console) > :not(.log-console) {
+.st-content:has(.ct-page) {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.st-content:has(.log-console) > :not(.log-console),
+.st-content:has(.ct-page) > :not(.ct-page) {
   flex: none;
 }
 .st-banner {

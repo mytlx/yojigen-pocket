@@ -1,25 +1,52 @@
-/* 道具库和扩展：设置窗口里的两个分区，内容是卡片网格和扩展列表。 */
-.ct-top-bar {
-  margin-bottom: 14px;
+/* 道具库和扩展：顶部工具栏固定（flex: none），下方列表独立滚动（flex: 1），彻底杜绝 sticky 漏缝与透字。 */
+.ct-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ct-page-head {
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--line);
+}
+.ct-page-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -28px;
+  padding: 14px 28px 28px;
 }
 .ct-toolbar {
-  position: sticky;
-  top: -4px;
-  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: -4px -28px 14px;
-  padding: 4px 28px 10px;
-  background: rgba(var(--surface-rgb), max(var(--tint), 0.86));
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 .ct-toolbar.ct-ext-toolbar {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+}
+.ct-ext-toolbar .ct-search {
+  flex: 1 1 150px;
+  width: auto;
+  max-width: 220px;
+  height: 30px;
+}
+.ct-ext-toolbar .ct-search:focus-within {
+  width: auto;
+  max-width: 236px;
+}
+.ct-ext-toolbar .ct-ext-actions {
+  margin-left: auto;
+  gap: 6px;
+}
+.ct-ext-intro {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
 }
 .ct-toolbar-top {
   display: flex;
@@ -664,7 +691,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0 0 14px;
+  margin: 10px 0 2px;
   padding: 12px 14px;
   border-radius: var(--radius-card);
   background: var(--card);
