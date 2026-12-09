@@ -74,7 +74,7 @@ body,
   cursor: default;
 }
 .dt-menu button:hover {
-  background: var(--sel);
+  background: var(--sel-fill);
 }
 .dt-menu em {
   margin-left: auto;

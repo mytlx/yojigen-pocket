@@ -2,15 +2,21 @@ import { useEffect, useState } from "preact/hooks";
 import { Settings } from "../mygo";
 import type { SectionProps } from "./app";
 import { Button, Row, Section, Segmented, Slider, Toggle } from "./ui";
-import { Check } from "lucide-preact";
+import { Check, Pipette } from "lucide-preact";
+import { rainbowAccents } from "../shared/theme";
 
 const accents = ["#2f6bff", "#6d5cff", "#e5484d", "#f76b15", "#16a34a", "#0ea5a4", "#d6409f", "#475569"];
+const rainbows = [
+  { value: "rainbow", label: "彩虹：按钮、开关和选中行铺一道光谱渐变" },
+  { value: "aurora", label: "流光：彩虹渐变缓缓流动（系统开了减弱动态效果时静止）" },
+];
 
 export function Appearance({ view, info, config, update }: SectionProps) {
   const a = config.appearance;
   const set = (fn: (x: typeof a) => void) => update((c) => fn(c.appearance));
   const glass = info.glassSupported;
   const [previewing, setPreviewing] = useState(false);
+  const custom = !accents.includes(a.accent) && a.accent !== "system" && !rainbowAccents[a.accent];
   useEffect(() => () => void Settings.previewPanel(false), []);
 
   return (
@@ -27,7 +33,7 @@ export function Appearance({ view, info, config, update }: SectionProps) {
             onChange={(v) => set((x) => (x.theme = v))}
           />
         </Row>
-        <Row label="强调色" description="选中行、高亮文字和按钮的颜色">
+        <Row label="强调色" description="选中行、高亮文字和按钮的颜色。最后两个是彩虹主题：静止的「彩虹」和会缓缓流动的「流光」">
           <div class="st-swatches">
             {accents.map((color) => (
               <button
@@ -41,8 +47,26 @@ export function Appearance({ view, info, config, update }: SectionProps) {
                 {a.accent === color && <Check size={13} strokeWidth={3} color="#fff" />}
               </button>
             ))}
-            <label class={`st-swatch st-swatch-custom${!accents.includes(a.accent) && a.accent !== "system" ? " is-on" : ""}`} title="自定义颜色">
-              <input type="color" value={a.accent === "system" ? (view.systemAccent ?? "#2f6bff") : a.accent} onInput={(e) => set((x) => (x.accent = (e.target as HTMLInputElement).value))} />
+            <span class="st-swatch-sep" aria-hidden="true" />
+            {rainbows.map((r) => (
+              <button
+                key={r.value}
+                class={`st-swatch st-swatch-${r.value}`}
+                title={r.label}
+                aria-label={r.label}
+                aria-pressed={a.accent === r.value}
+                onClick={() => set((x) => (x.accent = r.value))}
+              >
+                {a.accent === r.value && <Check size={13} strokeWidth={3} color="#fff" />}
+              </button>
+            ))}
+            <label
+              class={`st-swatch st-swatch-custom${custom ? " is-on" : ""}`}
+              style={custom ? { background: a.accent } : undefined}
+              title="自定义颜色"
+            >
+              {!custom && <Pipette size={12} strokeWidth={2.2} />}
+              <input type="color" value={custom ? a.accent : (view.systemAccent ?? "#2f6bff")} onInput={(e) => set((x) => (x.accent = (e.target as HTMLInputElement).value))} />
             </label>
             {view.systemAccent && (
               <button class={`st-chip${a.accent === "system" ? " is-on" : ""}`} onClick={() => set((x) => (x.accent = "system"))}>

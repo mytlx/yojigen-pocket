@@ -9,6 +9,9 @@ function hexToRgb(hex: string): string | null {
   return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
 }
 
+/** 彩虹主题：填充用渐变（见 tokens.css），文字、描边这些只能用单色的地方用这里的颜色。 */
+export const rainbowAccents: Record<string, string> = { rainbow: "#6a5cff", aurora: "#c24cf0" };
+
 const densityRow: Record<string, number> = { compact: 40, normal: 48, comfortable: 56 };
 
 let lastView: ConfigView | null = null;
@@ -26,7 +29,9 @@ export function applyAppearance(view: ConfigView, info: AppInfo) {
   const reduce = window.matchMedia("(prefers-reduced-transparency: reduce)").matches;
   root.dataset.glass = info.glassSupported && a.material !== "none" && !reduce ? "on" : "off";
 
-  const accent = a.accent === "system" ? (view.systemAccent ?? "#2f6bff") : a.accent;
+  const rainbow = rainbowAccents[a.accent];
+  root.dataset.accent = rainbow ? a.accent : "solid";
+  const accent = rainbow ?? (a.accent === "system" ? (view.systemAccent ?? "#2f6bff") : a.accent);
   const rgb = hexToRgb(accent);
   if (rgb) root.style.setProperty("--accent-rgb", rgb);
   root.style.setProperty("--tint", String(a.tint / 100));

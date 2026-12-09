@@ -214,7 +214,7 @@
   transition: transform var(--dur) var(--spring), background var(--dur-fast);
 }
 .fx-chip:hover:not(:disabled) {
-  background: var(--sel);
+  background: var(--sel-fill);
   transform: translateY(-1px);
 }
 .fx-chip:active:not(:disabled) {
@@ -620,7 +620,7 @@
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--accent-fill);
   transition: width var(--dur-slow) var(--spring);
 }
 .rd-book-actions {
@@ -715,7 +715,7 @@
   background: var(--hover);
 }
 .rd-toc button.is-current {
-  background: var(--sel);
+  background: var(--sel-fill);
   font-weight: 600;
 }
 .rd-content {
@@ -1002,7 +1002,7 @@
   border-radius: 9px;
 }
 .fx-tool.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-tool-text {
@@ -1061,7 +1061,7 @@
   background: var(--hover);
 }
 .fx-clip-row.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-clip-icon {
@@ -1163,7 +1163,7 @@
   transform: scale(0.96);
 }
 .fx-find-kind.is-on {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
   font-weight: 600;
 }
@@ -1183,7 +1183,7 @@
   background: var(--hover);
 }
 .fx-find-row.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-find-icon {
@@ -1340,7 +1340,7 @@
   background: var(--hover);
 }
 .fx-side-item.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-side-item.is-drop {
@@ -1565,7 +1565,7 @@
   background: var(--hover);
 }
 .fx-step.is-active {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-step .fx-side-del {
@@ -1672,7 +1672,7 @@
   color: var(--danger);
 }
 .fx-key.is-down {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   transform: translateY(1.5px) scale(0.95);
   box-shadow: none;

@@ -10,6 +10,9 @@
 
   --accent-rgb: 47, 107, 255;
   --accent: rgb(var(--accent-rgb));
+  /* 实心强调色（按钮、开关、进度条）和选中行的底色。纯色主题就是强调色本身，彩虹主题换成渐变。 */
+  --accent-fill: var(--accent);
+  --sel-fill: var(--sel);
   --tint: 0.45;
   --font-size: 14px;
   --panel-width: 760px;
@@ -40,7 +43,8 @@
   --well: rgba(16, 18, 24, 0.06);
   --card: rgba(255, 255, 255, 0.66);
   --card-solid: rgba(255, 255, 255, 0.97);
-  --sel: rgba(var(--accent-rgb), 0.15);
+  --sel-a: 0.15;
+  --sel: rgba(var(--accent-rgb), var(--sel-a));
   --sel-rim: rgba(var(--accent-rgb), 0.3);
   --rim: rgba(255, 255, 255, 0.45);
   --rim-top: rgba(255, 255, 255, 0.85);
@@ -61,13 +65,86 @@
   --well: rgba(255, 255, 255, 0.09);
   --card: rgba(255, 255, 255, 0.06);
   --card-solid: rgba(44, 46, 54, 0.98);
-  --sel: rgba(var(--accent-rgb), 0.34);
+  --sel-a: 0.34;
+  --sel: rgba(var(--accent-rgb), var(--sel-a));
   --sel-rim: rgba(var(--accent-rgb), 0.6);
   --rim: rgba(255, 255, 255, 0.09);
   --rim-top: rgba(255, 255, 255, 0.24);
   --float-shadow: 0 12px 38px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
   --danger: #ff7a70;
   --ok: #4fd18b;
+}
+
+/*
+ * 彩虹主题。--accent-rgb 仍是一个单色（文字、描边、焦点环用），实心填充和选中行换成渐变。
+ * 「彩虹」是静止的光谱；「流光」是首尾相接的一圈色相，整体缓缓向左流动。
+ */
+:root[data-accent="rainbow"] {
+  --accent-fill: linear-gradient(100deg, #ff3d68, #ff8a1f 18%, #f2b705 34%, #1fbf65 50%, #149ee6 66%, #5b63ff 83%, #b04dff);
+  --sel-fill: linear-gradient(
+    100deg,
+    rgba(255, 61, 104, var(--sel-a)),
+    rgba(255, 138, 31, var(--sel-a)) 18%,
+    rgba(242, 183, 5, var(--sel-a)) 34%,
+    rgba(31, 191, 101, var(--sel-a)) 50%,
+    rgba(20, 158, 230, var(--sel-a)) 66%,
+    rgba(91, 99, 255, var(--sel-a)) 83%,
+    rgba(176, 77, 255, var(--sel-a))
+  );
+}
+
+/* 深色下七种颜色叠在一起比单色显得重，淡一点。 */
+:root[data-theme="dark"]:is([data-accent="rainbow"], [data-accent="aurora"]) {
+  --sel-a: 0.24;
+}
+
+@property --pk-flow {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
+:root[data-accent="aurora"] {
+  --accent-fill: linear-gradient(90deg, #ff5c93, #ff9550, #e0b22e, #3fc98a, #36a9ef, #7d6bff, #d468f0, #ff5c93, #ff9550, #e0b22e, #3fc98a, #36a9ef, #7d6bff, #d468f0, #ff5c93)
+    var(--pk-flow) 0 / 200% 100%;
+  --sel-fill: linear-gradient(
+      90deg,
+      rgba(255, 92, 147, var(--sel-a)),
+      rgba(255, 149, 80, var(--sel-a)),
+      rgba(224, 178, 46, var(--sel-a)),
+      rgba(63, 201, 138, var(--sel-a)),
+      rgba(54, 169, 239, var(--sel-a)),
+      rgba(125, 107, 255, var(--sel-a)),
+      rgba(212, 104, 240, var(--sel-a)),
+      rgba(255, 92, 147, var(--sel-a)),
+      rgba(255, 149, 80, var(--sel-a)),
+      rgba(224, 178, 46, var(--sel-a)),
+      rgba(63, 201, 138, var(--sel-a)),
+      rgba(54, 169, 239, var(--sel-a)),
+      rgba(125, 107, 255, var(--sel-a)),
+      rgba(212, 104, 240, var(--sel-a)),
+      rgba(255, 92, 147, var(--sel-a))
+    )
+    var(--pk-flow) 0 / 200% 100%;
+  /* 每秒 30 帧就够顺滑，省得一直满帧重算样式 */
+  animation: pk-flow 12s steps(360) infinite;
+}
+
+@keyframes pk-flow {
+  to {
+    --pk-flow: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-accent="aurora"] {
+    animation: none;
+  }
+}
+
+/* 渐变上的白字压一层浅阴影，亮黄那一段也看得清。 */
+:root:is([data-accent="rainbow"], [data-accent="aurora"]) :is(.ui-btn.is-primary, .st-button.is-primary, .pk-form-submit, .fx-key.is-down) {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* 系统没有窗口材质，或用户要求减少透明：底色不透明，清晰度优先。 */
