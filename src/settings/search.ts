@@ -94,7 +94,7 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     sectionTitle: "外观",
     title: "强调色",
     focusText: "强调色",
-    keywords: ["accent", "color", "主题色", "高亮颜色", "按钮颜色", "rainbow", "彩虹", "流光", "渐变"],
+    keywords: ["accent", "color", "主题色", "高亮颜色", "按钮颜色", "rainbow", "彩虹", "流光", "幻彩", "渐变", "彩色背景"],
   },
   {
     id: "appearance:glass",

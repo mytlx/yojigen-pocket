@@ -9,6 +9,7 @@ const accents = ["#2f6bff", "#6d5cff", "#e5484d", "#f76b15", "#16a34a", "#0ea5a4
 const rainbows = [
   { value: "rainbow", label: "彩虹：按钮、开关和选中行铺一道光谱渐变" },
   { value: "aurora", label: "流光：彩虹渐变缓缓流动（系统开了减弱动态效果时静止）" },
+  { value: "prism", label: "幻彩：搜索框、结果列表和窗口底色整片铺成彩虹，选中行是白色磨砂" },
 ];
 
 export function Appearance({ view, info, config, update }: SectionProps) {
@@ -33,7 +34,7 @@ export function Appearance({ view, info, config, update }: SectionProps) {
             onChange={(v) => set((x) => (x.theme = v))}
           />
         </Row>
-        <Row label="强调色" description="选中行、高亮文字和按钮的颜色。最后两个是彩虹主题：静止的「彩虹」和会缓缓流动的「流光」">
+        <Row label="强调色" description="选中行、高亮文字和按钮的颜色。最后三个是彩虹主题：静止的「彩虹」、会缓缓流动的「流光」、把整个窗口底色铺成彩虹的「幻彩」">
           <div class="st-swatches">
             {accents.map((color) => (
               <button

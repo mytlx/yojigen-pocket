@@ -11,7 +11,7 @@ body {
   flex-direction: column;
   width: var(--panel-width);
   border-radius: var(--radius-panel);
-  background: rgba(var(--surface-rgb), var(--tint));
+  background: var(--wash), rgba(var(--surface-rgb), var(--tint));
   overflow: hidden;
 }
 

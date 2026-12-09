@@ -12,7 +12,7 @@ body,
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: rgba(var(--surface-rgb), max(var(--tint), 0.86));
+  background: var(--wash-soft), rgba(var(--surface-rgb), max(var(--tint), 0.86));
   animation: q-pop-in 380ms var(--spring);
 }
 .dt-titlebar {
@@ -24,7 +24,7 @@ body,
   min-height: 40px;
   padding: 0 calc(var(--mygo-titlebar-inset-right, 0px) + 10px) 0 calc(var(--mygo-titlebar-inset-left, 0px) + 12px);
   border-bottom: 0.5px solid var(--line);
-  background: rgba(var(--surface-rgb), calc(var(--tint) * 0.5));
+  background: var(--wash), rgba(var(--surface-rgb), calc(var(--tint) * 0.5));
 }
 .dt-title {
   display: flex;

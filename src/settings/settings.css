@@ -8,6 +8,8 @@ body,
   display: grid;
   grid-template-columns: 216px 1fr;
   height: 100%;
+  /* 「幻彩」主题的彩色底：铺在整个窗口上，侧栏和内容区一起透出来，色带连贯 */
+  background: var(--wash);
 }
 .st-loading {
   height: 100%;
@@ -289,7 +291,7 @@ body,
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: rgba(var(--surface-rgb), max(var(--tint), 0.82));
+  background: var(--wash-soft), rgba(var(--surface-rgb), max(var(--tint), 0.82));
 }
 .st-main-titlebar {
   flex: none;
@@ -760,6 +762,12 @@ body,
 }
 .st-swatch-rainbow {
   background: conic-gradient(from 200deg, #ff3d68, #ff8a1f, #f2b705, #1fbf65, #149ee6, #5b63ff, #b04dff, #ff3d68);
+}
+/* 幻彩：斜着铺满的彩虹，左上一点高光，像一整片底色 */
+.st-swatch-prism {
+  background:
+    radial-gradient(circle at 28% 24%, rgba(255, 255, 255, 0.55), transparent 46%),
+    linear-gradient(135deg, #ff3d68, #ff8a1f 18%, #f2b705 34%, #1fbf65 50%, #149ee6 66%, #5b63ff 83%, #b04dff);
 }
 .st-swatch-aurora {
   background: linear-gradient(90deg, #ff5c93, #ff9550, #e0b22e, #3fc98a, #36a9ef, #7d6bff, #d468f0, #ff5c93, #ff9550, #e0b22e, #3fc98a, #36a9ef, #7d6bff, #d468f0, #ff5c93) 0 0 / 200% 100%;

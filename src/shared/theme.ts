@@ -10,7 +10,7 @@ function hexToRgb(hex: string): string | null {
 }
 
 /** 彩虹主题：填充用渐变（见 tokens.css），文字、描边这些只能用单色的地方用这里的颜色。 */
-export const rainbowAccents: Record<string, string> = { rainbow: "#6a5cff", aurora: "#c24cf0" };
+export const rainbowAccents: Record<string, string> = { rainbow: "#6a5cff", aurora: "#c24cf0", prism: "#7b4dff" };
 
 const densityRow: Record<string, number> = { compact: 40, normal: 48, comfortable: 56 };
 

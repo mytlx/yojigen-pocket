@@ -13,6 +13,9 @@
   /* 实心强调色（按钮、开关、进度条）和选中行的底色。纯色主题就是强调色本身，彩虹主题换成渐变。 */
   --accent-fill: var(--accent);
   --sel-fill: var(--sel);
+  /* 窗口底色上再铺的一层颜色：只有「幻彩」主题用，其他主题是 none。--wash-soft 给内容区，淡一半。 */
+  --wash: none;
+  --wash-soft: none;
   --tint: 0.45;
   --font-size: 14px;
   --panel-width: 760px;
@@ -142,8 +145,44 @@
   }
 }
 
+/*
+ * 「幻彩」：整片窗口底色铺成彩虹（主窗口的搜索框和结果列表、设置窗口、独立窗口），
+ * 按钮和开关同「彩虹」；选中行如果还用彩色会和底色混成一片，换成白色磨砂。
+ */
+:root[data-accent="prism"] {
+  --wash-a: 0.42;
+  --wash: linear-gradient(
+    105deg,
+    rgba(255, 61, 104, var(--wash-a)),
+    rgba(255, 138, 31, var(--wash-a)) 17%,
+    rgba(242, 183, 5, var(--wash-a)) 33%,
+    rgba(31, 191, 101, var(--wash-a)) 50%,
+    rgba(20, 158, 230, var(--wash-a)) 67%,
+    rgba(91, 99, 255, var(--wash-a)) 83%,
+    rgba(176, 77, 255, var(--wash-a))
+  );
+  --wash-soft: linear-gradient(
+    105deg,
+    rgba(255, 61, 104, calc(var(--wash-a) * 0.45)),
+    rgba(255, 138, 31, calc(var(--wash-a) * 0.45)) 17%,
+    rgba(242, 183, 5, calc(var(--wash-a) * 0.45)) 33%,
+    rgba(31, 191, 101, calc(var(--wash-a) * 0.45)) 50%,
+    rgba(20, 158, 230, calc(var(--wash-a) * 0.45)) 67%,
+    rgba(91, 99, 255, calc(var(--wash-a) * 0.45)) 83%,
+    rgba(176, 77, 255, calc(var(--wash-a) * 0.45))
+  );
+  --accent-fill: linear-gradient(100deg, #ff3d68, #ff8a1f 18%, #f2b705 34%, #1fbf65 50%, #149ee6 66%, #5b63ff 83%, #b04dff);
+  --sel-fill: rgba(255, 255, 255, 0.6);
+  --sel-rim: rgba(255, 255, 255, 0.95);
+}
+:root[data-theme="dark"][data-accent="prism"] {
+  --wash-a: 0.3;
+  --sel-fill: rgba(255, 255, 255, 0.17);
+  --sel-rim: rgba(255, 255, 255, 0.32);
+}
+
 /* 渐变上的白字压一层浅阴影，亮黄那一段也看得清。 */
-:root:is([data-accent="rainbow"], [data-accent="aurora"]) :is(.ui-btn.is-primary, .st-button.is-primary, .pk-form-submit, .fx-key.is-down) {
+:root:is([data-accent="rainbow"], [data-accent="aurora"], [data-accent="prism"]) :is(.ui-btn.is-primary, .st-button.is-primary, .pk-form-submit, .fx-key.is-down) {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
