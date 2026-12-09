@@ -13,7 +13,7 @@ Go 写的，没有 Electron：Windows 安装包不到 10 MB，macOS 的通用安
 [![Build](https://github.com/mytlx/yojigen-pocket/actions/workflows/build.yml/badge.svg)](https://github.com/mytlx/yojigen-pocket/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/mytlx/yojigen-pocket)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
-[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/yojigen-pocket)
+<a href="https://awesomemygo.dev/apps/yojigen-pocket"><img src="https://awesomemygo.dev/badge.svg" height="20" alt="Listed on Awesome MyGo"></a>
 
 [下载](#下载) · [功能](#里面有什么) · [使用手册](docs/guide.md) · [自己扩展](#自己扩展) · [参与开发](#参与开发)
 
