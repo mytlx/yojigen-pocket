@@ -1,40 +1,341 @@
 /* 道具库和扩展：设置窗口里的两个分区，内容是卡片网格和扩展列表。 */
+.ct-top-bar {
+  margin-bottom: 14px;
+}
 .ct-toolbar {
   position: sticky;
   top: -4px;
   z-index: 5;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
+  flex-direction: column;
+  gap: 8px;
   margin: -4px -28px 14px;
-  padding: 4px 28px 12px;
-  background: rgba(var(--surface-rgb), max(var(--tint), 0.82));
+  padding: 4px 28px 10px;
+  background: rgba(var(--surface-rgb), max(var(--tint), 0.86));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
-.ct-chips,
+.ct-toolbar.ct-ext-toolbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.ct-toolbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ct-toolbar-top .ct-search {
+  flex: 1;
+  max-width: 340px;
+}
+.ct-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.ct-search-clear:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.ct-view-switch {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--well);
+}
+.ct-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.ct-view-switch button:hover {
+  color: var(--text);
+}
+.ct-view-switch button.is-on {
+  background: var(--card-solid);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 0 0 0.5px var(--line);
+}
+.ct-toolbar-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ct-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ct-chips::-webkit-scrollbar {
+  display: none;
+}
 .ct-filters {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-}
-.ct-filters {
-  width: 100%;
+  margin-left: auto;
 }
 .ct-chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 10px;
+  gap: 4px;
+  height: 25px;
+  padding: 0 9px;
   border: 0;
   border-radius: 999px;
   background: var(--well);
   color: var(--text-2);
-  font-size: 12.5px;
-  cursor: default;
+  font-size: 12px;
+  cursor: pointer;
   transition: background var(--speed), color var(--speed);
+}
+.ct-chip.is-warn-chip {
+  color: #d97706;
+  background: rgba(217, 119, 6, 0.12);
+}
+:root[data-theme="dark"] .ct-chip.is-warn-chip {
+  color: #fbbf24;
+}
+
+/* --- 高密度四列对齐列表 --- */
+.ct-list-head,
+.ct-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.35fr) minmax(185px, 1.45fr) 118px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+}
+.ct-list-head {
+  height: 30px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  border-bottom: 0.5px solid var(--line);
+}
+.ct-list-head .is-right {
+  text-align: right;
+}
+.ct-row-wrap {
+  border-bottom: 0.5px solid var(--line);
+  transition: background var(--speed), opacity var(--dur-fast);
+}
+.ct-row-wrap:last-child {
+  border-bottom: 0;
+}
+.ct-row-wrap:hover {
+  background: var(--hover);
+}
+.ct-row-wrap.is-off .ct-col-main,
+.ct-row-wrap.is-off .ct-col-words,
+.ct-row-wrap.is-off .ct-col-hotkey {
+  opacity: 0.52;
+}
+.ct-row {
+  min-height: 50px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.ct-col-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ct-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.ct-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ct-row-title b {
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-row-title .ct-source {
+  margin-left: 0;
+  padding: 1px 6px;
+  background: var(--well);
+}
+.ct-row-desc {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-col-words {
+  min-width: 0;
+}
+.ct-tags-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  margin: -3px -5px;
+  border-radius: 8px;
+  transition: background var(--speed), box-shadow var(--speed);
+}
+.ct-tags-inline.is-editable {
+  cursor: pointer;
+}
+.ct-tags-inline.is-editable:hover {
+  background: var(--well);
+}
+.ct-tags-inline.is-editing {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
+}
+.ct-word-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 19px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity var(--speed), background var(--speed), color var(--speed);
+}
+.ct-row-wrap:hover .ct-word-trigger,
+.ct-tags-inline.is-editing .ct-word-trigger {
+  opacity: 1;
+}
+.ct-word-trigger:hover {
+  background: var(--card);
+  color: var(--accent);
+}
+.ct-col-hotkey {
+  display: flex;
+  align-items: center;
+}
+.ct-kbd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 25px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background var(--speed), color var(--speed), box-shadow var(--speed), opacity var(--speed);
+}
+.ct-kbd-btn.is-empty {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-3);
+  opacity: 0.55;
+}
+.ct-row-wrap:hover .ct-kbd-btn.is-empty {
+  opacity: 1;
+  color: var(--text-2);
+}
+.ct-kbd-btn:hover,
+.ct-kbd-btn.is-on {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 1px var(--sel-rim);
+  color: var(--accent);
+}
+:root[data-theme="dark"] .ct-kbd-btn.is-on {
+  color: #fff;
+}
+.ct-col-dash {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.ct-col-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.ct-hover-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity var(--speed);
+}
+.ct-row-wrap:hover .ct-hover-btns,
+.ct-row-wrap:focus-within .ct-hover-btns {
+  opacity: 1;
+}
+.ct-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--speed), color var(--speed);
+}
+.ct-icon-btn:hover:not(:disabled) {
+  background: var(--card-solid);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  color: var(--accent);
+}
+:root[data-theme="dark"] .ct-icon-btn:hover:not(:disabled) {
+  color: #fff;
+}
+.ct-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.ct-icon-btn.is-cfg {
+  background: var(--well);
+  color: var(--text-2);
+}
+.ct-row-drawer {
+  padding: 0 14px 10px 52px;
+}
+.ct-focus-panel .st-card,
+.st-table-row.is-focus {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-radius: var(--radius-card);
 }
 .ct-chip:hover {
   background: var(--hover);

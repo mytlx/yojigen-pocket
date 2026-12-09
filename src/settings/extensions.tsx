@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { onFileDrop } from "mygo-runtime";
-import { ArrowUpCircle, ChevronDown, ChevronUp, Download, FilePlus2, FolderOpen, PackagePlus, RefreshCw, Search, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-preact";
+import { ArrowUpCircle, Check, ChevronDown, ChevronUp, Download, FilePlus2, FolderOpen, PackagePlus, RefreshCw, Search, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-preact";
 import {
   Extensions,
   events,
@@ -206,12 +206,23 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
     [list, query],
   );
 
-  const availableRemote = useMemo(() => {
-    const installedIDs = new Set(list.map((p) => p.id));
-    return (store?.items ?? []).filter(
-      (it) => !installedIDs.has(it.id) && matchesQuery(query, [it.name, it.id, it.description, it.tools]),
+  const storeItems = useMemo(() => {
+    const installedByID = new Map(list.map((p) => [p.id, p]));
+    const filtered = (store?.items ?? []).filter((it) =>
+      matchesQuery(query, [it.name, it.id, it.description, it.tools]),
     );
+    // 未安装和可更新的排在前面，已安装且是最新版的排在后面，商店页不再因为装齐了变成空白页。
+    return filtered.sort((a, b) => {
+      const rank = (x: StoreExtension) => {
+        if (!installedByID.has(x.id)) return 0;
+        if (x.status === "update_available") return 1;
+        return 2;
+      };
+      return rank(a) - rank(b);
+    });
   }, [store, list, query]);
+
+  const installedIDSet = useMemo(() => new Set(list.map((p) => p.id)), [list]);
 
   const toggleLog = (key: string) => setExpandedLogs((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -301,9 +312,10 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
         <div class="st-segmented" role="tablist">
           <button role="tab" aria-selected={tab === "installed"} class={tab === "installed" ? "is-on" : ""} onClick={() => setTab("installed")}>
             已安装 <em class="ct-count">{list.length}</em>
+            {updatable.length > 0 && <em class="ct-count is-badge" title={`${updatable.length} 个扩展可以更新`}>{updatable.length}</em>}
           </button>
           <button role="tab" aria-selected={tab === "store"} class={tab === "store" ? "is-on" : ""} onClick={() => setTab("store")}>
-            商店 {updatable.length > 0 && <em class="ct-count is-badge" title={`${updatable.length} 个扩展可以更新`}>{updatable.length}</em>}
+            商店 {store?.items?.length ? <em class="ct-count">{store.items.length}</em> : null}
           </button>
         </div>
         <label class="ct-search">
@@ -314,24 +326,28 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
       <section class="ct-section">
         <div class="st-section-head">
           <div>
-            <p>{tab === "store" ? "官方扩展在线安装和更新，下载时校验 SHA-256。" : "停用或卸载会关掉它的窗口和后台程序。可以多选安装，也可以把一个或多个 .zip 扩展包拖进这个窗口。"}</p>
+            <p>{tab === "store" ? "官方扩展在线安装与更新，下载时自动校验 SHA-256。" : "停用或卸载会关掉它的窗口和后台程序。可以多选安装，也可以把一个或多个 .zip 扩展包拖进这个窗口。"}</p>
           </div>
           <div class="ct-ext-actions">
             <button class="ui-btn is-small q-press" disabled={loadingStore || remoteBusy} onClick={() => void loadStore(true)}>
-              <RefreshCw size={13} class={loadingStore ? "ct-spin" : ""} /> {loadingStore ? "检查中…" : "检查更新"}
+              <RefreshCw size={13} class={loadingStore ? "ct-spin" : ""} /> {loadingStore ? "检查中…" : tab === "store" ? "刷新索引" : "检查更新"}
             </button>
             <button class={`ui-btn is-small q-press${showSource ? " is-on" : ""}`} onClick={toggleSourcePanel}>
               <SlidersHorizontal size={13} /> 下载源
             </button>
-            <button class="ui-btn is-small q-press" onClick={() => void Extensions.reveal("")}>
-              <FolderOpen size={13} /> 扩展目录
-            </button>
-            <button class={`ui-btn is-small q-press${scaffolding ? " is-on" : ""}`} title="按模板生成一个最小的扩展，自己改成想要的功能" onClick={() => setScaffolding((v) => !v)}>
-              <FilePlus2 size={13} /> 新建扩展…
-            </button>
-            <button class="ui-btn is-small is-primary q-press" disabled={busy || remoteBusy} onClick={() => runBatchInstall(Extensions.installDialogMany())}>
-              <PackagePlus size={13} /> {busy ? "正在安装…" : "安装扩展…"}
-            </button>
+            {tab === "installed" && (
+              <>
+                <button class="ui-btn is-small q-press" onClick={() => void Extensions.reveal("")}>
+                  <FolderOpen size={13} /> 扩展目录
+                </button>
+                <button class={`ui-btn is-small q-press${scaffolding ? " is-on" : ""}`} title="按模板生成一个最小的扩展，自己改成想要的功能" onClick={() => setScaffolding((v) => !v)}>
+                  <FilePlus2 size={13} /> 新建扩展…
+                </button>
+                <button class="ui-btn is-small is-primary q-press" disabled={busy || remoteBusy} onClick={() => runBatchInstall(Extensions.installDialogMany())}>
+                  <PackagePlus size={13} /> {busy ? "正在安装…" : "安装扩展…"}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -553,18 +569,20 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
 
         {!store && loadingStore && <div class="st-empty">正在获取官方扩展商店…</div>}
 
-        {store && !store.error && availableRemote.length === 0 && (
+        {store && !store.error && storeItems.length === 0 && (
           <div class="st-empty">
-            {query.trim() ? `商店里没有匹配“${query}”的未安装扩展` : "全部官方扩展都已安装"}
+            {query.trim() ? `商店里没有匹配“${query}”的扩展` : "暂时没有获取到官方扩展清单"}
           </div>
         )}
 
         <div class="ct-ext-list">
-          {availableRemote.map((item) => {
+          {storeItems.map((item) => {
             const perms = permissionText(item.permissions);
             const versionLabel = item.installableVersion || item.latestVersion;
             const incompatible = item.status === "incompatible";
-            const isInstalling = activeRemoteID === item.id;
+            const isInstalled = installedIDSet.has(item.id);
+            const hasUpdate = item.status === "update_available";
+            const isInstalling = activeRemoteID === item.id || (activeRemoteID === "__all__" && hasUpdate);
             const logOpen = !!expandedLogs[`store:${item.id}`];
 
             return (
@@ -575,19 +593,38 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                     <b>
                       {item.name} {versionLabel && <em class="ct-ext-version">{versionLabel}</em>}
                       {item.size ? <em class="ct-ext-version"> · {formatSize(item.size)}</em> : null}
+                      {isInstalled && !hasUpdate && (
+                        <em class="ct-ext-badge is-local">已安装</em>
+                      )}
+                      {hasUpdate && (
+                        <em class="ct-ext-badge is-update">已装 {item.installedVersion || "旧版"}</em>
+                      )}
                       {incompatible && (
                         <em class="ct-ext-badge is-warn">需要接口 API v{item.latestApi}（当前 v{store?.hostApi ?? 2}）</em>
                       )}
                     </b>
                     <span>{item.description || item.id}</span>
                   </div>
-                  <button
-                    class="ui-btn is-small is-primary q-press"
-                    disabled={incompatible || busy || remoteBusy}
-                    onClick={() => installRemoteOne(item, "安装")}
-                  >
-                    <Download size={13} /> {incompatible ? "需升级应用" : isInstalling ? "安装中…" : "安装"}
-                  </button>
+                  {isInstalled && !hasUpdate ? (
+                    <button
+                      class="ui-btn is-small q-press"
+                      title="在已安装列表里管理此扩展"
+                      onClick={() => {
+                        setTab("installed");
+                        setFocusID(item.id);
+                      }}
+                    >
+                      <Check size={13} /> 管理
+                    </button>
+                  ) : (
+                    <button
+                      class="ui-btn is-small is-primary q-press"
+                      disabled={incompatible || busy || remoteBusy}
+                      onClick={() => installRemoteOne(item, hasUpdate ? "更新" : "安装")}
+                    >
+                      <Download size={13} /> {incompatible ? "需升级应用" : isInstalling ? (hasUpdate ? "更新中…" : "安装中…") : hasUpdate ? `更新到 ${versionLabel}` : "安装"}
+                    </button>
+                  )}
                 </div>
                 <div class="ct-ext-meta">
                   {(item.tools ?? []).length > 0 && <span>包含：{item.tools!.join("、")}</span>}

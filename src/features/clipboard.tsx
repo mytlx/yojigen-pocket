@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { ClipboardPaste, Copy, FileText, Files, Image as ImageIcon, Pin, PinOff, Search, Trash2 } from "lucide-preact";
+import { ClipboardPaste, Copy, FileText, Files, Image as ImageIcon, Pin, PinOff, Search, Settings2, Trash2 } from "lucide-preact";
 import { Clips, events, type ClipView } from "../mygo";
 import { Btn, Empty, Seg, keepVisible, useDebounced } from "./ui";
 import type { FeatureProps } from "./types";
@@ -110,6 +110,9 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
             <Trash2 size={14} />
           </Btn>
         )}
+        <Btn small ghost icon title="剪贴板设置" onClick={() => ctx.openSettings("sources:clipboard")}>
+          <Settings2 size={14} />
+        </Btn>
       </div>
       {items.length === 0 ? (
         <Empty title={query || kind ? "没有匹配的记录" : "还没有剪贴板历史"} desc={query || kind ? undefined : "复制过的文字、图片和文件会出现在这里"} />

@@ -691,6 +691,26 @@ func (h *pluginHost) stopAll() {
 	}
 }
 
+// prune 清理已从磁盘移走、被停用或清单损坏的扩展遗留下的悬浮窗和后端进程。
+func (h *pluginHost) prune() {
+	h.mu.Lock()
+	seen := map[string]bool{}
+	for key := range h.floats {
+		if plug, _, ok := strings.Cut(key, "/"); ok {
+			seen[plug] = true
+		}
+	}
+	for plug := range h.backs {
+		seen[plug] = true
+	}
+	h.mu.Unlock()
+	for plug := range seen {
+		if _, _, ok := h.a.plugins.ManifestOf(plug); !ok {
+			h.stop(plug, false)
+		}
+	}
+}
+
 // window 是悬浮窗自己能做的事：挪动、改大小、关掉。只对这个扩展自己的悬浮窗有效。
 func (h *pluginHost) window(plugin, name string, args callArgs, win *mygo.Window) (any, error) {
 	if win == nil {

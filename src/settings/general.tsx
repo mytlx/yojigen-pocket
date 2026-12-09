@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { Settings } from "../mygo";
 import type { SectionProps } from "./app";
-import { Button, Row, Section, Segmented, Slider, Text, Toggle } from "./ui";
+import { Button, Hotkey, Row, Section, Segmented, Slider, Text, Toggle } from "./ui";
 
-export function General({ view, info, config, update, navigate }: SectionProps) {
+export function General({ view, info, config, update, flash, navigate }: SectionProps) {
   const [openAtLogin, setOpenAtLogin] = useState(view.openAtLogin);
   const [loginError, setLoginError] = useState("");
   useEffect(() => setOpenAtLogin(view.openAtLogin), [view.openAtLogin]);
@@ -27,8 +27,28 @@ export function General({ view, info, config, update, navigate }: SectionProps) 
   return (
     <>
       <Section>
-        <Row label="快捷键" description="唤出快捷键、各项的直达快捷键、分离窗口的按键都在「快捷键」里">
-          <Button onClick={() => navigate("hotkeys")}>去设置</Button>
+        <Row
+          label="唤出快捷键"
+          description={
+            <>
+              在任何地方按下它，打开或隐藏主窗口。
+              <button type="button" class="st-pill-link" onClick={() => navigate("hotkeys")}>
+                管理全部直达快捷键 →
+              </button>
+            </>
+          }
+          error={view.hotkeyErrors?.main}
+        >
+          <Hotkey
+            value={config.hotkey}
+            platform={info.platform}
+            onChange={(v) =>
+              void Settings.setHotkey("main", v).then(
+                (msg) => flash(msg || "已保存", !!msg),
+                (e: Error) => flash(e.message, true),
+              )
+            }
+          />
         </Row>
         <Row label="开机时启动" description="登录系统后在后台运行" error={loginError}>
           <Toggle
@@ -82,7 +102,16 @@ export function General({ view, info, config, update, navigate }: SectionProps) 
               ? "唤出主窗口、或按功能的快捷键时，把当前选中的文字带进来。「只读取」通过辅助功能读，不碰剪贴板，但部分应用读不到；「读取 + 模拟复制」在读不到时替你按一次 ⌘C，读完把剪贴板恢复原样"
               : "唤出主窗口、或按功能的快捷键时，替你按一次 Ctrl+C 读取选中的文字，读完把剪贴板恢复原样"
           }
-          error={mac && !trusted && config.selection.mode !== "off" ? "需要辅助功能权限才能读取：在「关于 → 环境检查」里授权" : undefined}
+          error={
+            mac && !trusted && config.selection.mode !== "off" ? (
+              <>
+                需要辅助功能权限才能读取。
+                <button type="button" class="st-pill-link" onClick={() => navigate("about")}>
+                  去环境检查授权 →
+                </button>
+              </>
+            ) : undefined
+          }
         >
           <Segmented value={mac || config.selection.mode === "off" ? config.selection.mode : "auto"} options={selectionModes} onChange={(v) => update((c) => (c.selection.mode = v))} />
         </Row>
@@ -98,7 +127,7 @@ export function General({ view, info, config, update, navigate }: SectionProps) 
       </Section>
 
       <Section title="编辑器">
-        <Row label="打开脚本用的编辑器" description="命令行写法，例如 code 或 subl；留空用系统默认">
+        <Row label="默认外部编辑器" description="编辑脚本命令、自定义主题样式与配置文件时使用，例如 code 或 subl；留空用系统默认">
           <Text value={config.editor ?? ""} width={200} placeholder="系统默认" mono onChange={(v) => update((c) => (c.editor = v))} />
         </Row>
       </Section>

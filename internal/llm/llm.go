@@ -42,7 +42,7 @@ type Request struct {
 }
 
 // ErrNotConfigured 表示还没有填写密钥或模型。
-var ErrNotConfigured = errors.New("还没有配置大模型接口：请在「设置 → 翻译与识别」里填写")
+var ErrNotConfigured = errors.New("还没有配置大模型接口：请在「设置 → 翻译」（或「文字识别」）里填写")
 
 // HTTPClient 是所有接口请求共用的客户端，走系统代理。测试时可替换。
 var HTTPClient = &http.Client{Transport: netproxy.Transport()}

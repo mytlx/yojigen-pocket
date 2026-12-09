@@ -203,7 +203,7 @@ func newSalt() string {
 
 func youdao(ctx context.Context, appKey, secret, text, from, to string, res *Result) error {
 	if appKey == "" || secret == "" {
-		return errors.New("还没有配置有道智云的应用 ID 和密钥：请在「设置 → 翻译与识别」里填写")
+		return errors.New("还没有配置有道智云的应用 ID 和密钥：请在「设置 → 翻译」里填写")
 	}
 	salt := newSalt()
 	curtime := strconv.FormatInt(time.Now().Unix(), 10)
@@ -267,7 +267,7 @@ func BaiduSign(appID, q, salt, key string) string {
 
 func baidu(ctx context.Context, appID, key, text, from, to string, res *Result) error {
 	if appID == "" || key == "" {
-		return errors.New("还没有配置百度翻译的 APP ID 和密钥：请在「设置 → 翻译与识别」里填写")
+		return errors.New("还没有配置百度翻译的 APP ID 和密钥：请在「设置 → 翻译」里填写")
 	}
 	salt := newSalt()
 	form := url.Values{

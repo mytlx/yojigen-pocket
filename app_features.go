@@ -289,6 +289,9 @@ func (a *App) readerWindows() []*detachedWindow {
 
 // toggleReader 是老板键：有阅读窗口在显示就全部藏起来，否则显示出来；还没有窗口时打开摸鱼小窗。
 func (a *App) toggleReader() {
+	if a.itemOff(a.config.Get(), "features:reader") {
+		return
+	}
 	wins := a.readerWindows()
 	if len(wins) == 0 {
 		_, _ = a.detach(DetachRequest{Feature: "reader", Mode: "stealth", Title: "摸鱼阅读", Icon: "svg:book-open"})
@@ -314,6 +317,9 @@ func (a *App) toggleReader() {
 
 // readerCommand 把全局翻页等命令发给正在显示的阅读窗口。
 func (a *App) readerCommand(cmd string) {
+	if a.itemOff(a.config.Get(), "features:reader") {
+		return
+	}
 	for _, d := range a.readerWindows() {
 		if d.win.IsVisible() {
 			_ = ReaderCommand.Emit(d.win, cmd)
@@ -689,10 +695,12 @@ type CatalogItem struct {
 	PluginOff   bool   `json:"pluginOff,omitempty"`
 	// 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。
 	PluginSingle bool `json:"pluginSingle,omitempty"`
+	// 软件本身的命令（打开设置、道具库、退出等）不允许停用。
+	Locked bool `json:"locked,omitempty"`
 }
 
 // 道具库的分类顺序。
-var catalogOrder = []string{"效率工具", "开发工具", "内置模块", "扩展", "脚本命令", "系统指令", "网页搜索", "文本片段", "Pocket"}
+var catalogOrder = []string{"效率工具", "开发工具", "游戏", "内置模块", "扩展", "脚本命令", "系统指令", "网页搜索", "文本片段", "Pocket"}
 
 func (a *App) catalogItems() []CatalogItem {
 	cfg := a.config.Get()
@@ -765,13 +773,19 @@ func (a *App) catalogItems() []CatalogItem {
 		add(it, "系统指令", nil)
 	}
 	for _, it := range a.web.CatalogItems() {
-		add(it, "网页搜索", nil)
+		var kws []string
+		if key := strings.TrimPrefix(it.ID, "web:entry:"); key != "" {
+			kws = []string{key}
+		}
+		add(it, "网页搜索", kws)
 	}
 	for _, it := range a.snippets.CatalogItems() {
 		add(it, "文本片段", nil)
 	}
 	for _, it := range a.self.CatalogItems() {
-		add(it, "Pocket", nil)
+		item := add(it, "Pocket", nil)
+		item.Enabled = true
+		item.Locked = true
 	}
 	order := map[string]int{}
 	for i, c := range catalogOrder {

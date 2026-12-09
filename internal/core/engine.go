@@ -597,12 +597,7 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 			actions = append(actions, Action{Type: ActionFunc, Title: "停用这一项", KeepOpen: true,
 				Confirm: "停用后搜不到它，快捷键也不再响应。可以在道具库里重新打开。",
 				Fn: func(_ context.Context, r *Run) error {
-					err := r.Engine.config.Update(func(c *store.Config) {
-						if !slices.Contains(c.Disabled, id) {
-							c.Disabled = append(c.Disabled, id)
-						}
-					})
-					if err != nil {
+					if err := r.Host.SetItemEnabled(id, false); err != nil {
 						return err
 					}
 					r.Refresh()

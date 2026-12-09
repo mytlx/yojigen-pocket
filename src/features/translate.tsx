@@ -134,7 +134,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
         <select class="ui-select" aria-label="翻译服务" value={provider} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; setProvider(v); run(text, { provider: v }); }}>
           {providers.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </select>
-        <Btn small ghost icon title="翻译和发音设置" onClick={() => ctx.openSettings("translate")}>
+        <Btn small ghost icon title="翻译设置" onClick={() => ctx.openSettings("translate")}>
           <Settings2 size={15} />
         </Btn>
       </div>

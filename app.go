@@ -275,7 +275,7 @@ func (a *App) buildEngine(ctx context.Context) {
 
 func (a *App) selfCommands() []*providers.SelfCommand {
 	return []*providers.SelfCommand{
-		{ID: "settings", Title: "打开设置", Subtitle: "快捷键、外观、功能模块", Icon: "svg:settings",
+		{ID: "settings", Title: "打开设置", Subtitle: "通用、外观、快捷键、道具库与扩展", Icon: "svg:settings",
 			Keywords: []string{"settings", "preferences", "config", "偏好设置"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
@@ -296,6 +296,41 @@ func (a *App) selfCommands() []*providers.SelfCommand {
 				a.openSettings("extensions", "store")
 				return nil
 			}},
+		{ID: "hotkeys", Title: "快捷键设置", Subtitle: "唤出热键、各项直达快捷键与冲突检查", Icon: "svg:keyboard",
+			Keywords: []string{"hotkeys", "shortcuts", "keymap", "快捷键", "热键"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("hotkeys", "")
+				return nil
+			}},
+		{ID: "translate-settings", Title: "翻译设置", Subtitle: "翻译服务接口、密钥与自动朗读", Icon: "svg:languages",
+			Keywords: []string{"translate settings", "翻译设置"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("translate", "")
+				return nil
+			}},
+		{ID: "ocr-settings", Title: "文字识别设置", Subtitle: "截图文字识别引擎与识别语言", Icon: "svg:scan-text",
+			Keywords: []string{"ocr settings", "识别设置", "文字识别设置"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("ocr", "")
+				return nil
+			}},
+		{ID: "speech-settings", Title: "语音朗读设置", Subtitle: "单词词典发音、语音合成引擎与音色", Icon: "svg:volume",
+			Keywords: []string{"tts", "speech", "发音设置", "语音设置", "朗读设置"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("speech", "")
+				return nil
+			}},
+		{ID: "logs", Title: "运行日志", Subtitle: "查看或导出软件运行与错误日志", Icon: "svg:file",
+			Keywords: []string{"logs", "diagnostic", "日志", "报错"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("logs", "")
+				return nil
+			}},
 		{ID: "new-command", Title: "新建脚本命令", Subtitle: "选一种语言，用模板写一个自己的工具", Icon: "svg:plus",
 			Keywords: []string{"new command", "new script", "create"},
 			Run: func(_ context.Context, r *core.Run) error {
@@ -303,13 +338,13 @@ func (a *App) selfCommands() []*providers.SelfCommand {
 				a.openSettings("scripts", "new")
 				return nil
 			}},
-		{ID: "open-home", Title: "打开配置目录", Subtitle: "所有配置、脚本和插件都在这里", Icon: "svg:folder",
+		{ID: "open-home", Title: "打开配置目录", Subtitle: "所有配置、脚本和扩展都在这里", Icon: "svg:folder",
 			Keywords: []string{"config folder", "home", "data"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				return openPath(a.paths.Home)
 			}},
-		{ID: "reload", Title: "重新加载", Subtitle: "重新读取配置、脚本和插件", Icon: "svg:refresh",
+		{ID: "reload", Title: "重新加载", Subtitle: "重新读取配置、脚本和扩展", Icon: "svg:refresh",
 			Keywords: []string{"reload", "refresh"}, KeepOpen: true,
 			Run: func(_ context.Context, r *core.Run) error {
 				a.reloadAll()
@@ -338,6 +373,7 @@ func (a *App) reloadAll() {
 	a.config.Reload()
 	a.commands.Reload()
 	a.plugins.Reload()
+	a.pluginHost.prune()
 	a.snippets.Reload()
 	go func() { _ = a.apps.Refresh() }()
 	a.configApplied()
@@ -762,20 +798,37 @@ func (a *App) hotkeyBindings(cfg *store.Config) []hotkeyBinding {
 	}
 	autoKeys := a.auto.hotkeys()
 	for _, id := range slices.Sorted(maps.Keys(autoKeys)) {
+		if a.itemOff(cfg, id) {
+			continue
+		}
 		out = append(out, hotkeyBinding{id, autoKeys[id], func() { a.auto.toggle(id, a.host.Notify) }})
 	}
-	r := cfg.Reader
-	out = append(out,
-		hotkeyBinding{"reader-boss", r.BossKey, a.toggleReader},
-		hotkeyBinding{"reader-prev", r.PrevKey, func() { a.readerCommand("prev") }},
-		hotkeyBinding{"reader-next", r.NextKey, func() { a.readerCommand("next") }},
-	)
+	if !a.itemOff(cfg, "features:reader") {
+		r := cfg.Reader
+		out = append(out,
+			hotkeyBinding{"reader-boss", r.BossKey, a.toggleReader},
+			hotkeyBinding{"reader-prev", r.PrevKey, func() { a.readerCommand("prev") }},
+			hotkeyBinding{"reader-next", r.NextKey, func() { a.readerCommand("next") }},
+		)
+	}
 	return out
 }
 
 // itemOff 报告一项是不是被停用了：在道具库里关掉的、所在的扩展整个停用了的、内置模块被关掉的。
-// 停用的项搜不到，快捷键不注册，从道具库、快捷键、URI 都打不开。
+// 停用的项搜不到，快捷键不注册，从道具库、快捷键、URI 都打不开。软件自身命令（self:*）始终可用。
 func (a *App) itemOff(cfg *store.Config, id string) bool {
+	if strings.HasPrefix(id, "self:") {
+		return false
+	}
+	switch id {
+	case "reader-boss", "reader-prev", "reader-next":
+		return slices.Contains(cfg.Disabled, "features:reader")
+	case "auto:clicker":
+		return slices.Contains(cfg.Disabled, "features:clicker")
+	}
+	if strings.HasPrefix(id, "macro:") {
+		return slices.Contains(cfg.Disabled, "features:macro")
+	}
 	if slices.Contains(cfg.Disabled, id) {
 		return true
 	}
@@ -789,8 +842,77 @@ func (a *App) itemOff(cfg *store.Config, id string) bool {
 	return false
 }
 
-// accelKey 把组合键统一成一种写法，用来比较两个组合键是不是同一个。
-func accelKey(accel string) string { return strings.ToLower(strings.ReplaceAll(accel, " ", "")) }
+// accelKey 把组合键统一成一种规范写法（按当前系统展开 CmdOrCtrl、归一化修饰键别名与顺序），用来比较两个组合键是不是同一个。
+func accelKey(accel string) string {
+	s := strings.TrimSpace(accel)
+	if s == "" {
+		return ""
+	}
+	raw := strings.Split(s, "+")
+	var parts []string
+	for _, p := range raw {
+		if t := strings.TrimSpace(p); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	if strings.HasSuffix(s, "++") || s == "+" {
+		parts = append(parts, "+")
+	}
+	mac := runtime.GOOS == "darwin"
+	var mods []string
+	addMod := func(m string) {
+		if !slices.Contains(mods, m) {
+			mods = append(mods, m)
+		}
+	}
+	var keys []string
+	for _, p := range parts {
+		low := strings.ToLower(p)
+		switch low {
+		case "cmdorctrl":
+			if mac {
+				addMod("cmd")
+			} else {
+				addMod("ctrl")
+			}
+		case "cmd", "command", "⌘":
+			if mac {
+				addMod("cmd")
+			} else {
+				addMod("win")
+			}
+		case "win", "windows", "super", "meta":
+			if mac {
+				addMod("cmd")
+			} else {
+				addMod("win")
+			}
+		case "ctrl", "control", "⌃":
+			addMod("ctrl")
+		case "alt", "option", "opt", "⌥":
+			addMod("alt")
+		case "shift", "⇧":
+			addMod("shift")
+		case "return":
+			keys = append(keys, "enter")
+		case "esc":
+			keys = append(keys, "escape")
+		case "arrowup":
+			keys = append(keys, "up")
+		case "arrowdown":
+			keys = append(keys, "down")
+		case "arrowleft":
+			keys = append(keys, "left")
+		case "arrowright":
+			keys = append(keys, "right")
+		default:
+			keys = append(keys, low)
+		}
+	}
+	modOrder := map[string]int{"cmd": 0, "win": 1, "ctrl": 2, "alt": 3, "shift": 4}
+	slices.SortFunc(mods, func(a, b string) int { return modOrder[a] - modOrder[b] })
+	return strings.Join(append(mods, keys...), "+")
+}
 
 // hotkeyTaken 返回已经用着这个组合键的另一项的 ID；没人用时返回空。
 func (a *App) hotkeyTaken(cfg *store.Config, id, accel string) string {
@@ -1036,6 +1158,8 @@ func (a *App) onHomeChanged(events []mygo.FileEvent) {
 	}
 	if plugins {
 		a.plugins.Reload()
+		a.pluginHost.prune()
+		a.applyHotkeys(a.config.Get())
 	}
 	if snippets {
 		a.snippets.Reload()

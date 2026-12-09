@@ -93,6 +93,10 @@ func (h *host) OpenSettings(section, arg string) {
 	h.a.openSettings(section, arg)
 }
 
+func (h *host) SetItemEnabled(id string, enabled bool) error {
+	return (&Catalog{a: h.a}).SetEnabled(id, enabled)
+}
+
 func (h *host) Notify(title, body string) {
 	go func() {
 		n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body})

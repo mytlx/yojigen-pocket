@@ -72,7 +72,7 @@ export function About({ info, update }: SectionProps) {
             {cleared ? "已清空" : "清空"}
           </Button>
         </Row>
-        <Row label="恢复默认设置" description="脚本、插件和片段不受影响">
+        <Row label="恢复默认设置" description="脚本、扩展和片段不受影响">
           {confirmReset ? (
             <span class="st-inline">
               <Button onClick={() => setConfirmReset(false)}>取消</Button>

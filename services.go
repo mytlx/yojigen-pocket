@@ -209,10 +209,11 @@ func (l *Launcher) OpenExternal(target string) error {
 	return openExternal(target)
 }
 
-// OpenSettings 打开设置窗口。
+// OpenSettings 打开设置窗口；section 可写成 "分区:参数" 直接定位到子项。
 func (l *Launcher) OpenSettings(section string) {
 	l.a.hidePanel()
-	l.a.openSettings(section, "")
+	sec, arg, _ := strings.Cut(section, ":")
+	l.a.openSettings(sec, arg)
 }
 
 // FilePreview 读取文件预览。
@@ -386,7 +387,17 @@ func (s *Settings) SearchCommands(ctx context.Context, text string) ([]CommandTa
 			continue
 		}
 		if strings.Contains(strings.ToLower(t.Title), q) || slices.ContainsFunc(prefixes, func(p string) bool { return strings.EqualFold(p, q) }) {
+			seen[t.ID] = true
 			out = append(out, t)
+		}
+	}
+	for _, rt := range readerTargets(s.a) {
+		if q == "" || seen[rt.ID] {
+			continue
+		}
+		if strings.Contains(strings.ToLower(rt.Title), q) || strings.Contains(strings.ToLower(rt.Subtitle), q) || strings.Contains("moyu reader boss 摸鱼阅读老板键翻页", q) {
+			seen[rt.ID] = true
+			out = append(out, rt)
 		}
 	}
 	return out, nil
@@ -425,11 +436,25 @@ func (s *Settings) ResolveCommands(ids []string) []CommandTarget {
 	return out
 }
 
-// describeTarget 查一项给人看的名字、说明和图标：内置模块、搜索里有的项，
+func readerTargets(a *App) []CommandTarget {
+	icon := a.engine.NormalizeIcon("svg:book-open")
+	return []CommandTarget{
+		{ID: "reader-boss", Title: "摸鱼阅读：老板键", Subtitle: "一键藏起或叫回阅读窗口", Icon: icon, Source: "reader"},
+		{ID: "reader-prev", Title: "摸鱼阅读：上一页", Subtitle: "不用切过去就能全局翻页", Icon: icon, Source: "reader"},
+		{ID: "reader-next", Title: "摸鱼阅读：下一页", Subtitle: "不用切过去就能全局翻页", Icon: icon, Source: "reader"},
+	}
+}
+
+// describeTarget 查一项给人看的名字、说明和图标：内置模块、摸鱼阅读热键、搜索里有的项，
 // 还有整个停用了的扩展的工具（搜索里没有它们，但快捷键表、停用列表里还要显示名字）。
 func (a *App) describeTarget(id string) (CommandTarget, bool) {
 	if name, ok := strings.CutPrefix(id, "module:"); ok {
 		return a.moduleTarget(name)
+	}
+	for _, rt := range readerTargets(a) {
+		if rt.ID == id {
+			return rt, true
+		}
 	}
 	if it, ok := a.engine.Resolve(id); ok {
 		return CommandTarget{ID: id, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source}, true
@@ -516,18 +541,25 @@ func (s *Settings) Hotkeys() []HotkeyRow {
 	})
 
 	r := cfg.Reader
-	reader := []HotkeyRow{
-		{ID: "reader-boss", Title: "摸鱼阅读：老板键", Subtitle: "一键藏起或叫回阅读窗口", Accel: r.BossKey},
-		{ID: "reader-prev", Title: "摸鱼阅读：上一页", Subtitle: "不用切过去就能翻页", Accel: r.PrevKey},
-		{ID: "reader-next", Title: "摸鱼阅读：下一页", Subtitle: "不用切过去就能翻页", Accel: r.NextKey},
-	}
-	for i := range reader {
-		reader[i].Kind, reader[i].Icon, reader[i].Error = "reader", a.engine.NormalizeIcon("svg:book-open"), errs[reader[i].ID]
+	readerVals := map[string]string{"reader-boss": r.BossKey, "reader-prev": r.PrevKey, "reader-next": r.NextKey}
+	var reader []HotkeyRow
+	for _, rt := range readerTargets(a) {
+		accel := readerVals[rt.ID]
+		if accel == "" {
+			continue
+		}
+		reader = append(reader, HotkeyRow{
+			ID: rt.ID, Title: rt.Title, Subtitle: rt.Subtitle, Icon: rt.Icon, Accel: accel,
+			Kind: "reader", Error: errs[rt.ID], Off: a.itemOff(cfg, rt.ID),
+		})
 	}
 
 	var auto []HotkeyRow
 	for _, h := range a.auto.hotkeyList() {
-		row := HotkeyRow{ID: h.id, Title: h.name, Accel: h.accel, Kind: "auto", Error: errs[h.id], Feature: "macro", Icon: a.engine.NormalizeIcon("svg:keyboard-macro")}
+		row := HotkeyRow{
+			ID: h.id, Title: h.name, Accel: h.accel, Kind: "auto", Error: errs[h.id],
+			Off: a.itemOff(cfg, h.id), Feature: "macro", Icon: a.engine.NormalizeIcon("svg:keyboard-macro"),
+		}
 		if h.id == "auto:clicker" {
 			row.Feature, row.Icon, row.Subtitle = "clicker", a.engine.NormalizeIcon("svg:mouse-click"), "开始或停止连点"
 		} else {
@@ -548,16 +580,26 @@ func hotkeyGroup(id string) string {
 	return "z"
 }
 
-// SetHotkey 改一个全局快捷键：给某一项绑的，或者摸鱼阅读的三个键。accel 为空表示去掉
-// （脚本自带的快捷键回到默认）。已经给了别的项的组合键不保存，返回和谁重复了；
-// 保存了但注册失败时返回失败原因。
+// SetHotkey 改一个快捷键：唤出快捷键（main）、窗口内分离键（window:detach）、给某一项绑的直达快捷键，
+// 或者摸鱼阅读的三个键。accel 为空表示去掉（脚本自带的快捷键回到默认）。
+// 全局快捷键如果已经给了别的项就不保存，返回和谁重复了；保存了但注册失败时返回失败原因。
 func (s *Settings) SetHotkey(id, accel string) (string, error) {
 	a := s.a
-	if other := a.hotkeyTaken(a.config.Get(), id, accel); other != "" {
-		return "和「" + a.hotkeyOwnerName(other) + "」用了同一个快捷键", nil
+	if id != "window:detach" {
+		if other := a.hotkeyTaken(a.config.Get(), id, accel); other != "" {
+			return "和「" + a.hotkeyOwnerName(other) + "」用了同一个快捷键", nil
+		}
 	}
 	err := a.config.Update(func(c *store.Config) {
 		switch id {
+		case "main":
+			if accel != "" {
+				c.Hotkey = accel
+			}
+		case "window:detach":
+			if accel != "" {
+				c.Keys.Detach = accel
+			}
 		case "reader-boss":
 			c.Reader.BossKey = accel
 		case "reader-prev":
@@ -576,9 +618,34 @@ func (s *Settings) SetHotkey(id, accel string) (string, error) {
 		return "", err
 	}
 	a.configApplied()
+	if id == "window:detach" {
+		return "", nil
+	}
 	a.hotkeyMu.Lock()
 	defer a.hotkeyMu.Unlock()
 	return a.hotkeyErrors[id], nil
+}
+
+// SetHotkeyOptions 单独更新某项直达快捷键的「独立窗口打开」与「带入内容」选项，避免全量保存冲掉刚改的热键。
+func (s *Settings) SetHotkeyOptions(id string, detach bool, inputMode string) error {
+	err := s.a.config.Update(func(c *store.Config) {
+		if detach {
+			c.DetachOnHotkey[id] = true
+		} else {
+			delete(c.DetachOnHotkey, id)
+		}
+		mode := normalizeHotkeyInputMode(inputMode)
+		if mode == "selection" {
+			delete(c.HotkeyInput, id)
+		} else {
+			c.HotkeyInput[id] = mode
+		}
+	})
+	if err != nil {
+		return err
+	}
+	s.a.configApplied()
+	return nil
 }
 
 // MoveHotkey 把一个快捷键连同“独立窗口”“带入”的选择改绑到另一项上

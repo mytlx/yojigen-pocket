@@ -16,15 +16,38 @@ function nearestWeight(value: number) {
   return weights.reduce((best, w) => (Math.abs(w.value - value) < Math.abs(best.value - value) ? w : best)).value;
 }
 
+const sourceEditors: Record<string, { section?: string; panel?: string; label: string }> = {
+  snippets: { section: "snippets", label: "管理片段 →" },
+  web: { section: "web", label: "管理条目 →" },
+  clipboard: { panel: "clipboard", label: "参数设置 ↓" },
+  files: { panel: "files", label: "参数设置 ↓" },
+};
+
 /**
- * 搜索来源：搜索框里的结果从哪些内置模块来、各自的前缀和排序，以及结果列表本身的设置。
- * 功能、扩展、脚本这些内部来源不在表里：它们在道具库和扩展分区里有更细的开关。
+ * 搜索来源：搜索框里的结果从哪些内置模块来、各自的前缀和排序，以及剪贴板历史与文件搜索的存储参数。
  */
-export function Sources({ info, config, update, navigate }: SectionProps) {
+export function Sources({ info, config, update, arg, navigate }: SectionProps) {
+  const [focusTarget, setFocusTarget] = useState(arg);
   const [modules, setModules] = useState<ModuleInfo[]>([]);
   useEffect(() => {
     void Settings.modules().then(setModules);
   }, []);
+  useEffect(() => {
+    setFocusTarget(arg);
+  }, [arg]);
+  const scrollToTarget = (target: string) => {
+    setFocusTarget(target);
+    const el =
+      document.getElementById(`source-panel-${target}`) ??
+      document.getElementById(`source-row-${target}`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  useEffect(() => {
+    if (!focusTarget) return;
+    const t = setTimeout(() => scrollToTarget(focusTarget), 70);
+    return () => clearTimeout(t);
+  }, [focusTarget, modules.length]);
+
   const shown = modules.filter((m) => !m.internal);
   // 老配置里被关掉的内部来源：表里没有它们，这里给一个恢复的地方。
   const offInternal = modules.filter((m) => m.internal && config.modules[m.id] && !config.modules[m.id]!.enabled);
@@ -39,7 +62,7 @@ export function Sources({ info, config, update, navigate }: SectionProps) {
   const c = config.clipboard;
   return (
     <>
-      <Section description="关掉不用的来源；前缀是它的专属入口，比如输入「cb 关键词」只搜剪贴板。一个来源可以有多个前缀，用空格隔开。各个功能、扩展的关键词和开关在道具库里。">
+      <Section description="关掉不用的来源；前缀是它的专属入口，比如输入「cb 关键词」只搜剪贴板。一个来源可以有多个前缀，用空格隔开。">
         <div class="st-table-head st-modules-grid">
           <span>来源</span>
           <span>前缀</span>
@@ -50,13 +73,39 @@ export function Sources({ info, config, update, navigate }: SectionProps) {
         {shown.map((m) => {
           const mod = config.modules[m.id];
           if (!mod) return null;
+          const isPaths = m.id === "paths";
+          const hasPrefix = !isPaths && mod.prefix.trim().length > 0;
+          const unreachable = mod.enabled && !hasPrefix && !mod.global;
+          const lockGlobal = mod.global && (isPaths || !hasPrefix);
+          const editor = sourceEditors[m.id];
+          const focused = focusTarget === m.id;
           return (
-            <div class={`st-table-row st-modules-grid${mod.enabled ? "" : " is-off"}`} key={m.id}>
+            <div
+              id={`source-row-${m.id}`}
+              class={`st-table-row st-modules-grid${mod.enabled ? "" : " is-off"}${focused ? " is-focus" : ""}`}
+              key={m.id}
+            >
               <div class="st-module-name">
                 <Icon icon={m.icon} size={28} />
                 <div>
-                  <div class="st-row-label">{m.title}</div>
+                  <div class="st-row-title-line">
+                    <span class="st-row-label">{m.title}</span>
+                    {editor && (
+                      <button
+                        type="button"
+                        class="st-pill-link"
+                        onClick={() => (editor.section ? navigate(editor.section) : editor.panel && scrollToTarget(editor.panel))}
+                      >
+                        {editor.label}
+                      </button>
+                    )}
+                  </div>
                   <div class="st-row-desc">{m.description}</div>
+                  {unreachable && (
+                    <div class="st-row-desc st-warn-text">
+                      未设置前缀且关闭了全局搜索，当前无法通过搜索框触发此来源
+                    </div>
+                  )}
                   {(conflicts[`module:${m.id}`] ?? []).map((c) => (
                     <div class="st-row-desc st-warn-text" key={c.keyword}>
                       前缀 {c.keyword} 和「{c.with.join("」「")}」的关键词重复了
@@ -64,8 +113,35 @@ export function Sources({ info, config, update, navigate }: SectionProps) {
                   ))}
                 </div>
               </div>
-              <Text value={mod.prefix} mono placeholder="无" onChange={(v) => update((x) => (x.modules[m.id]!.prefix = v.trim().split(/[\s,，]+/).filter(Boolean).join(" ")))} />
-              <Toggle label={`${m.title}参与全局搜索`} checked={mod.global} onChange={(v) => update((x) => (x.modules[m.id]!.global = v))} />
+              {isPaths ? (
+                <span class="st-syntax-tag" title="输入以 /、~ 或盘符开头的路径时自动触发">/ ~ C:\</span>
+              ) : (
+                <Text
+                  value={mod.prefix}
+                  mono
+                  placeholder="无"
+                  onChange={(v) =>
+                    update((x) => {
+                      const nextPrefix = v.trim().split(/[\s,，]+/).filter(Boolean).join(" ");
+                      x.modules[m.id]!.prefix = nextPrefix;
+                      if (!nextPrefix) x.modules[m.id]!.global = true;
+                    })
+                  }
+                />
+              )}
+              <Toggle
+                label={`${m.title}参与全局搜索`}
+                checked={mod.global}
+                disabled={lockGlobal}
+                title={
+                  isPaths
+                    ? "路径浏览按路径语法自动识别，需保持全局搜索开启"
+                    : lockGlobal
+                      ? "未设置专属前缀时需保持全局搜索开启，否则无法触发"
+                      : undefined
+                }
+                onChange={(v) => update((x) => (x.modules[m.id]!.global = v))}
+              />
               <select
                 class="st-select"
                 aria-label={`${m.title}排序权重`}
@@ -94,7 +170,7 @@ export function Sources({ info, config, update, navigate }: SectionProps) {
         </Section>
       )}
 
-      <Section title="结果" description="每一项的关键词、停用在道具库里改。" actions={<Button onClick={() => navigate("catalog")}>去道具库</Button>}>
+      <Section title="结果排序与数量">
         <Row label="最多显示" description="一次查询最多列出多少条">
           <NumberInput value={config.maxResults} min={10} max={200} onChange={(v) => update((x) => (x.maxResults = v))} />
         </Row>
@@ -103,7 +179,8 @@ export function Sources({ info, config, update, navigate }: SectionProps) {
         </Row>
       </Section>
 
-      <Section title="剪贴板历史" description="所有内容只保存在这台电脑上。带有「不要记录」标记的内容（密码管理器复制的密码）不会入库。">
+      <div id="source-panel-clipboard" class={focusTarget === "clipboard" ? "ct-focus-panel" : undefined}>
+        <Section title="剪贴板历史" description="所有内容只保存在这台电脑上。带有「不要记录」标记的内容（密码管理器复制的密码）不会入库。">
         <Row label="最多保留">
           <span class="st-inline">
             <NumberInput value={c.maxItems} min={10} max={10000} onChange={(v) => update((x) => (x.clipboard.maxItems = v))} /> 条
@@ -124,13 +201,15 @@ export function Sources({ info, config, update, navigate }: SectionProps) {
             onChange={(v) => update((x) => (x.clipboard.ignoreApps = v.split(/[,，]/).map((s) => s.trim()).filter(Boolean)))}
           />
         </Row>
-        <Row label="清空历史" description="固定的内容会保留">
-          <Button danger onClick={() => void Settings.clearClipboard()}>清空</Button>
-        </Row>
-      </Section>
+          <Row label="清空历史" description="固定的内容会保留">
+            <Button danger onClick={() => void Settings.clearClipboard()}>清空</Button>
+          </Row>
+        </Section>
+      </div>
 
-      <Section
-        title="文件搜索"
+      <div id="source-panel-files" class={focusTarget === "files" ? "ct-focus-panel" : undefined}>
+        <Section
+          title="文件搜索"
         description={
           info.platform === "windows"
             ? "优先使用 Everything（需要安装 Everything 和 ES 命令行工具 es.exe），支持它的全部搜索语法。没有安装时，只搜下面这些目录。"
@@ -142,15 +221,16 @@ export function Sources({ info, config, update, navigate }: SectionProps) {
             <Text width={280} mono value={config.files.everythingPath ?? ""} placeholder="自动" onChange={(v) => update((x) => (x.files.everythingPath = v))} />
           </Row>
         )}
-        <Row label={info.platform === "windows" ? "备用搜索目录" : "Spotlight 不可用时搜索的目录"} description="逗号分隔">
-          <Text
-            width={280}
-            mono
-            value={config.files.roots.join(", ")}
-            onChange={(v) => update((x) => (x.files.roots = v.split(/[,，]/).map((s) => s.trim()).filter(Boolean)))}
-          />
-        </Row>
-      </Section>
+          <Row label={info.platform === "windows" ? "备用搜索目录" : "Spotlight 不可用时搜索的目录"} description="逗号分隔">
+            <Text
+              width={280}
+              mono
+              value={config.files.roots.join(", ")}
+              onChange={(v) => update((x) => (x.files.roots = v.split(/[,，]/).map((s) => s.trim()).filter(Boolean)))}
+            />
+          </Row>
+        </Section>
+      </div>
     </>
   );
 }

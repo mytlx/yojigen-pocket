@@ -312,19 +312,17 @@ func (l *Library) SaveProgress(id string, chapter int, position float64) error {
 // Prefs 返回阅读设置。
 func (l *Library) Prefs() store.ReaderConfig { return l.a.config.Get().Reader }
 
-// SavePrefs 保存阅读设置（含老板键），立即生效。
+// SavePrefs 保存阅读排版设置，保留快捷键页里设置的老板键和翻页键不被旧快照覆盖。
 func (l *Library) SavePrefs(p store.ReaderConfig) (string, error) {
-	if err := l.a.config.Update(func(c *store.Config) { c.Reader = p }); err != nil {
+	if err := l.a.config.Update(func(c *store.Config) {
+		p.BossKey = c.Reader.BossKey
+		p.PrevKey = c.Reader.PrevKey
+		p.NextKey = c.Reader.NextKey
+		c.Reader = p
+	}); err != nil {
 		return "", err
 	}
 	l.a.configApplied()
-	l.a.hotkeyMu.Lock()
-	defer l.a.hotkeyMu.Unlock()
-	for _, k := range []string{"reader-boss", "reader-prev", "reader-next"} {
-		if msg := l.a.hotkeyErrors[k]; msg != "" {
-			return "快捷键被占用：" + msg, nil
-		}
-	}
 	return "", nil
 }
 
@@ -408,6 +406,9 @@ func (c *Catalog) Detach(id string) error { return c.a.openItem(id, true) }
 //   - 只有一个工具的扩展，工具就是扩展本身：直接停用或启用整个扩展，连同它的后台程序；
 //   - 多工具扩展里的一个工具只停这一个；扩展整个停用时，打开其中一张卡片就是先把扩展打开。
 func (c *Catalog) SetEnabled(id string, enabled bool) error {
+	if strings.HasPrefix(id, "self:") && !enabled {
+		return errors.New("软件本身的命令不能停用")
+	}
 	a := c.a
 	plug, single, isPlugin := a.plugins.OwnerOf(id)
 	if isPlugin {

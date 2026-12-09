@@ -15,6 +15,7 @@ type fakeHost struct {
 	copied string
 	opened []string
 	hidden int
+	cfg    *store.ConfigStore
 }
 
 func (h *fakeHost) OpenTarget(t string) error   { h.opened = append(h.opened, t); return nil }
@@ -29,6 +30,17 @@ func (h *fakeHost) Notify(string, string)       {}
 func (h *fakeHost) HidePanel()                  { h.hidden++ }
 func (h *fakeHost) EditFile(string) error       { return nil }
 func (h *fakeHost) OpenSettings(string, string) {}
+func (h *fakeHost) SetItemEnabled(id string, enabled bool) error {
+	if h.cfg == nil {
+		return nil
+	}
+	return h.cfg.Update(func(c *store.Config) {
+		c.Disabled = slices.DeleteFunc(c.Disabled, func(x string) bool { return x == id })
+		if !enabled {
+			c.Disabled = append(c.Disabled, id)
+		}
+	})
+}
 
 type fakeProvider struct {
 	id    string
@@ -64,7 +76,7 @@ func newEngine(t *testing.T, ps ...Provider) (*Engine, *fakeHost, *store.ConfigS
 	}); err != nil {
 		t.Fatal(err)
 	}
-	h := &fakeHost{}
+	h := &fakeHost{cfg: cfg}
 	return NewEngine(h, cfg, store.NewUsage(filepath.Join(dir, "usage.json")), ps...), h, cfg
 }
 

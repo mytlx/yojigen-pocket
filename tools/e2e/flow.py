@@ -1211,16 +1211,16 @@ js('mygo.call("Settings.OpenCatalog")', panel_id()); wait(1.6)
 check('没有单独的道具库窗口了', window_by('catalog.html') is None)
 cw=window_by('settings.html'); check('道具库在设置窗口里打开', cw is not None and texts('.st-nav.is-active span', cw['id'])==['道具库'], cw and texts('.st-nav.is-active span', cw['id']))
 if cw:
-    n=js('document.querySelectorAll(".ct-card").length', cw['id']); check('道具库列出全部功能', n and n>40, n)
-    op=js('getComputedStyle(document.querySelector(".ct-card")).opacity', cw['id']); check('道具库的卡片是可见的', op=='1', op)
-    cats=texts('.ct-chips .ct-chip span', cw['id']); check('分类在顶上排成一行', '效率工具' in cats and '开发工具' in cats and '脚本命令' in cats and '扩展' in cats, cats)
+    n=js('document.querySelectorAll(".ct-item").length', cw['id']); check('道具库列出全部功能', n and n>35, n)
+    op=js('getComputedStyle(document.querySelector(".ct-item")).opacity', cw['id']); check('道具库的条目是可见的', op=='1', op)
+    cats=texts('.ct-chips .ct-chip span', cw['id']); check('分类在顶上排成一行，只列纯粹工具类', '效率工具' in cats and '开发工具' in cats and '扩展' in cats and '系统指令' in cats and '网页搜索' not in cats, cats)
     navs=texts('.st-nav span', cw['id']); check('侧栏里有道具库和扩展，底下不再有单独的入口', '道具库' in navs and '扩展' in navs and not js('!!document.querySelector(".st-catalog-btn")', cw['id']), navs)
     upd=js('mygo.call("Extensions.UpdateCount")', cw['id']) or 0
     badge=texts('.st-nav-badge', cw['id'])
     check('「扩展」上的角标是可以更新的扩展个数', badge==([str(upd)] if upd else []), (upd, badge))
     shot('catalog', cw['id'])
     fill('.ct-search input', 'md5', cw['id']); wait(0.3)
-    found=texts('.ct-card b', cw['id']); check('道具库按关键词搜索', '哈希计算' in found, found)
+    found=texts('.ct-item b', cw['id']); check('道具库按关键词搜索', '哈希计算' in found, found)
     js('[...document.querySelectorAll(".ct-chips .ct-chip")].find(b=>b.innerText.includes("开发工具")).click();1', cw['id']); wait(0.3)
     fill('.ct-search input', '', cw['id']); wait(0.3)
     check('按分类筛选', all(c=='开发工具' for c in texts('.ct-section h2', cw['id'])))
@@ -1262,15 +1262,16 @@ if cw:
     js('mygo.call("Launcher.Hide")'); wait(0.2)
     cid=cw['id']
     fill('.ct-search input', '文本对比', cid); wait(0.4)
-    js('document.querySelector(".ct-card .ct-source").click();1', cid); wait(1.0)
-    check('卡片上点扩展名：跳到扩展分区，定位到这个扩展', texts('.st-nav.is-active span', cid)==['扩展'] and js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)=='editors', (texts('.st-nav.is-active span', cid), js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)))
+    js('document.querySelector(".ct-item .ct-source").click();1', cid); wait(1.0)
+    check('条目上点扩展名：跳到扩展分区，定位到这个扩展', texts('.st-nav.is-active span', cid)==['扩展'] and js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)=='editors', (texts('.st-nav.is-active span', cid), js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)))
     js('document.querySelector(".ct-ext.is-focus .ct-ext-tools .ct-source").click();1', cid); wait(0.8)
-    shown={x.split('\n')[0] for x in texts('.ct-card b', cid)}
+    shown={x.split('\n')[0] for x in texts('.ct-item b', cid)}
     check('扩展里点「包含」的工具：回到道具库，只看这个扩展的工具', texts('.st-nav.is-active span', cid)==['道具库'] and len(texts('.ct-filters .is-filter', cid))==1 and shown=={'文本对比','代码草稿','Markdown 笔记'}, (texts('.st-nav.is-active span', cid), shown))
     shot('catalog-plugin-filter', cid)
     js('document.querySelector(".ct-filters .is-filter").click();1', cid); wait(0.3)
+    fill('.ct-search input', '时间戳', cid); wait(0.3)
     js('(()=>{const s=[...document.querySelectorAll(".ct-section")].find(s=>s.querySelector("h2")?.innerText==="脚本命令");s.querySelector(".ct-home").click();return 1})()', cid); wait(0.6)
-    check('分类旁边的「管理」跳到对应的设置', texts('.st-nav.is-active span', cid)==['脚本命令'], texts('.st-nav.is-active span', cid))
+    check('分类旁边的「管理」跳到对应的脚本命令设置', texts('.st-nav.is-active span', cid)==['脚本命令'], texts('.st-nav.is-active span', cid))
     js('mygo.call("Launcher.OpenSettings","catalog")', panel_id()); wait(0.8)
     show()
 
@@ -1308,7 +1309,7 @@ if cw:
     check('恢复默认', item('module:shell').get('prefix')=='>' and item('features:regex').get('customKeywords') is not True and (js('mygo.call("Catalog.Conflicts")', cid) or {})=={}, js('mygo.call("Catalog.Conflicts")', cid))
     # 界面：卡片上点“关键词”，在输入框里加一个
     fill('.ct-search input', 'JSON 工具', cid); wait(0.4)
-    js('(()=>{const c=[...document.querySelectorAll(".ct-card")].find(c=>c.querySelector("b").innerText==="JSON 工具");[...c.querySelectorAll(".ct-actions .ui-btn")].find(b=>b.innerText.includes("关键词")).click();return 1})()', cid); wait(0.4)
+    js('(()=>{const c=[...document.querySelectorAll(".ct-item")].find(c=>c.querySelector("b").innerText==="JSON 工具");(c.querySelector(".ct-tags-inline")||[...c.querySelectorAll(".ct-actions .ui-btn")].find(b=>b.innerText.includes("关键词"))).click();return 1})()', cid); wait(0.4)
     check('卡片上可以打开关键词编辑', texts('.ct-words .ct-word', cid)==['jj','格式化'], texts('.ct-words .ct-word', cid))
     js('(()=>{const i=document.querySelector(".ct-word-input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(i,"re");i.dispatchEvent(new Event("input",{bubbles:true}));return 1})()', cid); wait(0.2)
     js('document.querySelector(".ct-word-input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));1', cid); wait(0.8)
@@ -1326,14 +1327,14 @@ if cw:
     shot('settings-extensions-store', cid)
     show(); typed('djk'); r=rows(); check('搜 djk 找到道具库', r[:1]==['道具库'], r[:3])
     press('Enter'); wait(1.0)
-    check('道具库命令：设置窗口切回道具库', texts('.st-nav.is-active span', cid)==['道具库'] and (js('document.querySelectorAll(".ct-card").length', cid) or 0)>40, texts('.st-nav.is-active span', cid))
+    check('道具库命令：设置窗口切回道具库', texts('.st-nav.is-active span', cid)==['道具库'] and (js('document.querySelectorAll(".ct-item").length', cid) or 0)>35, texts('.st-nav.is-active span', cid))
     js('setTimeout(()=>mygo.call("Windows.Control","close",0),30);1', cw['id']); wait(0.4)
 
-# 设置：翻译与识别分区
+# 设置：14 项扁平直达侧栏与左上角设置搜索
 js('mygo.call("Launcher.OpenSettings","translate")', panel_id()); wait(1.4)
 st=window_by('settings.html')
 if st:
-    check('设置里有翻译与识别', '翻译服务' in (js('document.querySelector(".st-content")?.innerText||""', st['id']) or ''))
+    check('设置里有独立的翻译分区', '翻译服务' in (js('document.querySelector(".st-content")?.innerText||""', st['id']) or ''))
     # 在自己的设置窗口里选中一段文字，用辅助功能接口读回来（只读，不发按键）
     js('(()=>{const i=[...document.querySelectorAll(".st-input.is-mono")].find(x=>x.value);i.focus();i.select();return i.value})()', st['id']); wait(0.5)
     ax=js('mygo.call("E2E.Selection")', st['id']) or {}
@@ -1347,20 +1348,26 @@ if st:
     def goto(sec, w=0.9):
         js('mygo.call("Launcher.OpenSettings",%s)' % json.dumps(sec), panel_id()); wait(w)
     def has(sel): return js('!!document.querySelector(%s)' % json.dumps(sel), sid)
-    # --- 侧栏分成四组
+    # --- 侧栏分成 4 组 14 项扁平直达，仅「扩展」内部保留 Tab
     check('侧栏分组', texts('.st-nav-group', sid)==['道具与扩展','搜索与自定义','服务与诊断'], texts('.st-nav-group', sid))
     navs=texts('.st-nav > span', sid)
-    check('侧栏 12 项', navs==['通用','外观','快捷键','道具库','扩展','搜索来源','网页搜索','文本片段','脚本命令','翻译与识别','日志','关于'], navs)
-    # --- 翻译与识别：翻译、识别文字、发音三个分段；旧的「发音」分区跳到发音分段
-    js('[...document.querySelectorAll(".st-section-tabs button")].find(b=>b.innerText.trim()=="识别文字").click();1', sid); wait(0.4)
-    check('识别文字分段', '截图识别文字' in content() and '翻译服务' not in content(), content()[:80])
+    check('侧栏 14 项扁平直达', navs==['通用','外观','快捷键','道具库','扩展','搜索来源','网页搜索','文本片段','脚本命令','翻译','文字识别','语音朗读','日志','关于'], navs)
+    # --- 翻译、文字识别、语音朗读各自独立成页（无二级 Tab）
+    goto('ocr')
+    check('文字识别独立分区（无二级 Tab）', active()==['文字识别'] and '截图识别文字' in content() and not has('.st-section-tabs'), (active(), content()[:60]))
     goto('speech')
-    on=texts('.st-section-tabs button.is-on', sid)
-    check('旧的「发音」分区：跳到翻译与识别的发音分段', active()==['翻译与识别'] and on==['发音'] and '朗读用什么声音' in content(), (active(), on))
-    # --- 搜索来源：只列面向用户的 9 个来源；内部来源被关掉时单独列出来、可以恢复；“结果”的设置挪到这里
+    check('语音朗读独立分区（兼容 speech 深链）', active()==['语音朗读'] and '朗读用什么声音' in content() and not has('.st-section-tabs'), (active(), content()[:60]))
+    # --- 左上角设置搜索：按叶级关键词定位并高亮具体设置行
+    fill('.st-sidebar-search input', 'kokoro', sid); wait(0.3)
+    check('左上角设置搜索能按叶级关键词找到对应设置项', '语音朗读' in ''.join(texts('.st-search-hit-sec', sid)), texts('.st-search-hit-title', sid))
+    js('document.querySelector(".st-search-hit-item").click();1', sid); wait(0.5)
+    check('点设置搜索结果：跳到对应分区并高亮该行', '朗读用什么声音' in content() and has('.is-search-hit'), content()[:60])
+    js('document.querySelector(".st-sidebar-search-clear").click();1', sid); wait(0.2)
+    check('清空设置搜索恢复侧栏 14 项目录', active()==['语音朗读'] and len(texts('.st-nav > span', sid))==14)
+    # --- 搜索来源：独立分区，只列面向用户的 9 个来源；内部来源被关掉时单独列出来、可以恢复；“结果”的设置挪到这里
     goto('modules')
     srcs=texts('.st-table-row .st-module-name .st-row-label', sid)
-    check('旧的「功能模块」跳到搜索来源', active()==['搜索来源'], active())
+    check('旧的「功能模块」跳到搜索来源独立分区', active()==['搜索来源'], active())
     check('搜索来源只列 9 个，没有内部来源和 Windows 工具', srcs==['应用搜索','文件搜索','剪贴板历史','文本片段','计算器','路径浏览','命令行','网页搜索','快捷小工具'], srcs)
     check('最多显示、半衰期在搜索来源里', '最多显示' in content() and '半衰期' in content() and '已关闭的内部来源' not in content())
     shot('settings-sources', sid)
@@ -1369,15 +1376,19 @@ if st:
     js('[...document.querySelectorAll(".st-row .st-button")].find(b=>b.innerText.trim()=="恢复").click();1', sid); wait(1.0)
     m=js('mygo.call("Settings.Get").then(v=>v.config.modules.system.enabled)', sid)
     check('点「恢复」重新打开', m is True and '已关闭的内部来源' not in content(), m)
-    # --- 脚本命令：只剩脚本；快捷键只显示，点一下去快捷键页
+    # --- 脚本命令与日志：均各自独立直达；旧的「指令与插件」跳到脚本命令
     goto('commands')
-    check('旧的「指令与插件」跳到脚本命令，不再有网页插件和快捷键表', active()==['脚本命令'] and '网页插件' not in content() and '直达快捷键' not in content(), active())
+    check('旧的「指令与插件」跳到脚本命令独立分区，不再有网页插件和快捷键表', active()==['脚本命令'] and '网页插件' not in content() and '直达快捷键' not in content(), active())
     check('脚本的快捷键显示成标签', len(texts('.st-kbd-link', sid))>0)
+    goto('logs')
+    check('日志独立分区直达', active()==['日志'] and has('.log-console'), active())
     # --- 快捷键：全局快捷键都在一张表里
     goto('hotkeys')
     check('快捷键页：唤出、直达快捷键、窗口内按键', all(x in content() for x in ('唤出 Yojigen Pocket','直达快捷键','分离成独立窗口')), content()[:120])
     ids=[h['id'] for h in (js('mygo.call("Settings.Hotkeys")', sid) or [])]
-    check('摸鱼阅读的三个键在表里', all(i in ids for i in ('reader-boss','reader-prev','reader-next')), ids)
+    check('默认只列已绑定的摸鱼老板键，未设置的翻页键不占列表', 'reader-boss' in ids and 'reader-prev' not in ids and 'reader-next' not in ids, ids)
+    rfound=[t['id'] for t in (js('mygo.call("Settings.SearchCommands","翻页")', sid) or [])]
+    check('添加快捷键可搜到摸鱼翻页键', 'reader-prev' in rfound and 'reader-next' in rfound, rfound)
     boss0=js('mygo.call("Settings.Get").then(v=>v.config.reader.bossKey)', sid)
     msg=js('mygo.call("Settings.SetHotkey","reader-boss","Ctrl+Alt+Shift+F7")', sid); wait(0.9)
     boss=js('mygo.call("Settings.Get").then(v=>v.config.reader.bossKey)', sid)
@@ -1426,8 +1437,8 @@ if st:
     check('没有修饰键的写法被拒绝', js('!!document.querySelector(".st-hotkey-text.is-invalid")', sid))
     js('[...document.querySelectorAll(".st-hotkey-wrap .st-link")].find(b=>b.innerText.trim()=="取消").click();1', sid); wait(0.3)
     goto('general', 0.6)
-    go=js('[...document.querySelectorAll(".st-content .st-row")].some(r=>r.querySelector(".st-row-label")?.innerText==="快捷键"&&r.querySelector(".st-button")?.innerText.trim()==="去设置")', sid)
-    check('通用里不再录快捷键、不再有结果设置，只留一个去快捷键页的入口', not has('.st-content .st-hotkey') and '最多显示' not in content() and go, (has('.st-content .st-hotkey'), go))
+    go=js('[...document.querySelectorAll(".st-content .st-row")].some(r=>r.querySelector(".st-row-label")?.innerText==="唤出快捷键"&&r.querySelector(".st-pill-link")?.innerText.includes("管理全部直达快捷键"))', sid)
+    check('通用首页直接录唤出快捷键、提供直达快捷键跳转胶囊，且不再混放结果设置', has('.st-content .st-hotkey') and '最多显示' not in content() and go, (has('.st-content .st-hotkey'), go))
     shot('settings-general', st['id'])
     shot('settings-translate', st['id'])
     js('setTimeout(()=>mygo.call("Windows.Control","close",0),30);1', st['id']); wait(0.4)

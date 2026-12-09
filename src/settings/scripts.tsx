@@ -3,7 +3,7 @@ import { Settings, events, type CommandInfo } from "../mygo";
 import { Icon } from "../shared/icons";
 import { formatAccelerator } from "../shared/theme";
 import type { SectionProps } from "./app";
-import { Button, Section, Text } from "./ui";
+import { Button, Row, Section, Text } from "./ui";
 
 const languages = [
   { value: "bash", label: "Bash", platforms: ["darwin", "linux", "windows"] },
@@ -20,7 +20,7 @@ const modeLabel: Record<string, string> = {
  * 脚本命令：commands 目录里的脚本。在这里新建、编辑；它们的快捷键和别的快捷键一起在「快捷键」里改，
  * 这里只显示出来，点一下跳过去。
  */
-export function Scripts({ info, config, arg, navigate }: SectionProps) {
+export function Scripts({ info, config, update, arg, navigate }: SectionProps) {
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [creating, setCreating] = useState(arg === "new");
   const [name, setName] = useState("");
@@ -47,6 +47,7 @@ export function Scripts({ info, config, arg, navigate }: SectionProps) {
   };
 
   return (
+    <>
     <Section
       title="脚本命令"
       description="commands 目录里的任何脚本都是一个命令，保存后马上能搜到。头部写几行 @pocket. 注释就能设置标题、参数、输出方式和默认快捷键。"
@@ -95,5 +96,12 @@ export function Scripts({ info, config, arg, navigate }: SectionProps) {
         );
       })}
     </Section>
+
+    <Section title="编辑器">
+      <Row label="外部编辑器" description="点击「编辑」或新建脚本后打开文件所用的命令，例如 code 或 subl；留空用系统默认">
+        <Text value={config.editor ?? ""} width={200} placeholder="系统默认" mono onChange={(v) => update((c) => (c.editor = v))} />
+      </Row>
+    </Section>
+    </>
   );
 }

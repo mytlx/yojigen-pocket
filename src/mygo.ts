@@ -149,6 +149,8 @@ export interface CatalogItem {
   pluginOff?: boolean;
   /** 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。 */
   pluginSingle?: boolean;
+  /** 软件本身的命令（打开设置、道具库、退出等）不允许停用。 */
+  locked?: boolean;
 }
 
 export interface ChapterText {
@@ -920,7 +922,7 @@ export const Launcher = {
   info: bind<[], AppInfo>("Launcher.Info", () => []),
   /** OpenExternal 用默认浏览器打开链接（Markdown 视图里的链接）。 */
   openExternal: bind<[string], void>("Launcher.OpenExternal", (target: string) => [target]),
-  /** OpenSettings 打开设置窗口。 */
+  /** OpenSettings 打开设置窗口；section 可写成 "分区:参数" 直接定位到子项。 */
   openSettings: bind<[string], void>("Launcher.OpenSettings", (section: string) => [section]),
   /** PauseBlur 在打开系统对话框时暂停失焦隐藏。 */
   pauseBlur: bind<[boolean], void>("Launcher.PauseBlur", (paused: boolean) => [paused]),
@@ -1020,11 +1022,13 @@ export const Settings = {
   /** SearchCommands 搜索可以绑定快捷键的命令。 */
   searchCommands: bind<[string], CommandTarget[]>("Settings.SearchCommands", (text: string) => [text]),
   /**
-   * SetHotkey 改一个全局快捷键：给某一项绑的，或者摸鱼阅读的三个键。accel 为空表示去掉
-   * （脚本自带的快捷键回到默认）。已经给了别的项的组合键不保存，返回和谁重复了；
-   * 保存了但注册失败时返回失败原因。
+   * SetHotkey 改一个快捷键：唤出快捷键（main）、窗口内分离键（window:detach）、给某一项绑的直达快捷键，
+   * 或者摸鱼阅读的三个键。accel 为空表示去掉（脚本自带的快捷键回到默认）。
+   * 全局快捷键如果已经给了别的项就不保存，返回和谁重复了；保存了但注册失败时返回失败原因。
    */
   setHotkey: bind<[string, string], string>("Settings.SetHotkey", (id: string, accel: string) => [id, accel]),
+  /** SetHotkeyOptions 单独更新某项直达快捷键的「独立窗口打开」与「带入内容」选项，避免全量保存冲掉刚改的热键。 */
+  setHotkeyOptions: bind<[string, boolean, string], void>("Settings.SetHotkeyOptions", (id: string, detach: boolean, inputMode: string) => [id, detach, inputMode]),
   /** SetOpenAtLogin 设置开机启动。 */
   setOpenAtLogin: bind<[boolean], void>("Settings.SetOpenAtLogin", (open: boolean) => [open]),
   /** Snippets 返回全部文本片段。 */
@@ -1112,7 +1116,7 @@ export const Library = {
   prefs: bind<[], ReaderConfig>("Library.Prefs", () => []),
   /** Remove 删除一本书。 */
   remove: bind<[string], void>("Library.Remove", (id: string) => [id]),
-  /** SavePrefs 保存阅读设置（含老板键），立即生效。 */
+  /** SavePrefs 保存阅读排版设置，保留快捷键页里设置的老板键和翻页键不被旧快照覆盖。 */
   savePrefs: bind<[ReaderConfig], string>("Library.SavePrefs", (p: ReaderConfig) => [p]),
   /** SaveProgress 记录阅读进度。 */
   saveProgress: bind<[string, number, number], void>("Library.SaveProgress", (id: string, chapter: number, position: number) => [id, chapter, position]),

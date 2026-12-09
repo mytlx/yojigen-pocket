@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Copy, ExternalLink, FolderOpen, Info, PanelRight, Search, ShieldAlert } from "lucide-preact";
+import { Copy, ExternalLink, FolderOpen, Info, PanelRight, Search, Settings2, ShieldAlert } from "lucide-preact";
 import { Finder, Settings, type FileHit, type FinderInfo } from "../mygo";
 import { Icon } from "../shared/icons";
 import { FilePreview } from "../shared/filepreview";
@@ -153,6 +153,9 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
         </Btn>
         <Btn small ghost icon title={panes.meta ? "隐藏属性区" : "显示属性区"} on={panes.meta} onClick={() => togglePane("meta")}>
           <Info size={15} />
+        </Btn>
+        <Btn small ghost icon title="文件搜索设置" onClick={() => ctx.openSettings("sources:files")}>
+          <Settings2 size={15} />
         </Btn>
       </div>
       {state.searched && state.hint === "disk" && !hideDiskHint && (

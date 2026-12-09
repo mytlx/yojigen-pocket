@@ -360,12 +360,28 @@ func (p *Plugins) ManifestOf(id string) (Manifest, string, bool) {
 	return Manifest{}, "", false
 }
 
-// ToolOf 返回扩展里的一个工具；tool 为空时取第一个。
+// ToolOf 返回可用扩展里的一个工具；tool 为空时取第一个。已停用的扩展不返回。
 func (p *Plugins) ToolOf(id, tool string) (*Tool, bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	x := p.find(id)
 	if x == nil || x.problem != "" || x.disabled {
+		return nil, false
+	}
+	for _, t := range x.tools {
+		if tool == "" || t.ID == tool {
+			return t, true
+		}
+	}
+	return nil, false
+}
+
+// AnyToolOf 返回扩展里的一个工具（即使扩展已被停用也照常返回，供道具库展示和修改关键词使用）。
+func (p *Plugins) AnyToolOf(id, tool string) (*Tool, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	x := p.find(id)
+	if x == nil || x.problem != "" {
 		return nil, false
 	}
 	for _, t := range x.tools {
@@ -681,7 +697,7 @@ func (p *Plugins) KeywordsOf(id string) []string {
 func (p *Plugins) DefaultKeywordsOf(id string) []string {
 	rest := strings.TrimPrefix(id, "plugins:")
 	plug, tool, _ := strings.Cut(rest, "/")
-	if t, ok := p.ToolOf(plug, tool); ok {
+	if t, ok := p.AnyToolOf(plug, tool); ok {
 		return t.Keywords
 	}
 	return nil
