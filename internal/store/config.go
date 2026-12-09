@@ -137,8 +137,8 @@ type OCRConfig struct {
 
 // SelectionConfig 是「带入选中的文字」设置。
 type SelectionConfig struct {
-	// off：关闭；accessibility：只通过辅助功能读取，不动剪贴板（仅 macOS）；
-	// auto：读取不到时模拟一次复制，读完恢复剪贴板。
+	// off：关闭；accessibility：只通过辅助功能（macOS）或 UI 自动化（Windows）读取，不按键也不动剪贴板；
+	// auto：读取不到时模拟一次复制，读完恢复剪贴板（Windows 的终端里从不模拟）。
 	Mode string `json:"mode"`
 }
 

@@ -13,16 +13,11 @@ export function General({ view, info, config, update, flash, navigate }: Section
     void Settings.permissions().then((p) => setTrusted(!!p.accessibility));
   }, []);
   const mac = info.platform === "darwin";
-  const selectionModes: { value: string; label: string }[] = mac
-    ? [
-        { value: "off", label: "关闭" },
-        { value: "accessibility", label: "只读取" },
-        { value: "auto", label: "读取 + 模拟复制" },
-      ]
-    : [
-        { value: "off", label: "关闭" },
-        { value: "auto", label: "开启" },
-      ];
+  const selectionModes: { value: string; label: string }[] = [
+    { value: "off", label: "关闭" },
+    { value: "accessibility", label: "只读取" },
+    { value: "auto", label: "读取 + 模拟复制" },
+  ];
 
   return (
     <>
@@ -100,7 +95,7 @@ export function General({ view, info, config, update, flash, navigate }: Section
           description={
             mac
               ? "唤出主窗口、或按功能的快捷键时，把当前选中的文字带进来。「只读取」通过辅助功能读，不碰剪贴板，但部分应用读不到；「读取 + 模拟复制」在读不到时替你按一次 ⌘C，读完把剪贴板恢复原样"
-              : "唤出主窗口、或按功能的快捷键时，替你按一次 Ctrl+C 读取选中的文字，读完把剪贴板恢复原样"
+              : "唤出主窗口、或按功能的快捷键时，把当前选中的文字带进来。「只读取」通过 UI 自动化接口读，不按键也不碰剪贴板，但部分应用读不到；「读取 + 模拟复制」在读不到时替你按一次复制键，读完把剪贴板恢复原样。终端里从不按键，免得 Ctrl+C 中断正在运行的程序"
           }
           error={
             mac && !trusted && config.selection.mode !== "off" ? (
@@ -113,7 +108,7 @@ export function General({ view, info, config, update, flash, navigate }: Section
             ) : undefined
           }
         >
-          <Segmented value={mac || config.selection.mode === "off" ? config.selection.mode : "auto"} options={selectionModes} onChange={(v) => update((c) => (c.selection.mode = v))} />
+          <Segmented value={config.selection.mode} options={selectionModes} onChange={(v) => update((c) => (c.selection.mode = v))} />
         </Row>
         <Row label="带入刚复制的内容" description="唤出时把这段时间内复制的文字、图片或文件带进来，每次复制只带一次；0 为关闭">
           <Slider value={config.autoFillSeconds} min={0} max={30} unit=" 秒" onChange={(v) => update((c) => (c.autoFillSeconds = v))} />

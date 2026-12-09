@@ -52,7 +52,7 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     sectionTitle: "通用",
     title: "带入选中的文字",
     focusText: "带入选中的文字",
-    keywords: ["selection", "划词", "选中文字", "模拟复制", "ctrl+c", "辅助功能"],
+    keywords: ["selection", "划词", "选中文字", "模拟复制", "ctrl+c", "辅助功能", "ui 自动化", "终端"],
   },
   {
     id: "general:autofill",
