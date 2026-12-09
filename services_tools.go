@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -37,7 +36,7 @@ type mediaServer struct {
 func (a *App) startMedia() {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		log.Printf("[ERROR] 启动本机回环服务失败：%v", err)
+		logError("loopback", "启动本机回环服务失败：%v", err)
 		return
 	}
 	raw := make([]byte, 16)

@@ -236,6 +236,7 @@ export interface CommandTarget {
 
 export interface Config {
   diagnosticLogging: boolean;
+  debugLogging: boolean;
   hotkey: string;
   hideOnBlur: boolean;
   rememberSeconds: number;
@@ -511,18 +512,42 @@ export interface Language {
   name: string;
 }
 
+/** LogEntry 是一条日志。 */
 export interface LogEntry {
-  time: string;
+  seq: number;
+  /** Unix 毫秒；旧日志里读不出时间时为 0 */
+  time: number;
+  /** debug | info | warn | error */
+  level: string;
+  /** 模块，例如 app、hotkey、selection、ext:sql-toolkit、web:settings */
+  source: string;
   message: string;
-  error: boolean;
+  /** 之前几次运行留下的（启动时从文件读回来的） */
+  prior?: boolean;
 }
 
-export interface LogPage {
+/** LogFeed 是日志页每次轮询拿到的内容。 */
+export interface LogFeed {
+  epoch: string;
+  /** 为真时 Entries 是全部内容，页面要整个替换 */
   reset: boolean;
   entries: LogEntry[];
-  offset: number;
-  generation: string;
-  more: boolean;
+  /** 正在保存到文件 */
+  recording: boolean;
+  debug: boolean;
+  /** 日志文件（含轮转出的旧文件）一共多大 */
+  fileSize: number;
+  path: string;
+}
+
+/** LogFilter 是日志页当前的筛选条件，导出时用。 */
+export interface LogFilter {
+  /** 空为全部 */
+  level: string;
+  /** 空为全部 */
+  source: string;
+  /** 在消息和来源里找，不分大小写 */
+  query: string;
 }
 
 /** Macro 是一个键盘宏。 */
@@ -954,7 +979,7 @@ export const Launcher = {
 export const Settings = {
   /** ClearClipboard 清空剪贴板历史。 */
   clearClipboard: bind<[], void>("Settings.ClearClipboard", () => []),
-  /** ClearLogs preserves the open append handle so recording can continue immediately. */
+  /** ClearLogs 清空日志：列表、日志文件和轮转出的旧文件。 */
   clearLogs: bind<[], void>("Settings.ClearLogs", () => []),
   /** ClearUsage 清空使用记录。 */
   clearUsage: bind<[], void>("Settings.ClearUsage", () => []),
@@ -970,8 +995,8 @@ export const Settings = {
   editFile: bind<[string], void>("Settings.EditFile", (path: string) => [path]),
   /** EditUserFile 打开 ui 目录下的 theme.css / user.css / user.js，不存在时先创建。 */
   editUserFile: bind<[string], void>("Settings.EditUserFile", (name: string) => [name]),
-  /** Export includes the retained archive as well as the current log. */
-  exportLog: bind<[boolean], boolean>("Settings.ExportLog", (errorsOnly: boolean) => [errorsOnly]),
+  /** ExportLog 把日志列表里符合筛选条件的条目导出成文本文件。 */
+  exportLog: bind<[LogFilter], boolean>("Settings.ExportLog", (f: LogFilter) => [f]),
   /** Get 返回当前配置。 */
   get: bind<[], ConfigView>("Settings.Get", () => []),
   /**
@@ -981,7 +1006,8 @@ export const Settings = {
   hotkeys: bind<[], HotkeyRow[]>("Settings.Hotkeys", () => []),
   /** Info 返回页面启动时需要的信息。 */
   info: bind<[], AppInfo>("Settings.Info", () => []),
-  logPage: bind<[number, string, boolean], LogPage>("Settings.LogPage", (offset: number, generation: string, previousError: boolean) => [offset, generation, previousError]),
+  /** LogFeed 返回 after 之后的新日志。epoch 是上次拿到的那一轮，第一次传空字符串。 */
+  logFeed: bind<[string, number], LogFeed>("Settings.LogFeed", (epoch: string, after: number) => [epoch, after]),
   /**
    * Modules 返回「搜索来源」页的模块：先是面向用户的来源，名字和顺序和道具库一样；
    * 「Windows 工具」只在 Windows 上算；最后是内部来源（Internal）。
@@ -1006,9 +1032,10 @@ export const Settings = {
   permissions: bind<[], Record<string, boolean>>("Settings.Permissions", () => []),
   /** PreviewPanel 显示或收起主窗口，方便在调整外观时看效果。预览期间点回设置窗口不会把它隐藏。 */
   previewPanel: bind<[boolean], void>("Settings.PreviewPanel", (show: boolean) => [show]),
-  readLog: bind<[], string>("Settings.ReadLog", () => []),
   /** Relaunch 重启应用（授予系统权限后需要重启才生效）。 */
   relaunch: bind<[], void>("Settings.Relaunch", () => []),
+  /** ReportPageError 记下网页里没被处理的错误（脚本异常、被拒绝的 Promise）。page 是哪个窗口。 */
+  reportPageError: bind<[string, string], void>("Settings.ReportPageError", (page: string, message: string) => [page, message]),
   /** Reset 恢复默认配置。 */
   reset: bind<[], ConfigView>("Settings.Reset", () => []),
   /** ResetPanelPosition 让主窗口回到屏幕中间，忘掉拖动过的位置。 */

@@ -310,7 +310,7 @@ body,
   overflow-y: auto;
   padding: 12px 28px 28px;
 }
-.st-content:has(.log-console),
+.st-content:has(.lg-console),
 .st-content:has(.st-snippets),
 .st-content:has(.ct-page) {
   display: flex;
@@ -320,7 +320,7 @@ body,
   overflow: hidden;
   padding-bottom: 0;
 }
-.st-content:has(.log-console) > :not(.log-console),
+.st-content:has(.lg-console) > :not(.lg-console),
 .st-content:has(.ct-page) > :not(.ct-page) {
   flex: none;
 }

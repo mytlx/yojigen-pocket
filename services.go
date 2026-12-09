@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -167,7 +168,15 @@ func (l *Launcher) Query(ctx context.Context, req core.QueryRequest, out *mygo.C
 
 // Execute 执行一个动作，过程中的事件通过 out 推送。
 func (l *Launcher) Execute(ctx context.Context, req core.ExecRequest, out *mygo.Channel[core.ExecEvent]) error {
+	start := time.Now()
+	logDebug("action", "执行 %s（第 %d 个动作）", req.Item, req.Action+1)
 	err := l.a.engine.Execute(ctx, req, func(ev core.ExecEvent) { _ = out.Send(ev) })
+	switch {
+	case err != nil && ctx.Err() == nil:
+		logWarn("action", "执行 %s 失败（%s）：%v", req.Item, sinceMillis(start), err)
+	case time.Since(start) > 3*time.Second:
+		logDebug("action", "%s 执行了 %s", req.Item, sinceMillis(start))
+	}
 	if err != nil && ctx.Err() == nil && !l.a.panel.IsVisible() {
 		// 窗口已经隐藏，界面上的提示看不到，改用系统通知。
 		l.a.host.Notify("执行失败", err.Error())

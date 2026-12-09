@@ -363,9 +363,17 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "logs:console",
     section: "logs",
     sectionTitle: "日志",
-    title: "运行日志开关、查看与导出",
-    focusText: "记录软件日志",
-    keywords: ["logs", "error", "export", "debug", "报错", "错误日志", "导出日志", "清空日志"],
+    title: "保存日志到文件",
+    focusText: "保存到日志文件",
+    keywords: ["logs", "error", "export", "报错", "错误日志", "导出日志", "清空日志", "日志文件", "轮转"],
+  },
+  {
+    id: "logs:debug",
+    section: "logs",
+    sectionTitle: "日志",
+    title: "详细日志（调试信息）",
+    focusText: "详细日志",
+    keywords: ["debug", "verbose", "调试", "排查问题", "诊断"],
   },
 
   // --- 关于 ---

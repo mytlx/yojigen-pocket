@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,6 +102,7 @@ func (h *pluginHost) spawn(id, dir string, b *providers.BackendDef) (*backendPro
 		cancel()
 		return nil, fmt.Errorf("后端程序启动失败：%v", err)
 	}
+	logInfo("ext:"+id, "后端程序已启动（进程 %d）", cmd.Process.Pid)
 	p := &backendProc{id: id, cmd: cmd, stdin: stdin, pending: map[int64]chan rpcReply{}, cancel: cancel}
 	p.onEvent = func(name string, payload json.RawMessage) {
 		PluginEvent.Broadcast(PluginEventData{Plugin: id, Name: "backend", Data: map[string]any{"event": name, "data": payload}})
@@ -110,7 +110,9 @@ func (h *pluginHost) spawn(id, dir string, b *providers.BackendDef) (*backendPro
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
-			log.Printf("扩展 %s 的后端：%s", id, sc.Text())
+			// 扩展后端写到 stderr 的每一行记成日志，行首可以自己写 [ERROR] / [WARN] / [DEBUG]。
+			level, _, text := parseLogTags(sc.Text(), "")
+			appLog.add(level, "ext:"+id, text)
 		}
 	}()
 	go func() {
@@ -134,7 +136,11 @@ func (h *pluginHost) spawn(id, dir string, b *providers.BackendDef) (*backendPro
 			}
 		}
 		// 进程没了：还在等的调用都给个交代。
-		_ = cmd.Wait()
+		if err := cmd.Wait(); err != nil && ctx.Err() == nil {
+			logWarn("ext:"+id, "后端程序意外退出：%v", err)
+		} else {
+			logDebug("ext:"+id, "后端程序已退出")
+		}
 		p.mu.Lock()
 		p.dead = true
 		for id, ch := range p.pending {

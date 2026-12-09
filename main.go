@@ -68,6 +68,7 @@ func main() {
 		a.quitting.Store(true)
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		logInfo("app", "退出")
 		a.flush()
 		if a.pluginHost != nil {
 			a.pluginHost.stopAll() // 扩展的后端进程不能留在后台

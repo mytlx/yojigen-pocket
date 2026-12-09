@@ -7,6 +7,9 @@ import "./catalog.css";
 import { App } from "./app";
 import { installTooltips } from "../shared/tooltip";
 import { installZoom } from "../shared/zoom";
+import { reportPageErrors } from "../shared/errors";
+
+reportPageErrors("settings");
 
 installTooltips();
 installZoom();

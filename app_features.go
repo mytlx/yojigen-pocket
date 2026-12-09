@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"log"
 	"net/url"
 	"os"
 	"os/exec"
@@ -634,7 +633,7 @@ func speakSystem(text, lang string, rate int) error {
 func speak(text, lang string) error {
 	go func() {
 		if err := speakSystem(translate.Truncate(text, 2000), lang, 0); err != nil {
-			log.Printf("[ERROR] %v", err)
+			logError("speech", "%v", err)
 		}
 	}()
 	return nil

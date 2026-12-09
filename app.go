@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"log"
 	"maps"
 	"net/url"
 	"os"
@@ -35,7 +34,7 @@ var trayIconColor []byte
 
 // App 把引擎、窗口和系统能力粘在一起。
 type App struct {
-	diagnostic diagnosticLog
+	log        *appLogger // 测试用自己的日志；正式运行时为空，用全局的 appLog
 	paths      store.Paths
 	config     *store.ConfigStore
 	usage      *store.Usage
@@ -112,16 +111,17 @@ func (a *App) ready() {
 	a.version = mygo.App.Version()
 	a.paths = store.ResolvePaths(mygo.IsDev())
 	if err := a.paths.Ensure(); err != nil {
-		log.Printf("[ERROR] 创建用户目录失败：%v", err)
+		logError("app", "创建用户目录失败：%v", err)
 	}
 	if _, err := os.Stat(a.paths.Config); os.IsNotExist(err) {
 		if err := seed.Install(a.paths.Home); err != nil {
-			log.Printf("[ERROR] 写入示例文件失败：%v", err)
+			logError("app", "写入示例文件失败：%v", err)
 		}
 	}
 	a.config = store.NewConfigStore(a.paths.Config)
 	a.configureLog()
-	log.Printf("启动版本 %s", a.version)
+	logInfo("app", "启动 Yojigen Pocket %s（%s/%s）", a.version, runtime.GOOS, runtime.GOARCH)
+	logDebug("app", "用户目录：%s", a.paths.Home)
 	a.detached = map[int]*detachedWindow{}
 	a.dragOrigin = map[int]mygo.Point{}
 	a.loadState()
@@ -188,7 +188,7 @@ func (a *App) buildEngine(ctx context.Context) {
 	}
 	go func() {
 		if err := a.apps.Refresh(); err != nil {
-			log.Printf("[ERROR] 读取应用列表失败：%v", err)
+			logError("apps", "读取应用列表失败：%v", err)
 		}
 	}()
 
@@ -666,7 +666,7 @@ func (a *App) createTray() {
 		Menu:           a.trayMenu(nil),
 	})
 	if err != nil {
-		log.Printf("[ERROR] 创建托盘图标失败：%v", err)
+		logError("tray", "创建托盘图标失败：%v", err)
 		return
 	}
 	// Windows 托盘左键触发 OnClick、右键弹出 Menu；macOS/Linux 有 Menu 时左键直接展开菜单（Linux 注册 OnClick 还会拖慢菜单响应）。
@@ -762,6 +762,13 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 	for _, b := range a.hotkeyBindings(cfg) {
 		register(b.id, b.accel, b.run)
 	}
+	// 每次改设置都会重新注册一遍，只记新出现的问题，免得同一条警告反复刷。
+	for id, msg := range errs {
+		if a.hotkeyErrors[id] != msg {
+			logWarn("hotkey", "快捷键没有生效（%s）：%s", a.hotkeyOwnerName(id), msg)
+		}
+	}
+	logDebug("hotkey", "已注册 %d 个快捷键", len(a.registered))
 	a.hotkeyErrors = errs
 }
 
@@ -1121,7 +1128,7 @@ func (a *App) watchHome(ctx context.Context) {
 		},
 	})
 	if err != nil {
-		log.Printf("[ERROR] 监听用户目录失败：%v", err)
+		logError("app", "监听用户目录失败：%v", err)
 		return
 	}
 	go func() {

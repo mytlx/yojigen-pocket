@@ -157,7 +157,8 @@ type ReaderConfig struct {
 
 // Config 是 config.json 的完整结构。
 type Config struct {
-	DiagnosticLogging bool              `json:"diagnosticLogging"`
+	DiagnosticLogging bool              `json:"diagnosticLogging"` // 日志保存到文件
+	DebugLogging      bool              `json:"debugLogging"`      // 额外记录调试信息
 	Hotkey            string            `json:"hotkey"`
 	HideOnBlur        bool              `json:"hideOnBlur"`
 	RememberSeconds   int               `json:"rememberSeconds"` // 再次唤出时保留上次输入的秒数
