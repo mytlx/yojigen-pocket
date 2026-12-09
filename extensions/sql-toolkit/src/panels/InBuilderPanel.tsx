@@ -499,10 +499,11 @@ export function InBuilderPanel({
                 </Btn>
               </div>
               <div class="sq-dup-tags">
-                {dupItems.map((d) => (
+                {dupItems.map((d, index) => (
                   <button
                     type="button"
                     key={d.value}
+                    style={{ "--i": String(index) }}
                     class="sq-dup-tag"
                     title={`出现 ${d.count} 次（剔除 ${d.removedCount} 次）· 点击复制`}
                     onClick={() => void ctx.copy(d.value, `已复制重复项：${d.value}`)}

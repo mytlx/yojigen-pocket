@@ -331,12 +331,13 @@ export function FavoritesPanel({
                 没有匹配的 SQL 收藏
               </div>
             ) : (
-              filtered.map((f) => {
+              filtered.map((f, index) => {
                 const vCount = extractSqlVariables(f.sql).length;
                 return (
                   <button
                     type="button"
                     key={f.id}
+                    style={{ "--i": String(index) }}
                     class={`sq-fav-item${active?.id === f.id && !editing ? " is-on" : ""}`}
                     onClick={() => {
                       setEditing(null);
@@ -419,8 +420,8 @@ export function FavoritesPanel({
           </div>
         </div>
 
-        {/* 右侧：编辑表单 或 动态变量实时渲染预览 */}
-        <div class="sq-pane">
+        {/* 右侧：编辑表单 或 动态变量实时渲染预览；换模板时整块淡入 */}
+        <div class="sq-pane sq-fav-detail" key={editing ? `edit:${editing.id || "new"}` : `view:${active?.id ?? ""}`}>
           {editing ? (
             <>
               <div class="sq-pane-head">

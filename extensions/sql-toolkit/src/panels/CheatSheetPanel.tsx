@@ -206,13 +206,14 @@ export function CheatSheetPanel({
             </Btn>
           </Empty>
         ) : (
-          items.map((item) => {
+          items.map((item, index) => {
             const singleSql = item.sqlByDialect[dialect];
             const isCollapsed = Boolean(collapsedIds[item.id]);
             return (
               <article
-                class="sq-cheat-card"
+                class={`sq-cheat-card${isCollapsed ? " is-collapsed" : ""}`}
                 key={item.id}
+                style={{ "--i": String(index) }}
                 onContextMenu={(e) => openCardContextMenu(e, item, dialect)}
               >
                 <div class="sq-cheat-head">
@@ -228,11 +229,7 @@ export function CheatSheetPanel({
                         {item.category === "ops" ? "运维急救" : "进阶语法"}
                       </span>
                       <span>{item.title}</span>
-                      {isCollapsed ? (
-                        <ChevronDown size={14} class="fx-hint" />
-                      ) : (
-                        <ChevronUp size={14} class="fx-hint" />
-                      )}
+                      <ChevronUp size={14} class="fx-hint" />
                     </div>
                     <p class="sq-cheat-desc">{item.summary}</p>
                     {item.tip && <p class="sq-cheat-tip">提示：{item.tip}</p>}
@@ -264,8 +261,9 @@ export function CheatSheetPanel({
                   </div>
                 </div>
 
-                {!isCollapsed &&
-                  (compareAll ? (
+                <div class={`sq-cheat-body${isCollapsed ? " is-collapsed" : ""}`} aria-hidden={isCollapsed}>
+                  <div>
+                  {compareAll ? (
                     <div class="sq-cheat-compare">
                       {DIALECTS.map((d) => {
                         const dSql = item.sqlByDialect[d.value];
@@ -296,7 +294,9 @@ export function CheatSheetPanel({
                       class="sq-cheat-code"
                       dangerouslySetInnerHTML={{ __html: highlightSQL(singleSql) }}
                     />
-                  ))}
+                  )}
+                  </div>
+                </div>
               </article>
             );
           })
