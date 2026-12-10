@@ -102,6 +102,33 @@ func (w *Windows) DragMove(ctx context.Context, dx, dy int) {
 	}
 }
 
+// ResizeStart 开始拖主窗口的边缘调整大小。主窗口平时跟随内容，不能由系统来调，所以由页面按着拖。
+func (w *Windows) ResizeStart(ctx context.Context) {
+	if win := mygo.CallerWindow(ctx); win != nil && win == w.a.panel {
+		w.a.dragMu.Lock()
+		w.a.resizeOrigin = win.Bounds()
+		w.a.dragMu.Unlock()
+		w.a.resizing.Store(true)
+	}
+}
+
+// ResizeMove 把拖着的那条边（n、s、e、w 或两个字母的角）移动 dx、dy。
+func (w *Windows) ResizeMove(ctx context.Context, edge string, dx, dy int) {
+	if win := mygo.CallerWindow(ctx); win != nil && win == w.a.panel && w.a.resizing.Load() {
+		w.a.dragMu.Lock()
+		origin := w.a.resizeOrigin
+		w.a.dragMu.Unlock()
+		win.SetBounds(dragEdge(origin, edge, dx, dy))
+	}
+}
+
+// ResizeCancel 放弃这次调整，主窗口回到原来的位置和大小。
+func (w *Windows) ResizeCancel(ctx context.Context) {
+	if win := mygo.CallerWindow(ctx); win != nil && win == w.a.panel && w.a.resizing.Load() {
+		w.a.endResize()
+	}
+}
+
 // ShowPanel 显示主窗口（从独立窗口回到搜索）。
 func (w *Windows) ShowPanel() { w.a.showPanel("") }
 

@@ -15,6 +15,72 @@ body {
   overflow: hidden;
 }
 
+/* 正在拖边缘：页面撑满窗口。 */
+.pk-panel.is-resizing {
+  width: 100vw;
+  height: 100vh;
+}
+.pk-panel.is-resizing > .pk-body {
+  flex: 1;
+  min-height: 0;
+}
+.pk-panel.is-resizing .pk-view-enter,
+.pk-panel.is-resizing .pk-feature {
+  height: 100%;
+}
+/* 边缘的拖动条（edges.tsx）。留得很窄，不挡右边的滚动条。 */
+.pk-edge {
+  --app-region: no-drag;
+  position: absolute;
+  z-index: 40;
+  touch-action: none;
+}
+.pk-edge.is-n,
+.pk-edge.is-s {
+  left: 16px;
+  right: 16px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.pk-edge.is-w,
+.pk-edge.is-e {
+  top: 16px;
+  bottom: 16px;
+  width: 4px;
+  cursor: ew-resize;
+}
+.pk-edge.is-nw,
+.pk-edge.is-ne,
+.pk-edge.is-sw,
+.pk-edge.is-se {
+  width: 16px;
+  height: 16px;
+}
+.pk-edge.is-nw,
+.pk-edge.is-se {
+  cursor: nwse-resize;
+}
+.pk-edge.is-ne,
+.pk-edge.is-sw {
+  cursor: nesw-resize;
+}
+.pk-edge[class*="is-n"] {
+  top: 0;
+}
+.pk-edge[class*="is-s"] {
+  bottom: 0;
+}
+.pk-edge.is-w,
+.pk-edge.is-nw,
+.pk-edge.is-sw {
+  left: 0;
+}
+.pk-edge.is-e,
+.pk-edge.is-ne,
+.pk-edge.is-se {
+  right: 0;
+}
+
 /* 液态玻璃的亮边：顶部一道高光，四周一圈细边。不挡点击。 */
 .pk-panel::after {
   content: "";

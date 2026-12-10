@@ -49,7 +49,8 @@ type DetachRequest struct {
 	Icon    string            `json:"icon,omitempty"`
 	Height  int               `json:"height,omitempty"`
 	Width   int               `json:"width,omitempty"`
-	Mode    string            `json:"mode,omitempty"` // stealth：摸鱼小窗
+	Mode    string            `json:"mode,omitempty"`    // stealth：摸鱼小窗
+	Resized bool              `json:"resized,omitempty"` // 拖主窗口的边缘调整了大小：独立窗口接在主窗口的位置上，大小也一样
 }
 
 // WindowInfo 是一个已分离的窗口。
@@ -92,6 +93,38 @@ func (r DetachRequest) key() string {
 // featureWidths 是需要更宽窗口的功能页分离出来时的宽度。
 var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "calc": 760, "wintools": 820, "macro": 980, "clicker": 820, "inputtest": 1000}
 
+// 独立窗口最小的宽和高。拖主窗口边缘时也只能缩到这么小。
+const detachedMinWidth, detachedMinHeight = 420, 300
+
+// dragEdge 算出拖动一条边（或一个角）之后的窗口位置：对面那条边不动。
+func dragEdge(r mygo.Rectangle, edge string, dx, dy int) mygo.Rectangle {
+	if strings.Contains(edge, "w") {
+		dx = min(dx, r.Width-detachedMinWidth)
+		r.X, r.Width = r.X+dx, r.Width-dx
+	} else if strings.Contains(edge, "e") {
+		r.Width = max(r.Width+dx, detachedMinWidth)
+	}
+	if strings.Contains(edge, "n") {
+		dy = min(dy, r.Height-detachedMinHeight)
+		r.Y, r.Height = r.Y+dy, r.Height-dy
+	} else if strings.Contains(edge, "s") {
+		r.Height = max(r.Height+dy, detachedMinHeight)
+	}
+	return r
+}
+
+// endResize 结束拖边缘：主窗口回到拖动之前的位置和大小，之后照常跟随内容。
+func (a *App) endResize() {
+	a.dragMu.Lock()
+	origin := a.resizeOrigin
+	a.dragMu.Unlock()
+	// 位置变化的通知可能晚一点才到：先记好该在哪，panelMoved 就不会当成用户挪动的。
+	a.expectedX.Store(int64(origin.X))
+	a.expectedY.Store(int64(origin.Y))
+	a.panel.SetBounds(origin)
+	a.resizing.Store(false)
+}
+
 // modulePages 是有独立页面的内置模块：模块 ID → 功能页的 ID。
 var modulePages = map[string]string{"calc": "features:calc", "clipboard": "features:clipboard", "files": "features:find"}
 
@@ -105,8 +138,15 @@ func (a *App) openModule(name string) {
 }
 
 func (a *App) detach(req DetachRequest) (int, error) {
+	if req.Resized && a.resizing.Load() {
+		defer a.endResize()
+	}
 	if req.Feature == "" && req.URL == "" {
 		return 0, errors.New("这个页面不能分离")
+	}
+	var bounds mygo.Rectangle // 不为空时，独立窗口放在这里
+	if req.Resized && a.resizing.Load() {
+		bounds = a.panel.Bounds()
 	}
 	key := req.key()
 	a.detachedMu.Lock()
@@ -115,6 +155,9 @@ func (a *App) detach(req DetachRequest) (int, error) {
 			a.detachedMu.Unlock()
 			if req.Input != "" || len(req.Args) > 0 {
 				_ = FeatureInput.Emit(d.win, FeatureInputEvent{Input: req.Input, Args: req.Args})
+			}
+			if bounds.Width > 0 {
+				d.win.SetBounds(bounds)
 			}
 			a.focusWindow(id)
 			a.hidePanel()
@@ -150,8 +193,8 @@ func (a *App) detach(req DetachRequest) (int, error) {
 		URL:       "/feature.html?" + q.Encode(),
 		Hidden:    true,
 		StateKey:  key,
-		MinWidth:  420,
-		MinHeight: 300,
+		MinWidth:  detachedMinWidth,
+		MinHeight: detachedMinHeight,
 	}
 	if req.Mode == "stealth" {
 		// 摸鱼小窗：无边框、透明、置顶、不进任务栏，看起来不像一个窗口。
@@ -181,6 +224,10 @@ func (a *App) detach(req DetachRequest) (int, error) {
 	a.detachedMu.Lock()
 	a.detached[id] = d
 	a.detachedMu.Unlock()
+	if bounds.Width > 0 {
+		win.SetBounds(bounds) // 记住的上次的位置和大小这次不用
+	}
+	shown := make(chan struct{})
 	win.OnReadyToShow(func() {
 		if req.Mode == "stealth" {
 			win.ShowInactive()
@@ -189,6 +236,7 @@ func (a *App) detach(req DetachRequest) (int, error) {
 			win.Focus()
 		}
 		a.windowsChanged()
+		close(shown)
 	})
 	win.OnClosed(func() {
 		a.detachedMu.Lock()
@@ -198,6 +246,13 @@ func (a *App) detach(req DetachRequest) (int, error) {
 	})
 	win.OnShow(a.windowsChanged)
 	win.OnHide(a.windowsChanged)
+	if bounds.Width > 0 {
+		// 独立窗口显示出来再收起主窗口，看起来就是同一个窗口。
+		select {
+		case <-shown:
+		case <-time.After(3 * time.Second):
+		}
+	}
 	a.hidePanel()
 	a.updatePolicy()
 	return id, nil

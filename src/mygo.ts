@@ -323,6 +323,8 @@ export interface DetachRequest {
   width?: number;
   /** stealth：摸鱼小窗 */
   mode?: string;
+  /** 拖主窗口的边缘调整了大小：独立窗口接在主窗口的位置上，大小也一样 */
+  resized?: boolean;
 }
 
 export interface DictResult {
@@ -1323,6 +1325,12 @@ export const Windows = {
   list: bind<[], WindowInfo[]>("Windows.List", () => []),
   /** Resize 调整调用者所在窗口的内容大小（摸鱼小窗按行数变高变矮）。 */
   resize: bind<[number, number], void>("Windows.Resize", (width: number, height: number) => [width, height]),
+  /** ResizeCancel 放弃这次调整，主窗口回到原来的位置和大小。 */
+  resizeCancel: bind<[], void>("Windows.ResizeCancel", () => []),
+  /** ResizeMove 把拖着的那条边（n、s、e、w 或两个字母的角）移动 dx、dy。 */
+  resizeMove: bind<[string, number, number], void>("Windows.ResizeMove", (edge: string, dx: number, dy: number) => [edge, dx, dy]),
+  /** ResizeStart 开始拖主窗口的边缘调整大小。主窗口平时跟随内容，不能由系统来调，所以由页面按着拖。 */
+  resizeStart: bind<[], void>("Windows.ResizeStart", () => []),
   /** ShowPanel 显示主窗口（从独立窗口回到搜索）。 */
   showPanel: bind<[], void>("Windows.ShowPanel", () => []),
 } as const;

@@ -345,7 +345,7 @@ func (a *App) placePanel(cfg *store.Config) {
 
 // panelMoved 在主窗口位置变化时调用：是用户拖的，就记下来。
 func (a *App) panelMoved() {
-	if a.panel == nil || !a.panel.IsVisible() {
+	if a.panel == nil || !a.panel.IsVisible() || a.resizing.Load() {
 		return
 	}
 	x, y := a.panel.Position()

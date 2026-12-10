@@ -7,6 +7,7 @@ import { featureIcons, featureTitles } from "../features/meta";
 import { Icon, PocketLogo } from "../shared/icons";
 import { applyAppearance, applyUserStyles, keyLabel } from "../shared/theme";
 import { ActionPanel } from "./actions";
+import { ResizeEdges } from "./edges";
 import { Results, Home } from "./results";
 import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
@@ -37,6 +38,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [modHeld, setModHeld] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resizing, setResizing] = useState(false); // 正在拖窗口边缘：页面撑满窗口，而不是窗口跟随页面
   const [entering, setEntering] = useState(0); // 每次唤出时换一个值，触发弹入动画
   // 带入的一块内容（选中的文字、刚复制或粘贴的文字、图片、文件）。它和输入的文字分开：
   // 块后面输入的是「用哪个功能处理它」。内容本身留在后端，这里只有显示用的信息。
@@ -150,18 +152,23 @@ export function App() {
 
   const detachable = (v: ActiveView | null) => !!v && (v.type === "feature" || (v.type === "panel" && !!v.url));
 
-  const detachView = useCallback(() => {
+  const detachView = useCallback((resized = false) => {
     const v = latestView.current;
     if (!v || !detachable(v)) return;
     void Windows.detach({
+      resized,
       feature: v.feature, input: featureInput.current ?? v.input, args: { ...v.args, ...featureDetachArgs.current?.() }, url: v.url, plugin: v.plugin,
       title: v.title ?? "", icon: v.icon, height: v.height,
     }).then(
       () => {
         execChannel.current?.close();
         setView(null);
+        setResizing(false);
       },
-      (err: Error) => showToast(err.message, true),
+      (err: Error) => {
+        setResizing(false);
+        showToast(err.message, true);
+      },
     );
   }, [showToast]);
 
@@ -462,6 +469,10 @@ export function App() {
     if (!el) return;
     let last = "";
     const report = () => {
+      if (el.classList.contains("is-resizing")) {
+        last = "";
+        return;
+      }
       const w = Math.ceil(el.offsetWidth);
       const h = Math.ceil(el.offsetHeight);
       const key = `${w}x${h}`;
@@ -653,7 +664,7 @@ export function App() {
     open: (feature, featureInput, args) =>
       setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" }),
     close: closeView,
-    detach: detachView,
+    detach: () => detachView(),
     detachKey,
     remember: (value, detachArgs) => {
       featureInput.current = value;
@@ -690,7 +701,7 @@ export function App() {
   }, [current]);
 
   return (
-    <div ref={panel} class={`pk-panel${actionsOpen ? " has-actions" : ""}`} onKeyDownCapture={onKeyDown} onKeyDown={onBubbleKeyDown}>
+    <div ref={panel} class={`pk-panel${actionsOpen ? " has-actions" : ""}${resizing ? " is-resizing" : ""}`} onKeyDownCapture={onKeyDown} onKeyDown={onBubbleKeyDown}>
       <header class="pk-header">
         {view ? (
           <button class="pk-back" title="返回（Esc）" onClick={closeView}>
@@ -745,7 +756,7 @@ export function App() {
         <div class="pk-header-right">
           {(busy || view?.streaming) && <span class="pk-spinner" aria-label="正在处理" />}
           {detachable(view) && (
-            <button class="pk-ghost pk-detach" title={`分离成独立窗口（${detachLabel.join(" ")}）`} onClick={detachView}>
+            <button class="pk-ghost pk-detach" title={`分离成独立窗口（${detachLabel.join(" ")}）\n拖动窗口边缘调整大小，也会分离`} onClick={() => detachView()}>
               <PictureInPicture2 size={17} strokeWidth={1.8} />
             </button>
           )}
@@ -760,7 +771,7 @@ export function App() {
       <div class="pk-body" ref={list}>
         {view ? (
           <div class="pk-view-enter" key={`${view.type}-${view.feature ?? view.title}-${viewNonce.current}`}>
-            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} featureCtx={featureCtx} />
+            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} featureCtx={featureCtx} fill={resizing} />
           </div>
         ) : isHome ? (
           <Home
@@ -791,6 +802,8 @@ export function App() {
           <ActionPanel key={current.id} item={current} mac={keys.mac} at={actionsAt} onRun={(index) => execute(current.id, index)} onClose={closeActions} />
         )}
       </div>
+
+      {detachable(view) && <ResizeEdges onStart={() => setResizing(true)} onDone={() => detachView(true)} onCancel={() => setResizing(false)} />}
 
       <footer class={`pk-footer${confirm ? " is-confirm" : ""}`}>
         {confirm ? (

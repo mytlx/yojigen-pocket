@@ -37,13 +37,13 @@ var trayIconColor []byte
 
 // App 把引擎、窗口和系统能力粘在一起。
 type App struct {
-	log        *appLogger // 测试用自己的日志；正式运行时为空，用全局的 appLog
-	paths      store.Paths
-	config     *store.ConfigStore
-	usage      *store.Usage
-	engine     *core.Engine
-	host       *host
-	version    string
+	log     *appLogger // 测试用自己的日志；正式运行时为空，用全局的 appLog
+	paths   store.Paths
+	config  *store.ConfigStore
+	usage   *store.Usage
+	engine  *core.Engine
+	host    *host
+	version string
 
 	apps      *providers.Apps
 	clipboard *providers.Clipboard
@@ -89,6 +89,9 @@ type App struct {
 	blurGrace  atomic.Int64 // 这个时间点之前失去焦点不隐藏（截图结束后系统会把焦点还给之前的应用）
 	dragMu     sync.Mutex
 	dragOrigin map[int]mygo.Point
+	// 正在拖主窗口的边缘调整大小：期间的位置不算用户挪动了主窗口。
+	resizing     atomic.Bool
+	resizeOrigin mygo.Rectangle // 由 dragMu 保护
 
 	queryMu     sync.Mutex
 	queryCancel context.CancelFunc
@@ -488,7 +491,7 @@ const (
 // macOS 上不可调整大小的窗口 isZoomed 恒为真，mygo 会把它当成最大化而不再跟随。
 // 窗口的左上角保持不动，内容变化时输入框不会跳。
 func (a *App) resizePanel(width, height int) {
-	if a.panel == nil || width <= 0 || height <= 0 {
+	if a.panel == nil || width <= 0 || height <= 0 || a.resizing.Load() {
 		return
 	}
 	x, y := a.panel.Position()
@@ -519,6 +522,9 @@ func (a *App) showPanelWith(query string, activate bool) {
 		return
 	}
 	cfg := a.config.Get()
+	if a.resizing.Load() { // 拖边缘拖到一半被收起来了
+		a.endResize()
+	}
 	platform.CaptureFront()
 
 	payload := a.pendingPayload.Swap(nil)
