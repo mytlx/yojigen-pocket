@@ -575,12 +575,13 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, var(--jx-exp-top)) 10px minmax(0, var(--jx-exp-bottom));
 }
+/* 详情收起时没有分隔条，只剩两行：节点树占满，底下留一条标题栏，点它就能展开。 */
 .jx-explorer.is-folded {
-  grid-template-rows: minmax(0, 1fr) 0 42px;
-  row-gap: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  row-gap: 10px;
 }
-.jx-explorer.is-folded > .jx-inspector {
-  margin-top: 10px;
+.jx-inspector.is-folded {
+  cursor: pointer;
 }
 
 /* ---------- 玻璃卡片 ---------- */
@@ -871,6 +872,43 @@
   background: transparent;
   color: var(--jx-accent);
   font-weight: 650;
+}
+.jx-editor .cm-foldGutter .cm-gutterElement {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  padding: 0;
+  cursor: pointer;
+}
+.jx-fold-mark {
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  opacity: 0.9;
+  transform: translateX(-1px) rotate(-45deg);
+  transition: opacity var(--dur-fast), transform var(--dur-fast);
+}
+.jx-fold-mark.is-open {
+  opacity: 0.45;
+  transform: translateY(-1.5px) rotate(45deg);
+}
+.jx-editor .cm-gutterElement:hover > .jx-fold-mark {
+  color: var(--jx-accent);
+  opacity: 1;
+}
+.jx-editor .jx-fold-chip {
+  margin: 0 3px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--jx-key);
+  font: 500 0.86em/1.5 var(--font-ui);
+  cursor: pointer;
+}
+.jx-editor .jx-fold-chip:hover {
+  background: rgba(var(--accent-rgb), 0.22);
 }
 .jx-editor .cm-cursor {
   border-left: 2px solid var(--jx-accent);

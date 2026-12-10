@@ -59,6 +59,7 @@ import { DevTools } from "../mygo";
 import { formatBytes } from "./ui";
 import { Splitter } from "./json/splitter";
 import { Output } from "./json/output";
+import { folding, foldEverything, unfoldEffects, unfoldEverything } from "./json/folding";
 import {
   SlidingModes,
   SlidingScope,
@@ -491,6 +492,7 @@ function Workspace({
         doc: tab.initial,
         extensions: [
           lineNumbers(),
+          folding(),
           highlightActiveLineGutter(),
           history(),
           keymap.of([...historyKeymap, ...defaultKeymap]),
@@ -783,6 +785,7 @@ function Workspace({
     v.dispatch({
       selection: { anchor: a, head: b },
       effects: [
+        ...unfoldEffects(v.state, a, b),
         EditorView.scrollIntoView(a, { y: "center" }),
         setFlashEffect.of(a),
       ],
@@ -1053,6 +1056,24 @@ function Workspace({
                   <Sparkles size={13} />
                 </button>
               )}
+              <button
+                type="button"
+                title="收起全部括号（Ctrl + Alt + [）"
+                disabled={!text.trim()}
+                onClick={() => {
+                  if (editor.current && !foldEverything(editor.current)) ctx.toast("没有可以收起的括号");
+                }}
+              >
+                <ChevronsDownUp size={13} />
+              </button>
+              <button
+                type="button"
+                title="展开全部括号（Ctrl + Alt + ]）"
+                disabled={!text.trim()}
+                onClick={() => editor.current && unfoldEverything(editor.current)}
+              >
+                <ChevronsUpDown size={13} />
+              </button>
               <button
                 type="button"
                 title="清空源码"
@@ -1327,6 +1348,10 @@ function Workspace({
               class={
                 "jx-card jx-inspector" + (collapsed ? " is-folded" : "")
               }
+              onClick={(e) => {
+                // 收起以后整条都能点开，不用去找那个小箭头。
+                if (collapsed && !(e.target as HTMLElement).closest("button")) collapse(false);
+              }}
             >
               <header class="jx-card-head">
                 <span class="jx-head-icon is-detail">
@@ -1383,7 +1408,7 @@ function Workspace({
                   )}
                   <button
                     type="button"
-                    title={collapsed ? "展开节点详情" : "折叠节点详情"}
+                    title={collapsed ? "展开节点详情" : "收起节点详情"}
                     onClick={() => collapse(!collapsed)}
                   >
                     {collapsed ? (
