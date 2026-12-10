@@ -18,6 +18,18 @@ export interface SpeakOptions {
   onNote?: (note: string) => void;
 }
 
+let prepared = 0;
+
+/**
+ * 马上可能要朗读了：先把语音服务连好。建立连接常常要好几秒，真正合成不到一秒。
+ * 只建立连接，不发送文字；用的引擎不需要时什么都不做。
+ */
+export function prepareSpeech() {
+  if (Date.now() - prepared < 10_000) return;
+  prepared = Date.now();
+  void Speech.prepare().catch(() => undefined);
+}
+
 /** 停止当前的朗读。 */
 export function stopSpeaking() {
   token++;

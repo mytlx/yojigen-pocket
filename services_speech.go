@@ -42,11 +42,15 @@ func (s *Speech) Plan(text, lang string) SpeechPlan {
 	if text == "" {
 		return SpeechPlan{}
 	}
-	if s.a.config.Get().Speech.Sentence == tts.System && !(lang == "en" && tts.IsWord(text)) {
+	engine := s.a.config.Get().Speech.Sentence
+	if engine == tts.System && !(lang == "en" && tts.IsWord(text)) {
 		return SpeechPlan{Segments: []string{text}} // 系统语音自己能读长文本，不用切
 	}
-	return SpeechPlan{Segments: tts.Split(text, segmentBytes)}
+	return SpeechPlan{Segments: tts.Split(text, segmentBytes, engine == tts.OpenAI || engine == tts.Kokoro)}
 }
+
+// Prepare 为接下来可能的朗读提前连好语音服务，点了喇叭马上就能出声。只连接，不发送文字。
+func (s *Speech) Prepare() { tts.Warm(s.a.config.Get().Speech, s.a.paths.Data) }
 
 func (s *Speech) options() tts.Options {
 	return tts.Options{

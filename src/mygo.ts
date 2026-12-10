@@ -1523,6 +1523,8 @@ export const Speech = {
   installCommand: bind<[], string>("Speech.InstallCommand", () => []),
   /** Plan 把要朗读的文字切成段。 */
   plan: bind<[string, string], SpeechPlan>("Speech.Plan", (text: string, lang: string) => [text, lang]),
+  /** Prepare 为接下来可能的朗读提前连好语音服务，点了喇叭马上就能出声。只连接，不发送文字。 */
+  prepare: bind<[], void>("Speech.Prepare", () => []),
   /** ResetProfile 回到内置的连接参数。 */
   resetProfile: bind<[], SpeechStatus>("Speech.ResetProfile", () => []),
   /** SetKey 保存语音接口的密钥（存在系统钥匙串里）；传空字符串是删除。 */
