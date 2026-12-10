@@ -762,6 +762,7 @@ export interface Permissions {
   fetch?: string[];
   runner?: boolean;
   files?: boolean;
+  reminders?: boolean;
 }
 
 export interface Phrase {

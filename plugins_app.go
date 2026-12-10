@@ -119,6 +119,9 @@ func (h *pluginHost) call(ctx context.Context, id, tool, method string, raw []an
 	if name, isPeer := strings.CutPrefix(method, "peer."); isPeer {
 		return h.peerCall(m, id, name, args, win)
 	}
+	if name, ok := strings.CutPrefix(method, "reminders."); ok {
+		return h.reminderCall(m, id, tool, name, args)
+	}
 	if name, isFS := strings.CutPrefix(method, "fs."); isFS {
 		return h.fs(ctx, m, id, name, args, win)
 	}
@@ -1045,6 +1048,9 @@ func (e *Extensions) Uninstall(id string, removeData bool) error {
 	if err := os.RemoveAll(filepath.Join(a.paths.Plugins, id)); err != nil {
 		return err
 	}
+	if a.reminders != nil {
+		a.reminders.Remove(id) // 重装后打开一次页面会重新登记
+	}
 	if removeData {
 		_ = os.Remove(a.pluginStoragePath(id))
 		_ = os.RemoveAll(filepath.Join(a.paths.Data, "plugins", id+"-files"))
@@ -1086,6 +1092,9 @@ func (e *Extensions) SetEnabled(id string, enabled bool) error {
 	e.reload()
 	if enabled {
 		a.pluginHost.restoreFloats()
+		if a.reminders != nil {
+			a.reminders.Check()
+		}
 	}
 	return nil
 }

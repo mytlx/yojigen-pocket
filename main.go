@@ -82,6 +82,9 @@ func main() {
 		if a.dict != nil {
 			a.dict.Close()
 		}
+		if a.reminders != nil {
+			a.reminders.Stop()
+		}
 		if a.pluginHost != nil {
 			a.pluginHost.stopAll() // 扩展的后端进程不能留在后台
 		}

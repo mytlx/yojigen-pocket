@@ -28,6 +28,12 @@ func init() {
 	providers.ForceFeatures["wintools"] = true // 在 macOS 上也能测 Windows 工具页的搜索
 	bindExtra = func(a *App) { mygo.Bind(&E2E{a: a}) }
 	secrets = &memorySecrets{m: map[string][]byte{}}
+	showReminder = func(id, title, body string) {
+		shownReminders.mu.Lock()
+		defer shownReminders.mu.Unlock()
+		shownReminders.ids = append(shownReminders.ids, id)
+		shownReminders.log = append(shownReminders.log, title+"｜"+body)
+	}
 	hostsSetup = func(a *App, m *hosts.Manager) {
 		m.Path, m.Elevated, m.Flush = filepath.Join(a.paths.Data, "fake-hosts"), fakeAuth, func() {}
 		_ = os.MkdirAll(a.paths.Data, 0o755)
@@ -63,6 +69,27 @@ func (h *hostsAuth) Grant(path string, allow bool) error {
 		return os.Chmod(path, 0o644)
 	}
 	return os.Chmod(path, 0o444)
+}
+
+var shownReminders struct {
+	mu  sync.Mutex
+	ids []string
+	log []string
+}
+
+// Reminders 返回弹过的提醒（测试里只记录，不真的弹通知）。
+func (e *E2E) Reminders() []string {
+	shownReminders.mu.Lock()
+	defer shownReminders.mu.Unlock()
+	return append([]string{}, shownReminders.log...)
+}
+
+// ClickReminder 当作点了第 i 条提醒的通知。
+func (e *E2E) ClickReminder(i int) {
+	shownReminders.mu.Lock()
+	id := shownReminders.ids[i]
+	shownReminders.mu.Unlock()
+	e.a.openReminder(id)
 }
 
 // HostsAuth 设置假授权框接不接受，返回到现在为止弹过几次。

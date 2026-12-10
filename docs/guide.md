@@ -455,6 +455,7 @@ internal/translate   翻译：大模型、有道智云、百度翻译，按优�
 internal/hosts       hosts 方案：合并、写入、备份、按需授权
 internal/dict        离线词典：下载、整理成按词查的文件、查词
 internal/ocr         文字识别：macOS Vision、Windows.Media.Ocr、大模型
+internal/reminders   替扩展保管定时提醒，到点通知
 internal/reader      摸鱼阅读的书库：txt / epub 导入、章节、进度
 internal/workspace   限定在一个目录里的文件库（扩展的文件接口用它）
 internal/runner      运行和格式化代码（扩展的 runner 接口）

@@ -23,6 +23,7 @@ import (
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/reader"
+	"yojigen-pocket/internal/reminders"
 	"yojigen-pocket/internal/scripts"
 	"yojigen-pocket/internal/seed"
 	"yojigen-pocket/internal/store"
@@ -70,6 +71,7 @@ type App struct {
 	payloads          payloadStore
 	auto              *autoEngine
 	pluginHost        *pluginHost
+	reminders         *reminders.Scheduler
 	media             *mediaServer
 	calcHistory       *calcHistory
 	wintools          *providers.WinTools
@@ -146,6 +148,7 @@ func (a *App) ready() {
 	a.createPanel(cfg)
 	a.createTray()
 	a.pluginHost.restoreFloats()
+	a.startReminders()
 	a.applyHotkeys(cfg)
 	a.watchHome(ctx)
 	mygo.Theme.OnUpdated(func() { ThemeChanged.Broadcast(mygo.Theme.IsDark()) })

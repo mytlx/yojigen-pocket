@@ -55,6 +55,7 @@ plugins/hello/
 它和内置的「颜色转换」重复，已经不再预装；目录里还有的话可以直接卸载。）
 
 要用构建工具（TypeScript、Preact、打包依赖），参考仓库里的 `extensions/`：每个子目录是一个扩展，
+| `data/plugins/<id>-reminders.json` | 登记了、还没到点的定时提醒 |
 `bun run build:ext` 会逐个构建并打成 `build/extensions/<id>-<版本>.zip`（加参数可单独打某个，如 `bun tools/build-extensions.ts editors`）。
 `extensions/sdk/pocket.ts` 是宿主接口的类型定义。
 
@@ -98,7 +99,8 @@ plugins/hello/
     "dirs": ["notes"],                 // 用户目录下可以读写的文件夹（不能是 commands、plugins、data 等保留名）
     "fetch": ["api.example.com"],      // 可以代为请求的主机；"*" 表示任意公网主机（内网地址始终拒绝）
     "runner": true,                    // 运行和格式化代码
-    "files": true                      // 弹出系统对话框让用户选文件、另存为
+    "files": true,                     // 弹出系统对话框让用户选文件、另存为
+    "reminders": true                  // 登记定时提醒，工具没开着时也会到点通知（API 3）
   },
 
   // 可选：带一个外部进程，见“外部进程”一节
@@ -151,6 +153,7 @@ plugins/hello/
 
 协议是标准输入输出上的 JSON，一行一条：
 
+| `pocket.reminders.set(list)`、`pocket.reminders.list()` | 定时提醒（API 3）。`set` 每次给出全部提醒 `[{ id, at, title, body }]`（`at` 是毫秒时间戳），换掉之前登记的；已经过去的不收。宿主负责保管和到点通知，页面关着、应用重启、电脑睡眠之后都会补上（错过超过三天的不再补）。点通知会打开登记它的工具，`args.reminder` 是那条的 id |
 ```
 → {"id":1,"method":"sum","params":[1,2]}
 ← {"id":1,"result":3}

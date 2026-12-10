@@ -37,6 +37,7 @@ function permissionText(perm?: Permissions): string[] {
   if (perm.fetch?.length) out.push(perm.fetch.includes("*") ? "访问任意网站" : `访问 ${perm.fetch.join("、")}`);
   if (perm.runner) out.push("运行和格式化代码");
   if (perm.peer) out.push("点对点直传：监听端口与 UDP 打洞，发送所选文件并接收对方文件");
+  if (perm.reminders) out.push("到点弹出提醒，工具没开着时也会");
   if (perm.files) out.push("打开、另存你选择的文件");
   return out;
 }

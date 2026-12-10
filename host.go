@@ -306,7 +306,7 @@ const pluginRuntime = `(() => {
   // Ctrl + 滚轮：WebView 默认会缩放整个页面，拦掉。扩展想用它调字号可以自己处理这个事件。
   window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
   const pocket = (window.pocket = {
-    api: 2,
+    api: 3,
     context: null,
     ready,
     call,
@@ -368,6 +368,10 @@ const pluginRuntime = `(() => {
       dragMove: (dx, dy) => call("window.dragMove", dx, dy),
       setAlwaysOnTop: (on) => call("window.setAlwaysOnTop", !!on),
       close: () => call("window.close"),
+    },
+    reminders: {
+      set: (list) => call("reminders.set", list),
+      list: () => call("reminders.list"),
     },
     backend: {
       call: (method, ...params) => call("backend.call", method, ...params),

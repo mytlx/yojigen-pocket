@@ -23,7 +23,7 @@ import (
 // 相当于只有一个工具。
 
 // APIVersion 是当前的扩展接口版本。清单里写的 api 比它大时，这个扩展不会被加载。
-const APIVersion = 2
+const APIVersion = 3
 
 // Manifest 是 plugin.json。
 type Manifest struct {
@@ -91,6 +91,8 @@ type Permissions struct {
 	Runner bool `json:"runner,omitempty"`
 	// Files 允许弹出系统的“打开 / 另存为”对话框，读写用户选的那个文件。
 	Files bool `json:"files,omitempty"`
+	// Reminders 允许登记定时提醒，页面没开着时到点也会通知。
+	Reminders bool `json:"reminders,omitempty"`
 }
 
 // BackendDef 是扩展自带的后端程序。
