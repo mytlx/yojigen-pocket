@@ -1,0 +1,336 @@
+/* 文件格式分析 */
+.ft-page,
+.ft-empty {
+  --ft-warn: #b45309;
+  --ft-warn-bg: rgba(217, 119, 6, 0.12);
+  --ft-ok-bg: rgba(24, 134, 75, 0.11);
+}
+:root[data-theme="dark"] .ft-page {
+  --ft-warn: #fbbf24;
+  --ft-ok-bg: rgba(79, 209, 139, 0.13);
+}
+.ft-empty {
+  align-items: center;
+  justify-content: center;
+}
+.ft-empty p {
+  max-width: 440px;
+  line-height: 1.7;
+}
+.ft-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.has-list .ft-body {
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+}
+
+/* 文件列表 */
+.ft-list {
+  min-height: 0;
+  overflow: auto;
+  padding: 4px;
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  outline: none;
+}
+.ft-list:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.ft-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.ft-item:hover {
+  background: var(--hover);
+}
+.ft-item.is-selected {
+  background: var(--sel);
+}
+.ft-item > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-3);
+}
+.ft-item.is-ok > svg {
+  color: var(--ok);
+}
+.ft-item.is-warn > svg {
+  color: var(--ft-warn);
+}
+.ft-item > span {
+  flex: 1;
+  min-width: 0;
+}
+.ft-item b,
+.ft-item small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ft-item b {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.ft-item small {
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+/* 一个文件的结果 */
+.ft-detail {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ft-detail > * {
+  flex: none;
+}
+.ft-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ft-name {
+  flex: 1;
+  min-width: 0;
+}
+.ft-name b,
+.ft-name span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ft-name b {
+  font-size: 14px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ft-name span {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.ft-verdict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  min-height: 44px;
+  padding: 7px 8px 7px 12px;
+  border-radius: var(--radius-control);
+  background: var(--well);
+  font-size: 13.5px;
+  font-weight: 500;
+  animation: q-fade-up var(--dur) var(--ease-out);
+}
+.ft-verdict > span {
+  flex: 1;
+  min-width: 180px;
+  line-height: 1.5;
+}
+.ft-verdict > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.ft-verdict.is-ok {
+  background: var(--ft-ok-bg);
+}
+.ft-verdict.is-ok > svg {
+  color: var(--ok);
+}
+.ft-verdict.is-warn {
+  background: var(--ft-warn-bg);
+}
+.ft-verdict.is-warn > svg {
+  color: var(--ft-warn);
+}
+.ft-detail h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 2px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ft-detail h4 small {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.ft-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+}
+
+/* 可能的格式 */
+.ft-cands,
+.ft-info,
+.ft-hex {
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+.ft-cand {
+  display: flex;
+  gap: 14px;
+  padding: 8px 12px;
+}
+.ft-cand + .ft-cand {
+  border-top: 0.5px solid var(--line);
+}
+.ft-score {
+  flex: none;
+  width: 56px;
+  padding-top: 1px;
+}
+.ft-score b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.is-best .ft-score b {
+  color: var(--text);
+}
+.ft-score i {
+  display: block;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: linear-gradient(var(--text-3), var(--text-3)) left / var(--w) 100% no-repeat, var(--well);
+}
+.is-best .ft-score i {
+  background: linear-gradient(var(--accent), var(--accent)) left / var(--w) 100% no-repeat, var(--well);
+}
+.ft-what {
+  flex: 1;
+  min-width: 0;
+}
+.ft-what > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+.ft-what b {
+  margin-right: 2px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.is-best .ft-what b {
+  font-weight: 600;
+}
+.ft-what code {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--well);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 17px;
+  color: var(--text-2);
+}
+.ft-what code.is-on {
+  background: var(--sel);
+  color: var(--text);
+}
+.ft-what small {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.ft-what p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* 文件信息 */
+.ft-info {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 18px;
+  margin: 0;
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+.ft-info > div {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.ft-info > .is-wide {
+  grid-column: 1 / -1;
+}
+.ft-info dt {
+  flex: none;
+  color: var(--text-2);
+}
+.ft-info dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* 文件开头的字节 */
+.ft-hex {
+  padding: 9px 12px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 19px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ft-hex > div {
+  display: flex;
+  gap: 12px;
+  width: max-content;
+}
+.ft-hex b {
+  font-weight: 400;
+}
+.ft-hex i {
+  font-style: normal;
+  color: var(--text-3);
+}
+.ft-hex span {
+  display: grid;
+  grid-template-columns: repeat(16, 18px);
+}
+.ft-hex em {
+  font-style: normal;
+  color: var(--text-2);
+}
+.ft-hex .is-hit {
+  background: var(--sel);
+  color: var(--text);
+  font-weight: 600;
+}

@@ -63,6 +63,8 @@ func FeatureDefs() []*FeatureDef {
 			Scope:    &core.Scope{ID: "clipboard", Title: "剪贴板历史", Icon: "svg:clipboard", Placeholder: "搜索剪贴板历史…"}},
 		{ID: "find", Title: "高级搜索", Icon: "svg:search", Category: "效率工具", Desc: "按类型筛选文件，预览内容和属性；装了 Everything 时用它搜全盘",
 			Keywords: []string{"find", "search", "gjss", "wjss", "everything", "本地搜索", "文件搜索", "高级搜索", "搜索"}},
+		{ID: "filetype", Title: "文件格式分析", Icon: "svg:file-search", Category: "效率工具", Desc: "看内容判断文件到底是什么格式，扩展名不对的可以一键改正",
+			Keywords: []string{"filetype", "format", "wjgs", "gsfx", "geshi", "格式", "文件格式", "格式分析", "文件类型", "扩展名", "后缀"}},
 		{ID: "wintools", Title: "Windows 工具", Icon: "svg:wrench", Category: "效率工具", Desc: "常用的控制面板项和管理工具（.cpl / .msc），按名字或说明搜索", OS: "windows",
 			Keywords: []string{"wt", "wintools", "cpl", "msc", "控制面板", "管理工具", "系统工具"}},
 		{ID: "clicker", Title: "鼠标连点器", Icon: "svg:mouse-click", Category: "效率工具", Desc: "按设定的间隔自动点击：单击、双击、长按，定次数或定时长，间隔可以随机",

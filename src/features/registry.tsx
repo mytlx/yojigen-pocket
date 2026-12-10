@@ -16,6 +16,7 @@ import { ReaderTool } from "./reader";
 import { CalcTool } from "./calc";
 import { ClipboardTool } from "./clipboard";
 import { FindTool } from "./find";
+import { FileTypeTool } from "./filetype";
 import { WinToolsPage } from "./wintools";
 import { ClickerTool } from "./clicker";
 import { MacroTool } from "./macro";
@@ -32,6 +33,7 @@ export const features: Record<string, { component: FunctionComponent<FeatureProp
   calc: { component: CalcTool, height: 440 },
   clipboard: { component: ClipboardTool, height: 480 },
   find: { component: FindTool, height: 540 },
+  filetype: { component: FileTypeTool, height: 540 },
   wintools: { component: WinToolsPage, height: 500 },
   hosts: { component: HostsTool, height: 520 },
   json: { component: JsonTool, height: 480 },

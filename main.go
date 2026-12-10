@@ -36,6 +36,7 @@ func main() {
 	mygo.Bind(&Screenshot{a: a})
 	mygo.Bind(&Library{a: a})
 	mygo.Bind(&DevTools{a: a})
+	mygo.Bind(&FileTypes{a: a})
 	mygo.Bind(&Catalog{a: a})
 	mygo.Bind(&Finder{a: a})
 	mygo.Bind(&Calc{a: a})

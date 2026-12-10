@@ -127,6 +127,15 @@ export interface CalcLine {
   name?: string;
 }
 
+export interface Candidate {
+  name: string;
+  kind: string;
+  exts: string[];
+  mime: string;
+  score: number;
+  why: string;
+}
+
 /** CatalogItem 是道具库里的一项。 */
 export interface CatalogItem {
   id: string;
@@ -327,6 +336,11 @@ export interface DetachRequest {
   resized?: boolean;
 }
 
+export interface Detail {
+  label: string;
+  value: string;
+}
+
 export interface DictResult {
   query: string;
   kind: string;
@@ -515,6 +529,21 @@ export interface FinderKind {
 export interface Form {
   name: string;
   word: string;
+}
+
+/** FormatBatch 是一批文件的分析结果。 */
+export interface FormatBatch {
+  files: FormatResult[];
+  /** 太多了，没有分析的 */
+  skipped: number;
+}
+
+/** FormatResult 是一个文件的分析结果；读不了时只有错误。 */
+export interface FormatResult {
+  path: string;
+  name: string;
+  report: Report | null;
+  error: string;
 }
 
 export interface Group {
@@ -844,6 +873,22 @@ export interface ReaderConfig {
   stealthOpacity: number;
   stealthLines: number;
   autoPageSecs: number;
+}
+
+export interface Report {
+  path: string;
+  name: string;
+  dir: string;
+  ext: string;
+  size: number;
+  modified: string;
+  verdict: string;
+  summary: string;
+  suggest: string;
+  candidates: Candidate[];
+  details: Detail[];
+  head: string;
+  marks: number[][];
 }
 
 export interface Request {
@@ -1496,6 +1541,20 @@ export const DevTools = {
   hashPath: bind<[string], FileHash | null>("DevTools.HashPath", (path: string) => [path]),
   /** SaveText 让用户选择开发工具结果的保存位置。 */
   saveText: bind<[string, string], boolean>("DevTools.SaveText", (name: string, content: string) => [name, content]),
+} as const;
+
+/** FileTypes 是「文件格式分析」的服务。 */
+export const FileTypes = {
+  /** Analyze 分析一批文件。文件夹换成它里面的文件，不往更深处走。 */
+  analyze: bind<[string[]], FormatBatch>("FileTypes.Analyze", (paths: string[]) => [paths]),
+  /** Count 是特征库里的格式数。 */
+  count: bind<[], number>("FileTypes.Count", () => []),
+  /** Pick 让用户选择文件。 */
+  pick: bind<[], string[]>("FileTypes.Pick", () => []),
+  /** Rename 把文件的扩展名改成 ext，返回新的路径。 */
+  rename: bind<[string, string], string>("FileTypes.Rename", (path: string, ext: string) => [path, ext]),
+  /** Restore 把改过的名字改回去。 */
+  restore: bind<[string, string], void>("FileTypes.Restore", (path: string, original: string) => [path, original]),
 } as const;
 
 /** Catalog 是「道具库」窗口的服务。 */

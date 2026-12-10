@@ -463,10 +463,18 @@ func TestFeaturesSearchPayloadImage(t *testing.T) {
 	if got := f.SearchPayload(context.Background(), payloadReq("save"), img); len(got) != 1 || got[0].Title != "保存图片到文件" {
 		t.Errorf("按关键词过滤：%v", titlesOf(got))
 	}
-	// 只带了一个图片文件，也当图片处理；另外可以算文件哈希。
+	// 只带了一个图片文件，也当图片处理；另外可以算文件哈希、分析格式。
 	file := &core.Payload{Kind: core.PayloadFiles, Files: []string{"/tmp/b.JPG"}}
-	if got := strings.Join(titlesOf(f.SearchPayload(context.Background(), payloadReq(""), file)), "|"); got != "识别图片里的文字|哈希计算|保存图片到文件" {
+	if got := strings.Join(titlesOf(f.SearchPayload(context.Background(), payloadReq(""), file)), "|"); got != "识别图片里的文字|哈希计算|文件格式分析|保存图片到文件" {
 		t.Errorf("图片文件：%s", got)
+	}
+	// 几个文件可以一起分析格式。
+	several := &core.Payload{Kind: core.PayloadFiles, Files: []string{"/tmp/a", "/tmp/b.zip"}}
+	if got := f.SearchPayload(context.Background(), payloadReq("geshi"), several); len(got) == 0 || got[0].Actions[0].View.Feature != "filetype" || got[0].Actions[0].View.Args["files"] != "/tmp/a\n/tmp/b.zip" {
+		t.Errorf("几个文件：%+v", got)
+	}
+	if got := f.SearchPayload(context.Background(), payloadReq("geshi"), &core.Payload{Kind: core.PayloadText, Text: "x"}); len(got) != 0 {
+		t.Errorf("文字没有文件格式可分析：%v", titlesOf(got))
 	}
 }
 

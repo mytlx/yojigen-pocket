@@ -27,7 +27,7 @@ type PayloadCommand struct {
 }
 
 // 不接收文字的功能页。
-var noTextFeatures = map[string]bool{"ocr": true, "reader": true, "random": true}
+var noTextFeatures = map[string]bool{"ocr": true, "reader": true, "random": true, "filetype": true}
 
 var (
 	reTimestamp = regexp.MustCompile(`^\d{10}(\d{3})?$|^\d{4}[-/]\d{1,2}[-/]\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2})?)?$`)
@@ -130,6 +130,12 @@ func (f *Features) SearchPayload(ctx context.Context, req *core.Request, p *core
 	if p.Kind == core.PayloadFiles && len(p.Files) == 1 {
 		if d := f.Def("hash"); d != nil {
 			add(d, "", map[string]string{"file": p.Files[0]}, 0.50)
+		}
+	}
+
+	if p.Kind == core.PayloadFiles && len(p.Files) > 0 {
+		if d := f.Def("filetype"); d != nil {
+			add(d, "", map[string]string{"files": strings.Join(p.Files, "\n")}, 0.52)
 		}
 	}
 

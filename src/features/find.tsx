@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
-  AppWindow, ClipboardPaste, Copy, CopyPlus, ExternalLink, Files, Filter, Fingerprint, FolderOpen, FolderSearch, Image, Info, ListRestart,
+  AppWindow, ClipboardPaste, Copy, CopyPlus, ExternalLink, Files, Filter, FileSearch, Fingerprint, FolderOpen, FolderSearch, Image, Info, ListRestart,
   PanelRight, Scissors, ScanText, Search, Settings2, ShieldAlert, TextSelect, Trash2, X,
 } from "lucide-preact";
 import { Finder, Settings, type FileHit, type FinderInfo } from "../mygo";
@@ -170,6 +170,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
     { label: h.isDir ? "只在这个文件夹里搜" : `只在「${baseName(h.dir)}」里搜`, icon: <FolderSearch size={14} />, onSelect: () => { setDir(h.isDir ? h.path : h.dir); focusField(true); } },
     isImage(h) && { label: "识别图中的文字", icon: <ScanText size={14} />, onSelect: () => ctx.open("ocr", "", { image: h.path }) },
     !h.isDir && { label: "计算哈希", icon: <Fingerprint size={14} />, onSelect: () => ctx.open("hash", "", { file: h.path }) },
+    { label: h.isDir ? "分析里面文件的格式" : "分析文件格式", icon: <FileSearch size={14} />, onSelect: () => ctx.open("filetype", "", { files: h.path }) },
     "-",
     { label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />, danger: true, confirm: "再点一次，移走这个文件", onSelect: () => trash(h) },
   ];
