@@ -1,10 +1,10 @@
 {
   "id": "sql-toolkit",
   "name": "SQL 助手",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 1,
   "description": "支持 MySQL / PostgreSQL / Oracle / SQLite 四大方言：IN 批量拼接、集合比对与表格多列转 SQL、MyBatis 日志还原、DDL 转实体与格式化、动态变量收藏夹及运维急救速查库",
-  "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMmY3NmZmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTM0OWM4Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTUiIGZpbGw9InVybCgjZykiLz48ZWxsaXBzZSBjeD0iMzIiIGN5PSIxNyIgcng9IjE3IiByeT0iNiIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0xNSAyMS41YzAgMy4zIDcuNiA2IDE3IDZzMTctMi43IDE3LTZ2N2MwIDMuMy03LjYgNi0xNyA2cy0xNy0yLjctMTctNnoiIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iLjg2Ii8+PHBhdGggZD0iTTE1IDMzYzAgMy4zIDcuNiA2IDE3IDZzMTctMi43IDE3LTZ2Ny41YzAgMy4zLTcuNiA2LTE3IDZzLTE3LTIuNy0xNy02eiIgZmlsbD0iI2ZmZiIgZmlsbC1vcGFjaXR5PSIuNzIiLz48cmVjdCB4PSIyMCIgeT0iMzgiIHdpZHRoPSIzMiIgaGVpZ2h0PSIxNyIgcng9IjUuNSIgZmlsbD0iIzBiMjI1OSIvPjx0ZXh0IHg9IjM2IiB5PSI1MCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9InVpLW1vbm9zcGFjZSxTRk1vbm8tUmVndWxhcixDb25zb2xhcyxtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMTEiIGZvbnQtd2VpZ2h0PSI4MDAiIGZpbGw9IiM3ZWYzZmYiPlNRTDwvdGV4dD48L3N2Zz4=",
+  "icon": "svg:database",
   "tools": [
     {
       "id": "sql-toolkit",

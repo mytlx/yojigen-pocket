@@ -245,9 +245,10 @@
 .lg-row {
   position: relative;
   display: grid;
-  grid-template-columns: 10.6ch 34px 112px minmax(0, 1fr) 24px;
+  /* 时间列按内容撑开：等宽字体在各个系统上宽窄不同，写死了会贴到级别上。 */
+  grid-template-columns: minmax(92px, max-content) 36px 112px minmax(0, 1fr) 24px;
   align-items: start;
-  column-gap: 10px;
+  column-gap: 12px;
   padding: 4px 6px 4px 12px;
   border-left: 2px solid transparent;
   font-size: 12.5px;

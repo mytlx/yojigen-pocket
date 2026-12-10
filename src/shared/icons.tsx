@@ -3,7 +3,7 @@ import {
   Activity, AlertTriangle, AlignLeft, Bluetooth, Calculator, Clipboard, Code, Eraser, File, FileText, Folder, Globe,
   Image, Keyboard, LayoutGrid, Lock, LogOut, Monitor, MonitorOff, Moon, Palette, Plus, Power, Puzzle, RefreshCw,
   RotateCw, Search, Settings, SlidersHorizontal, Terminal, Trash2, Volume2, Wifi, Wrench, Info,
-  Languages, ScanText, BookOpen, Braces, Binary, Fingerprint, Clock, Regex, KeyRound, Diff, Dices, Link,
+  Languages, ScanText, BookOpen, Braces, Binary, Fingerprint, Clock, Regex, KeyRound, Database, Diff, Dices, Link,
   Send, CaseSensitive, AppWindow, Sparkles, EyeOff, Play, Download, ExternalLink,
   type LucideIcon, ListTodo, Network, NotebookPen, MousePointerClick, Keyboard as KeyboardIcon, Gamepad2, PawPrint } from "lucide-preact";
 
@@ -55,7 +55,7 @@ const svgIcons: Record<string, LucideIcon> = {
   fingerprint: Fingerprint, clock: Clock, regex: Regex, "key-round": KeyRound, diff: Diff, dices: Dices, link: Link,
   "case-sensitive": CaseSensitive, "app-window": AppWindow, sparkles: Sparkles, "eye-off": EyeOff, play: Play,
   notebook: NotebookPen, "mouse-click": MousePointerClick, "keyboard-macro": KeyboardIcon, gamepad: Gamepad2, paw: PawPrint,
-  "layout-grid": LayoutGrid, download: Download, external: ExternalLink, network: Network, todo: ListTodo,
+  "layout-grid": LayoutGrid, download: Download, external: ExternalLink, network: Network, todo: ListTodo, database: Database,
 };
 
 /** 统一的图标：svg:名称、text:字符，或者一个图片地址。 */
