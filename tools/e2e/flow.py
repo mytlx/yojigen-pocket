@@ -1292,7 +1292,7 @@ if cw:
     js('document.querySelector(".ct-item .ct-source").click();1', cid); wait(1.0)
     check('条目上点扩展名：跳到扩展分区，定位到这个扩展', texts('.st-nav.is-active span', cid)==['扩展'] and js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)=='editors', (texts('.st-nav.is-active span', cid), js('document.querySelector(".ct-ext.is-focus")?.dataset.ext', cid)))
     js('document.querySelector(".ct-ext.is-focus .ct-ext-tools .ct-source").click();1', cid); wait(0.9)
-    check('扩展里点「包含」的工具：直接打开该扩展工具', visible() and js('!!document.querySelector(".pk-panel-frame")'))
+    check('扩展里点「包含」的工具：直接打开该扩展工具', visible() and wait_for('!!document.querySelector("iframe.pk-frame")', 3))
     press('Escape'); js('mygo.call("Launcher.Hide")'); wait(0.3)
     js('document.querySelector(".ct-ext.is-focus .ct-ext-catalog-btn").click();1', cid); wait(0.8)
     shown={x.split('\n')[0] for x in texts('.ct-item b', cid)}
@@ -1390,6 +1390,7 @@ if st:
     goto('ocr')
     check('文字识别独立分区（无二级 Tab）', active()==['文字识别'] and '截图识别文字' in content() and not has('.st-section-tabs'), (active(), content()[:60]))
     goto('speech')
+    js('(()=>{const b=document.querySelector("[data-service=claude] .st-svc-name");if(b.getAttribute("aria-expanded")!=="true")b.click();return 1})()', st['id']); wait(0.4)
     check('语音朗读独立分区（兼容 speech 深链）', active()==['语音朗读'] and '朗读用什么声音' in content() and not has('.st-section-tabs'), (active(), content()[:60]))
     # --- 左上角设置搜索：按叶级关键词定位并高亮具体设置行
     fill('.st-sidebar-search input', 'kokoro', sid); wait(0.3)
@@ -1415,7 +1416,7 @@ if st:
     check('旧的「指令与插件」跳到脚本命令独立分区，不再有网页插件和快捷键表', active()==['脚本命令'] and '网页插件' not in content() and '直达快捷键' not in content(), active())
     check('脚本的快捷键显示成标签', len(texts('.st-kbd-link', sid))>0)
     goto('logs')
-    check('日志独立分区直达', active()==['日志'] and has('.log-console'), active())
+    check('日志独立分区直达', active()==['日志'] and has('.lg-list'), active())
     # --- 快捷键：全局快捷键都在一张表里
     goto('hotkeys')
     check('快捷键页：唤出、直达快捷键、窗口内按键', all(x in content() for x in ('唤出 Yojigen Pocket','直达快捷键','分离成独立窗口')), content()[:120])
