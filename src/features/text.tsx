@@ -1,79 +1,151 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { Undo2 } from "lucide-preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { CornerDownLeft, Eraser, Undo2, X } from "lucide-preact";
 import { Btn, CopyBtn, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
+import { opGroups, ops, runSteps, textStats } from "./textops";
 
-const words = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_\-./]+/).filter(Boolean);
-const lines = (s: string) => s.split("\n");
+const initialSteps = (args: Record<string, string>) => (args.steps ?? args.op ?? "").split(",").filter((id) => ops[id]);
 
-export const ops: Record<string, { label: string; fn: (s: string) => string }> = {
-  upper: { label: "大写", fn: (s) => s.toUpperCase() },
-  lower: { label: "小写", fn: (s) => s.toLowerCase() },
-  title: { label: "首字母大写", fn: (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase()) },
-  camel: { label: "camelCase", fn: (s) => words(s).map((w, i) => (i ? w[0]!.toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join("") },
-  pascal: { label: "PascalCase", fn: (s) => words(s).map((w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase()).join("") },
-  snake: { label: "snake_case", fn: (s) => words(s).map((w) => w.toLowerCase()).join("_") },
-  kebab: { label: "kebab-case", fn: (s) => words(s).map((w) => w.toLowerCase()).join("-") },
-  dedupe: { label: "去重行", fn: (s) => Array.from(new Set(lines(s))).join("\n") },
-  sort: { label: "排序行", fn: (s) => lines(s).sort((a, b) => a.localeCompare(b, "zh")).join("\n") },
-  reverse: { label: "倒序行", fn: (s) => lines(s).reverse().join("\n") },
-  noblank: { label: "去空行", fn: (s) => lines(s).filter((l) => l.trim()).join("\n") },
-  trim: { label: "去首尾空白", fn: (s) => lines(s).map((l) => l.trim()).join("\n") },
-  join: { label: "合并为一行", fn: (s) => lines(s).map((l) => l.trim()).filter(Boolean).join(" ") },
-};
-
+/**
+ * 文本处理：左边是原文，右边是结果。点一个操作就在后面加一步，结果跟着原文和步骤实时变；
+ * 原文始终不动，中间哪一步不想要了可以单独拿掉。
+ */
 export function TextTool({ input, args, ctx }: FeatureProps) {
-  const [text, setText] = useState(() => (args.op && ops[args.op] && args.op !== "count" ? ops[args.op]!.fn(input) : input));
-  const [history, setHistory] = useState<string[]>([]);
+  const [text, setText] = useState(input);
+  const [steps, setSteps] = useState(() => initialSteps(args));
+  const [out, setOut] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  // “用作输入”之前的样子，可以退回去。
+  const [history, setHistory] = useState<{ text: string; steps: string[] }[]>([]);
   const area = useFocus<HTMLTextAreaElement>();
-  useEffect(() => setText(input), [input]);
-  useEffect(() => ctx.remember(text), [text]);
+  const seq = useRef(0);
+  const mod = ctx.platform === "darwin" ? "⌘" : "Ctrl+";
 
-  const apply = (op: string) => {
-    setHistory((h) => [...h.slice(-30), text]);
-    setText(ops[op]!.fn(text));
+  useEffect(() => setText(input), [input]);
+  useEffect(() => ctx.remember(text, () => ({ steps: steps.join(",") })), [text, steps]);
+  useEffect(() => {
+    const my = ++seq.current;
+    // 简繁转换第一次要加载词库，等得久一点才显示“处理中”，平时不闪。
+    const slow = setTimeout(() => my === seq.current && setBusy(true), 120);
+    void runSteps(text, steps)
+      .then(
+        (r) => my === seq.current && (setOut(r), setError("")),
+        (e: Error) => my === seq.current && setError(`处理失败：${e.message}`),
+      )
+      .finally(() => {
+        clearTimeout(slow);
+        if (my === seq.current) setBusy(false);
+      });
+    return () => clearTimeout(slow);
+  }, [text, steps]);
+
+  // 再点一次刚加的那个就是取消它；点别的接在后面。
+  const toggle = (id: string) => setSteps((s) => (s[s.length - 1] === id ? s.slice(0, -1) : [...s, id]));
+  const useAsInput = () => {
+    setHistory((h) => [...h.slice(-30), { text, steps }]);
+    setText(out);
+    setSteps([]);
+    area.current?.focus();
   };
-  const stats = useMemo(
-    () => ({
-      chars: Array.from(text).length,
-      noSpace: Array.from(text.replace(/\s/g, "")).length,
-      han: (text.match(/\p{Script=Han}/gu) ?? []).length,
-      words: (text.match(/[A-Za-z0-9]+/g) ?? []).length,
-      lines: text ? lines(text).length : 0,
-      bytes: new TextEncoder().encode(text).length,
-    }),
-    [text],
-  );
+  const undo = () => {
+    const last = history[history.length - 1];
+    if (!last) return;
+    setText(last.text);
+    setSteps(last.steps);
+    setHistory((h) => h.slice(0, -1));
+  };
+  const before = useMemo(() => textStats(text), [text]);
+  const after = useMemo(() => textStats(out), [out]);
 
   return (
-    <div class="fx-page">
-      <div class="fx-chips">
-        {Object.entries(ops).map(([k, o]) => (
-          <button type="button" class="fx-chip" key={k} disabled={!text} onClick={() => apply(k)}>
-            {o.label}
-          </button>
+    <div
+      class="fx-page fx-text"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && out) {
+          e.preventDefault();
+          void ctx.copy(out, "已复制结果");
+        }
+      }}
+    >
+      <div class="fx-text-ops">
+        {opGroups.map((g) => (
+          <div class="fx-text-group" key={g.name} role="group" aria-label={g.name}>
+            <span class="fx-text-group-name">{g.name}</span>
+            {Object.entries(g.ops).map(([id, o]) => (
+              <button type="button" class={`fx-chip${steps.includes(id) ? " is-on" : ""}`} key={id} title={o.title} onClick={() => toggle(id)}>
+                {o.label}
+              </button>
+            ))}
+          </div>
         ))}
       </div>
-      <textarea
-        ref={area}
-        class="ui-area fx-grow-1"
-        placeholder="输入或粘贴文字，点上面的按钮处理"
-        value={text}
-        spellcheck={false}
-        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
-      />
-      <div class="fx-toolbar">
-        <span class="fx-meta">
-          {stats.chars} 字符 · 不含空白 {stats.noSpace} · 汉字 {stats.han} · 英文词 {stats.words} · {stats.lines} 行 · {stats.bytes} 字节
-        </span>
-        <span class="fx-spacer" />
-        <Btn small ghost disabled={!history.length} title="撤销" onClick={() => {
-          setText(history[history.length - 1] ?? text);
-          setHistory((h) => h.slice(0, -1));
-        }}>
-          <Undo2 size={14} /> 撤销
-        </Btn>
-        <CopyBtn text={text} copy={ctx.copy} label="复制" />
+      <div class="fx-text-steps">
+        {steps.length === 0 ? (
+          <span class="fx-hint">点上面的按钮处理，可以连着点几个；原文不会被改动</span>
+        ) : (
+          <>
+            <span class="fx-meta">步骤</span>
+            {steps.map((id, i) => (
+              <button type="button" class="fx-text-step" key={`${i}-${id}`} title="去掉这一步" onClick={() => setSteps((s) => s.filter((_, j) => j !== i))}>
+                <em>{i + 1}</em>
+                {ops[id]!.label}
+                <X size={11} />
+              </button>
+            ))}
+            <Btn small ghost title="去掉全部步骤" onClick={() => setSteps([])}>
+              <Eraser size={13} /> 清空步骤
+            </Btn>
+          </>
+        )}
+      </div>
+      <div class="fx-split fx-grow-1">
+        <div class="fx-out">
+          <div class="fx-out-title">输入</div>
+          <textarea
+            ref={area}
+            class="ui-area fx-text-area"
+            aria-label="输入"
+            placeholder="输入或粘贴文字"
+            value={text}
+            spellcheck={false}
+            onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+          />
+          <div class="fx-out-bar">
+            <span class="fx-meta fx-ellipsis" title={`${before.bytes} 字节`}>
+              {before.chars} 字符 · 不含空白 {before.noSpace} · 汉字 {before.han} · 英文词 {before.words} · {before.lines} 行
+            </span>
+            <span class="fx-spacer" />
+            {history.length > 0 && (
+              <Btn small ghost title="退回“用作输入”之前" onClick={undo}>
+                <Undo2 size={13} /> 退回
+              </Btn>
+            )}
+            <Btn small ghost icon title="清空输入" disabled={!text} onClick={() => { setText(""); area.current?.focus(); }}>
+              <X size={14} />
+            </Btn>
+          </div>
+        </div>
+        <div class="fx-out">
+          <div class="fx-out-title">输出 {busy && <span class="ui-spinner" />}</div>
+          {error ? (
+            <div class="fx-out-text is-error">{error}</div>
+          ) : (
+            <textarea class="ui-area fx-text-area" aria-label="输出" readOnly value={out} placeholder="结果显示在这里" spellcheck={false} />
+          )}
+          <div class="fx-out-bar">
+            <span class="fx-meta fx-ellipsis" title={`不含空白 ${after.noSpace} · 汉字 ${after.han} · 英文词 ${after.words}`}>
+              {after.chars} 字符 · {after.lines} 行 · {after.bytes} 字节
+            </span>
+            <span class="fx-spacer" />
+            <Btn small ghost disabled={!steps.length || out === text} title="把结果放到左边，接着处理" onClick={useAsInput}>
+              <CornerDownLeft size={13} /> 用作输入
+            </Btn>
+            <span title={`${mod}回车`}>
+              <CopyBtn text={out} copy={ctx.copy} label="复制" />
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );

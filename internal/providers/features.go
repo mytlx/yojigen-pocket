@@ -92,9 +92,12 @@ func FeatureDefs() []*FeatureDef {
 			Keywords: []string{"color", "rgb", "hsl", "颜色", "取色"}},
 		{ID: "urlparse", Title: "URL 解析", Icon: "svg:link", Category: "开发工具", Desc: "拆出协议、主机、路径和查询参数",
 			Keywords: []string{"urlp", "query", "params", "网址解析"}},
-		{ID: "text", Title: "文本处理", Icon: "svg:case-sensitive", Category: "开发工具", Desc: "大小写、命名风格、去重排序、字数统计",
-			Keywords: []string{"upper", "lower", "count", "case", "文本", "统计", "大小写"}, QuickTool: true,
-			Aliases: map[string]map[string]string{"upper": {"op": "upper"}, "lower": {"op": "lower"}, "count": {"op": "count"}}},
+		{ID: "text", Title: "文本处理", Icon: "svg:case-sensitive", Category: "开发工具", Desc: "简繁转换、大小写、命名风格、去重排序、字数统计",
+			Keywords: []string{"text", "upper", "lower", "count", "case", "fanti", "jianti", "jianfan", "文本", "统计", "大小写", "简繁", "繁体", "简体"}, QuickTool: true,
+			Aliases: map[string]map[string]string{
+				"upper": {"op": "upper"}, "lower": {"op": "lower"}, "count": {"op": "count"},
+				"fanti": {"op": "s2t"}, "繁体": {"op": "s2t"}, "jianti": {"op": "t2s"}, "简体": {"op": "t2s"},
+			}},
 	}
 }
 

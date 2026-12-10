@@ -44,6 +44,7 @@
     "mdast-util-to-string": "4.0.0",
     "micromark-extension-gfm-strikethrough": "2.1.0",
     "mygo-runtime": "^0.10.0",
+    "opencc-js": "^1.4.2",
     "preact": "10",
     "prettier": "^3.10.1",
     "sql-formatter": "^15.9.0",

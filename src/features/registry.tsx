@@ -44,5 +44,5 @@ export const features: Record<string, { component: FunctionComponent<FeatureProp
   random: { component: RandomTool, height: 440 },
   color: { component: ColorTool, height: 420 },
   urlparse: { component: UrlTool, height: 440 },
-  text: { component: TextTool, height: 440 },
+  text: { component: TextTool, height: 500 },
 };
