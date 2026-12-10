@@ -89,6 +89,7 @@ type App struct {
 	blurGrace  atomic.Int64 // 这个时间点之前失去焦点不隐藏（截图结束后系统会把焦点还给之前的应用）
 	dragMu     sync.Mutex
 	dragOrigin map[int]mygo.Point
+	shooter    *shooter
 	// 正在拖主窗口的边缘调整大小：期间的位置不算用户挪动了主窗口。
 	resizing     atomic.Bool
 	resizeOrigin mygo.Rectangle // 由 dragMu 保护
@@ -133,6 +134,7 @@ func (a *App) ready() {
 	logDebug("app", "用户目录：%s", a.paths.Home)
 	a.detached = map[int]*detachedWindow{}
 	a.dragOrigin = map[int]mygo.Point{}
+	a.shooter = newShooter(a)
 	a.loadState()
 	a.library = reader.Open(filepath.Join(a.paths.Data, "reader"))
 	a.openDict()

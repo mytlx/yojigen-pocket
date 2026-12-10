@@ -395,41 +395,6 @@ func (a *App) readerCommand(cmd string) {
 
 // --- 截图识别 ---
 
-// captureScreen 让用户框选屏幕区域，返回保存的图片路径；用户取消时返回空字符串。
-func (a *App) captureScreen(ctx context.Context) (string, error) {
-	dir := filepath.Join(a.paths.Cache, "ocr")
-	_ = os.MkdirAll(dir, 0o700)
-	cleanupOld(dir, 20)
-	path := filepath.Join(dir, time.Now().Format("20060102-150405.000")+".png")
-	if runtime.GOOS != "windows" {
-		ok, err := platform.CaptureRegion(ctx, path)
-		if err != nil || !ok {
-			return "", err
-		}
-		return path, nil
-	}
-	// Windows：调用系统截图工具，截好的图会放进剪贴板。
-	before, _ := platform.ClipboardSeq()
-	if err := platform.Command(ctx, "cmd", "/c", "start", "", "ms-screenclip:").Run(); err != nil {
-		return "", fmt.Errorf("打开系统截图工具失败：%w", err)
-	}
-	deadline := time.Now().Add(90 * time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(300 * time.Millisecond):
-		}
-		if seq, _ := platform.ClipboardSeq(); seq != before {
-			if data := mygo.Clipboard.ReadImage(); len(data) > 0 {
-				return path, os.WriteFile(path, data, 0o600)
-			}
-			before = seq
-		}
-	}
-	return "", nil
-}
-
 func cleanupOld(dir string, keep int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) <= keep {
@@ -490,62 +455,19 @@ func (a *App) showOCR(args map[string]string) {
 
 // featureCommands 是功能页之外的命令：截图识别的几种用法、摸鱼阅读的控制。
 func (a *App) featureCommands() []*providers.FeatureCommand {
-	// 截图类命令：先收起主窗口，截完再做后面的事。任何一步失败都回到识别页把原因说清楚，不会悄悄没了下文。
-	afterCapture := func(after func(path string)) func(context.Context, *core.Run) error {
-		return func(_ context.Context, r *core.Run) error {
-			r.Hide()
-			go func() {
-				if !platform.ScreenCaptureAllowed() {
-					platform.RequestScreenCapture()
-					a.showOCR(map[string]string{"error": errScreenPermission.Error()})
-					return
-				}
-				time.Sleep(160 * time.Millisecond) // 等主窗口完全收起，免得截进图里
-				path, err := a.captureScreen(context.Background())
-				time.Sleep(120 * time.Millisecond) // 等系统的截图界面退场
-				switch {
-				case err != nil:
-					a.showOCR(map[string]string{"error": "截图失败：" + err.Error()})
-				case path != "":
-					after(path)
-				}
-			}()
-			return nil
-		}
-	}
 	return []*providers.FeatureCommand{
 		{ID: "ocr-capture", Feature: "ocr", Title: "截图识别文字", Icon: "svg:scan-text", Category: "效率工具", Desc: "框选屏幕区域，识别里面的文字",
 			Keywords: []string{"ocr", "jt", "jietu", "screenshot", "截图", "截图识别"},
-			Run:      afterCapture(func(path string) { a.showOCR(map[string]string{"image": path}) })},
+			Run:      a.captureCommand(shotOCR)},
 		{ID: "ocr-copy", Feature: "ocr", Title: "截图识别并复制", Icon: "svg:scan-text", Category: "效率工具", Desc: "识别后直接复制文字，不打开窗口",
 			Keywords: []string{"ocrc", "jtfz", "截图复制"},
-			Run: afterCapture(func(path string) {
-				res, err := a.recognize(context.Background(), path)
-				switch {
-				case err != nil:
-					a.showOCR(map[string]string{"image": path, "error": "识别失败：" + err.Error()})
-				case strings.TrimSpace(res.Text) == "":
-					a.showOCR(map[string]string{"image": path})
-				default:
-					mygo.Clipboard.WriteText(res.Text)
-					a.host.Notify("已复制识别结果", fmt.Sprintf("%d 个字", len([]rune(res.Text))))
-				}
-			})},
+			Run:      a.captureCommand(shotOCRCopy)},
 		{ID: "ocr-translate", Feature: "ocr", Title: "截图识别并翻译", Icon: "svg:languages", Category: "效率工具", Desc: "识别后带着文字打开翻译",
 			Keywords: []string{"ocrt", "jtfy", "截图翻译"},
-			Run: afterCapture(func(path string) {
-				res, err := a.recognize(context.Background(), path)
-				if err != nil || strings.TrimSpace(res.Text) == "" {
-					args := map[string]string{"image": path}
-					if err != nil {
-						args["error"] = "识别失败：" + err.Error()
-					}
-					a.showOCR(args)
-					return
-				}
-				a.blurGrace.Store(time.Now().Add(900 * time.Millisecond).UnixMilli())
-				a.showPanelWithView(&core.View{Type: "feature", Feature: "translate", Title: "翻译", Icon: "svg:languages", Input: res.Text})
-			})},
+			Run:      a.captureCommand(shotTranslate)},
+		{ID: "screenshot", Feature: "ocr", Title: "截图到剪贴板", Icon: "svg:crop", Category: "效率工具", Desc: "框选屏幕区域，复制图片，也可以保存、识别文字或翻译",
+			Keywords: []string{"jp", "jieping", "snip", "capture", "截屏", "屏幕截图"},
+			Run:      a.captureCommand(shotCopy)},
 		{ID: "reader-stealth", Feature: "reader", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
 			Keywords: []string{"mymo", "stealth", "小窗"},
 			Run: func(_ context.Context, r *core.Run) error {

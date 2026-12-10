@@ -27,3 +27,17 @@ func TestDragEdge(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinCapture(t *testing.T) {
+	for _, c := range []struct {
+		setting, goos string
+		want          bool
+	}{
+		{"", "windows", true}, {"", "darwin", false},
+		{"system", "windows", false}, {"builtin", "darwin", true},
+	} {
+		if got := builtinCapture(c.setting, c.goos); got != c.want {
+			t.Errorf("%q %s：%v", c.setting, c.goos, got)
+		}
+	}
+}

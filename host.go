@@ -162,6 +162,9 @@ func (a *App) registerProtocols() {
 	if err := mygo.Protocol.HandleFunc("pocketplugin", a.servePlugin); err != nil {
 		logError("app", "注册协议失败：%v", err)
 	}
+	if err := mygo.Protocol.HandleFunc("pocketshot", a.shooter.serve); err != nil {
+		logError("app", "注册协议失败：%v", err)
+	}
 }
 
 // iconLocks 同一个图标只画一次。

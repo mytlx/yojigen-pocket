@@ -3,7 +3,7 @@ import { CheckCircle2 } from "lucide-preact";
 import { OCR, Settings, Translator } from "../mygo";
 import type { SectionProps } from "./app";
 import { KEY, SecretField } from "./translate";
-import { Button, Row, Section, Segmented, Text } from "./ui";
+import { Button, Row, Section, Segmented, Text, Toggle } from "./ui";
 
 /**
  * 文字识别：截图与剪贴板图片文字识别（OCR）独立设置。
@@ -21,6 +21,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
   }, []);
 
   const engine = config.ocr.engine as "system" | "claude" | "openai";
+  const builtin = config.ocr.capture ? config.ocr.capture === "builtin" : info.platform === "windows";
   const t = config.translate;
   const setTranslate = (fn: (x: typeof t) => void) => update((c) => fn(c.translate));
 
@@ -54,6 +55,31 @@ export function OcrSettings({ info, config, update }: SectionProps) {
               ]}
               onChange={(v) => update((c) => (c.ocr.language = v))}
             />
+          </Row>
+        )}
+
+        <Row
+          label="截图方式"
+          description={
+            builtin
+              ? "自带的：画面先定住，自动认出窗口，选好还能微调，有放大镜和颜色，也能直接复制、保存、翻译"
+              : info.platform === "windows"
+                ? "系统的：打开 Windows 的截图工具，截完自动拿回来识别"
+                : "系统的：macOS 自带的框选，按空格选整个窗口，松开鼠标就完成"
+          }
+        >
+          <Segmented
+            value={builtin ? "builtin" : "system"}
+            options={[
+              { value: "builtin", label: "自带的" },
+              { value: "system", label: "系统的" },
+            ]}
+            onChange={(v) => update((c) => (c.ocr.capture = v))}
+          />
+        </Row>
+        {builtin && (
+          <Row label="松开鼠标就完成" description="框好马上识别，不显示工具条，也不用按回车">
+            <Toggle checked={!!config.ocr.captureInstant} onChange={(v) => update((c) => (c.ocr.captureInstant = v))} />
           </Row>
         )}
 

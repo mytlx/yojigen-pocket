@@ -182,6 +182,10 @@ func DefaultEdgeVoices() map[string]string {
 type OCRConfig struct {
 	Engine   string `json:"engine"`   // system | claude | openai（大模型接口复用翻译里的设置）
 	Language string `json:"language"` // 系统识别的语言：zh（中文+英文）| en | ja | ko
+	// Capture 是截图的方式：builtin（自己的框选界面）| system（系统自带的）；空的时候 Windows 用自己的，macOS 用系统的。
+	Capture string `json:"capture,omitempty"`
+	// CaptureInstant 松开鼠标就完成，不用再按回车确认。
+	CaptureInstant bool `json:"captureInstant,omitempty"`
 }
 
 // SelectionConfig 是「带入选中的文字」设置。

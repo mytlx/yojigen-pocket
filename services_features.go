@@ -328,7 +328,7 @@ func (o *OCR) Capture(ctx context.Context) (string, error) {
 		win.Hide()
 	}
 	time.Sleep(160 * time.Millisecond) // 等窗口完全收起，免得截进图里
-	path, err := o.a.captureScreen(context.WithoutCancel(ctx))
+	shot, err := o.a.captureScreen(context.WithoutCancel(ctx), shotOCR)
 	time.Sleep(120 * time.Millisecond) // 等系统的截图界面退场
 	switch {
 	case isPanel:
@@ -337,7 +337,11 @@ func (o *OCR) Capture(ctx context.Context) (string, error) {
 		win.Show()
 		win.Focus()
 	}
-	return path, err
+	if err == nil && shot.Path != "" && shot.Action != shotOCR {
+		go o.a.useShot(shot) // 在工具条上换成了别的用法，识别页不用管
+		return "", nil
+	}
+	return shot.Path, err
 }
 
 // Recognize 识别图片里的文字。

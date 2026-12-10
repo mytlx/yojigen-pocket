@@ -725,6 +725,8 @@ export interface ModuleInfo {
 export interface OCRConfig {
   engine: string;
   language: string;
+  capture?: string;
+  captureInstant?: boolean;
 }
 
 export interface OcrResult {
@@ -926,6 +928,20 @@ export interface ServiceStatus {
 export interface SettingsTarget {
   section: string;
   arg?: string;
+}
+
+/** ShotInfo 是一个框选窗口要显示的内容。坐标的单位都是画面的像素。 */
+export interface ShotInfo {
+  token: string;
+  url: string;
+  width: number;
+  height: number;
+  /** 窗口的位置：左、上、宽、高，从前到后 */
+  windows: number[][];
+  /** 按回车、双击时做什么 */
+  action: string;
+  /** 松开鼠标就完成，不用再确认 */
+  instant: boolean;
 }
 
 export interface Snippet {
@@ -1430,6 +1446,22 @@ export const OCR = {
   requestPermission: bind<[], void>("OCR.RequestPermission", () => []),
 } as const;
 
+/** Screenshot 是框选页面的后端。 */
+export const Screenshot = {
+  /** Cancel 取消截图。 */
+  cancel: bind<[string], void>("Screenshot.Cancel", (token: string) => [token]),
+  /** Claim 在用户开始框选时调用：其他显示器上选好的作废。 */
+  claim: bind<[], void>("Screenshot.Claim", () => []),
+  /** Finish 用选好的区域完成截图。保存时先问存在哪：不想存了就回到框选界面，选好的还在。 */
+  finish: bind<[string, string, number, number, number, number], void>("Screenshot.Finish", (token: string, action: string, x: number, y: number, width: number, height: number) => [token, action, x, y, width, height]),
+  /** Hidden 在页面变回透明以后调用，这时才收起窗口。 */
+  hidden: bind<[], void>("Screenshot.Hidden", () => []),
+  /** Info 返回调用它的窗口现在要显示什么；没有在截图时返回空。 */
+  info: bind<[], ShotInfo | null>("Screenshot.Info", () => []),
+  /** Ready 在页面画好画面以后调用，这时才显示窗口。 */
+  ready: bind<[string], void>("Screenshot.Ready", (token: string) => [token]),
+} as const;
+
 /** Library 是摸鱼阅读的书库。 */
 export const Library = {
   /** Books 返回全部书。 */
@@ -1670,6 +1702,10 @@ export const Extensions = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** ShotChanged 通知框选页面：开始了一次新的截图，或者（空字符串）收起来。 */
+  shotChanged: event<string>("shot:changed"),
+  /** ShotClaimed 通知其他显示器上的框选页面：用户开始在别处框选了。 */
+  shotClaimed: event<{}>("shot:claimed"),
   /** HostsChanged 在 hosts 的方案、勾选或文件变化时发出。 */
   hostsChanged: event<State>("hosts:changed"),
   /** AutoChanged 在连点器或宏的运行状态变化时发送。 */
