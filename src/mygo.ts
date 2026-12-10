@@ -408,6 +408,7 @@ export interface FindRequest {
   query: string;
   kind: string;
   scope: string;
+  dir?: string;
   limit: number;
 }
 
@@ -436,6 +437,8 @@ export interface FinderKind {
   id: string;
   title: string;
   icon: string;
+  /** Exts 是这个类型包含的扩展名（不带点），右键菜单里可以复制。 */
+  exts?: string[];
 }
 
 /** HotkeyRow 是「设置 → 快捷键」总表里的一行。 */
@@ -1199,20 +1202,24 @@ export const Catalog = {
 
 /** Finder 是高级搜索和文件预览的服务。 */
 export const Finder = {
+  /** ClipboardText 返回剪贴板里的文字（搜索框右键菜单的“粘贴”）。 */
+  clipboardText: bind<[], string>("Finder.ClipboardText", () => []),
   /** CopyFile 复制文件本身。 */
   copyFile: bind<[string], void>("Finder.CopyFile", (path: string) => [path]),
+  /** CopyImage 把图片的内容放进剪贴板，可以直接贴进聊天窗口或文档。 */
+  copyImage: bind<[string], void>("Finder.CopyImage", (path: string) => [path]),
   /** CopyPath 复制路径。 */
   copyPath: bind<[string], void>("Finder.CopyPath", (path: string) => [path]),
   /** Detail 返回一个文件的预览内容和属性。 */
   detail: bind<[string], FileDetail | null>("Finder.Detail", (path: string) => [path]),
+  /** Info 返回类型筛选、当前引擎和界面偏好。 */
   info: bind<[], FinderInfo>("Finder.Info", () => []),
   /** Open 打开文件；Reveal 在文件夹里显示它；CopyPath / CopyFile 复制路径或文件本身。 */
   open: bind<[string], void>("Finder.Open", (path: string) => [path]),
-  /**
-   * Info 返回类型筛选、当前引擎和界面偏好。
-   * OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。
-   */
+  /** OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。 */
   openFullDisk: bind<[], void>("Finder.OpenFullDisk", () => []),
+  /** OpenWith 让用户选一个应用来打开。 */
+  openWith: bind<[string], void>("Finder.OpenWith", (path: string) => [path]),
   /** Reveal 在文件夹中显示。 */
   reveal: bind<[string], void>("Finder.Reveal", (path: string) => [path]),
   /** Search 执行一次搜索。同一个窗口发起新的搜索时，上一次会被取消。 */
@@ -1223,6 +1230,8 @@ export const Finder = {
   setScope: bind<[string], void>("Finder.SetScope", (scope: string) => [scope]),
   /** Thumbnail 向系统要一张预览图（Office 文档、播放不了的视频等），返回图片地址；系统给不出时为空。 */
   thumbnail: bind<[string], string>("Finder.Thumbnail", (path: string) => [path]),
+  /** Trash 把文件移到废纸篓（回收站）。移不了就报错，不会退而求其次直接删除。 */
+  trash: bind<[string], void>("Finder.Trash", (path: string) => [path]),
 } as const;
 
 /** Calc 是计算器页的服务。 */

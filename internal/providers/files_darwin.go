@@ -44,10 +44,15 @@ func nativeFind(ctx context.Context, req FindRequest, _ *store.Config) ([]string
 		}
 	}
 	if len(conds) == 0 {
-		return nil, "spotlight", "", true
+		if req.Dir == "" {
+			return nil, "spotlight", "", true
+		}
+		conds = append(conds, `kMDItemFSName == "*"`) // 只指定了文件夹：列出里面的东西
 	}
 	args := []string{}
-	if req.Scope != "all" {
+	if req.Dir != "" {
+		args = append(args, "-onlyin", req.Dir)
+	} else if req.Scope != "all" {
 		if home, err := os.UserHomeDir(); err == nil {
 			args = append(args, "-onlyin", home)
 		}

@@ -1772,3 +1772,56 @@
 .fx-find-hint {
   flex: none;
 }
+/* 高级搜索：按住 Alt 时行尾的编号、限定文件夹的标签 */
+.fx-find-row {
+  position: relative;
+}
+.fx-find-no {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 6px;
+  background: var(--card-solid);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), inset 0 0 0 0.5px var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  animation: q-chip 120ms var(--ease-out);
+}
+.fx-find-list.is-numbered .fx-find-meta {
+  opacity: 0.25;
+}
+.fx-find-list:focus {
+  outline: none;
+}
+.fx-find-dirchip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  animation: q-chip var(--dur) var(--spring);
+}
+.fx-find-dirchip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-find-dirchip svg {
+  flex: none;
+}

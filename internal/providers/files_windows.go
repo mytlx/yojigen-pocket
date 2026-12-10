@@ -77,6 +77,9 @@ func nativeFind(ctx context.Context, req FindRequest, cfg *store.Config) ([]stri
 	}
 	run := func(extra ...string) ([]string, string, error) {
 		args := append([]string{"-n", strconv.Itoa(req.Limit)}, extra...)
+		if req.Dir != "" {
+			args = append(args, "-path", req.Dir)
+		}
 		args = append(args, filter...)
 		args = append(args, queryTokens(req.Query)...)
 		cmd := platform.Command(ctx, es, args...)

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Copy, ExternalLink, FolderOpen, Info, PanelRight, Search, Settings2, ShieldAlert } from "lucide-preact";
+import {
+  AppWindow, ClipboardPaste, Copy, CopyPlus, ExternalLink, Files, Filter, Fingerprint, FolderOpen, FolderSearch, Image, Info, ListRestart,
+  PanelRight, Scissors, ScanText, Search, Settings2, ShieldAlert, TextSelect, Trash2, X,
+} from "lucide-preact";
 import { Finder, Settings, type FileHit, type FinderInfo } from "../mygo";
 import { Icon } from "../shared/icons";
 import { FilePreview } from "../shared/filepreview";
+import { menuOpen, showMenu, showMenuAt, type MenuEntry } from "../shared/menu";
 import { Btn, Empty, keepVisible, useDebounced } from "./ui";
 import type { FeatureProps } from "./types";
 
@@ -15,33 +19,56 @@ const sorts: { value: Sort; label: string }[] = [
 ];
 const engineNames: Record<string, string> = { everything: "Everything", spotlight: "聚焦", index: "内置索引" };
 
+const KIND_KEY = "pocket.find.kind";
+const stored = (key: string) => {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+};
+const store = (key: string, value: string) => {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* 存不了就只在这次生效 */
+  }
+};
+const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+
+/** 列表里第一个完整露出来的行：Alt+数字按“现在看得见的第几个”算，滚到下面也一样好用。 */
+function firstVisible(box: HTMLElement | null): number {
+  if (!box) return 0;
+  const top = box.getBoundingClientRect().top;
+  const rows = box.querySelectorAll(".fx-find-row");
+  for (let i = 0; i < rows.length; i++) if (rows[i]!.getBoundingClientRect().top >= top - 3) return i;
+  return 0;
+}
+
 /** 高级搜索：左边按类型筛选，中间是文件，右边是预览和属性。 */
 export function FindTool({ input, args, ctx }: FeatureProps) {
   const [query, setQuery] = useState(input);
-  const [kind, setKind] = useState(args.kind ?? "all");
+  const [kind, setKind] = useState(() => args.kind || stored(KIND_KEY) || "all");
+  const [defaultKind, setDefaultKind] = useState(() => stored(KIND_KEY) || "all");
+  // 只在这个文件夹里搜（右键文件夹设的）；空串是不限。
+  const [dir, setDir] = useState(args.dir ?? "");
   const [info, setInfo] = useState<FinderInfo | null>(null);
   const [scope, setScope] = useState("home");
   const [sort, setSort] = useState<Sort>("relevance");
   // “给完全磁盘访问权限才能搜全”的提示：不想给的人点一次“不再提示”就不再出现。
-  const [hideDiskHint, setHideDiskHint] = useState(() => {
-    try {
-      return localStorage.getItem("pocket.find.noDiskHint") === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [hideDiskHint, setHideDiskHint] = useState(() => stored("pocket.find.noDiskHint") === "1");
   const dismissDiskHint = () => {
     setHideDiskHint(true);
-    try {
-      localStorage.setItem("pocket.find.noDiskHint", "1");
-    } catch {
-      /* 存不了就只在这次生效 */
-    }
+    store("pocket.find.noDiskHint", "1");
   };
   const [hits, setHits] = useState<FileHit[]>([]);
   const [state, setState] = useState<{ busy: boolean; engine: string; note: string; truncated: boolean; searched: boolean; hint?: string }>({ busy: false, engine: "", note: "", truncated: false, searched: false });
   const [selected, setSelected] = useState(0);
   const [panes, setPanes] = useState({ preview: true, meta: true });
+  // 按住 Alt 时在行尾标出 1–9；值是标着 1 的那一行，-1 是没按住。
+  const [numbered, setNumbered] = useState(-1);
+  const [reload, setReload] = useState(0);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
@@ -59,18 +86,18 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
   useEffect(() => {
     if (input && input !== query) setQuery(input);
   }, [input]);
-  useEffect(() => ctx.remember(query), [query]);
+  useEffect(() => ctx.remember(query, () => ({ kind, dir })), [query, kind, dir]);
 
   useEffect(() => {
     const my = ++seq.current;
     const q = debounced.trim();
-    if (!q && kind === "all") {
+    if (!q && kind === "all" && !dir) {
       setHits([]);
       setState((s) => ({ ...s, busy: false, truncated: false, searched: false }));
       return;
     }
     setState((s) => ({ ...s, busy: true }));
-    void Finder.search({ query: q, kind, scope, limit: 300 }).then(
+    void Finder.search({ query: q, kind, scope, dir, limit: 300 }).then(
       (r) => {
         if (my !== seq.current) return;
         setHits(r.items ?? []);
@@ -79,7 +106,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
       },
       () => my === seq.current && setState((s) => ({ ...s, busy: false })),
     );
-  }, [debounced, kind, scope]);
+  }, [debounced, kind, scope, dir, reload]);
 
   const sorted = (() => {
     if (sort === "relevance") return hits;
@@ -104,12 +131,217 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
   const copyPath = (h?: FileHit) => h && void Finder.copyPath(h.path).then(() => ctx.toast("已复制路径"));
   const copyFile = (h?: FileHit) => h && void Finder.copyFile(h.path).then(() => ctx.toast("已复制文件"), (e: Error) => ctx.toast(e.message, true));
 
+  const copyName = (h: FileHit) => void ctx.copy(h.name, "已复制文件名");
+  const openWith = (h: FileHit) => void Finder.openWith(h.path).catch((e: Error) => ctx.toast(e.message, true));
+  const trash = (h: FileHit) =>
+    void Finder.trash(h.path).then(
+      () => {
+        setHits((list) => list.filter((x) => x.path !== h.path));
+        ctx.toast(mac ? "已移到废纸篓" : "已移到回收站");
+      },
+      (e: Error) => ctx.toast(e.message, true),
+    );
+
+  const mac = ctx.platform === "darwin";
+  const key = { mod: mac ? "⌘" : "Ctrl+", shift: mac ? "⇧" : "Shift+", alt: mac ? "⌥" : "Alt+" };
+  const isImage = (h: FileHit) => (info?.kinds.find((k) => k.id === "image")?.exts ?? []).includes(h.ext.slice(1));
+
+  const focusField = (selectAll = false) => {
+    field.current?.focus({ preventScroll: true });
+    if (selectAll) field.current?.select();
+  };
+  const changeSort = (next: Sort) => {
+    setSort(next);
+    setSelected(0);
+  };
+
+  // --- 右键菜单：点在哪里，给哪里用得上的 ---
+  const fileMenu = (h: FileHit): (MenuEntry | false)[] => [
+    { title: h.name },
+    { label: "打开", hint: "回车", icon: <ExternalLink size={14} />, onSelect: () => open(h) },
+    !h.isDir && { label: "用其他应用打开…", icon: <AppWindow size={14} />, onSelect: () => openWith(h) },
+    { label: mac ? "在访达中显示" : "在文件夹中显示", hint: `${key.mod}回车`, icon: <FolderOpen size={14} />, onSelect: () => reveal(h) },
+    "-",
+    { label: "复制路径", hint: `${key.mod}${key.shift}C`, icon: <Copy size={14} />, onSelect: () => copyPath(h) },
+    { label: h.isDir ? "复制文件夹" : "复制文件", hint: `${key.mod}C`, icon: <Files size={14} />, onSelect: () => copyFile(h) },
+    { label: "复制文件名", icon: <TextSelect size={14} />, onSelect: () => copyName(h) },
+    { label: "复制所在文件夹的路径", icon: <CopyPlus size={14} />, onSelect: () => void ctx.copy(h.dir, "已复制文件夹路径") },
+    "-",
+    { label: h.isDir ? "只在这个文件夹里搜" : `只在「${baseName(h.dir)}」里搜`, icon: <FolderSearch size={14} />, onSelect: () => { setDir(h.isDir ? h.path : h.dir); focusField(true); } },
+    isImage(h) && { label: "识别图中的文字", icon: <ScanText size={14} />, onSelect: () => ctx.open("ocr", "", { image: h.path }) },
+    !h.isDir && { label: "计算哈希", icon: <Fingerprint size={14} />, onSelect: () => ctx.open("hash", "", { file: h.path }) },
+    "-",
+    { label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />, danger: true, confirm: "再点一次，移走这个文件", onSelect: () => trash(h) },
+  ];
+  const paneEntries = (): MenuEntry[] => [
+    { label: "显示预览区", checked: panes.preview, onSelect: () => togglePane("preview") },
+    { label: "显示属性区", checked: panes.meta, onSelect: () => togglePane("meta") },
+  ];
+  const listMenu = (): (MenuEntry | false)[] => [
+    { label: "重新搜索", icon: <ListRestart size={14} />, disabled: !state.searched, onSelect: () => setReload((n) => n + 1) },
+    { label: `复制全部 ${sorted.length} 个路径`, icon: <Copy size={14} />, disabled: sorted.length === 0, onSelect: () => void ctx.copy(sorted.map((h) => h.path).join("\n"), `已复制 ${sorted.length} 个路径`) },
+    "-",
+    { title: "排序" },
+    ...sorts.map((x) => ({ label: x.label, checked: x.value === sort, onSelect: () => changeSort(x.value) })),
+    "-",
+    ...paneEntries(),
+    "-",
+    { label: "文件搜索设置", icon: <Settings2 size={14} />, onSelect: () => ctx.openSettings("sources:files") },
+  ];
+  const fieldMenu = (): (MenuEntry | false)[] => {
+    const el = field.current!;
+    const from = el.selectionStart ?? 0;
+    const to = el.selectionEnd ?? 0;
+    const picked = el.value.slice(from, to);
+    const replace = (text: string) => {
+      el.focus();
+      el.setSelectionRange(from, to);
+      // insertText 能撤销；少数情况下不生效，就直接改值。
+      if (!document.execCommand(text ? "insertText" : "delete", false, text)) setQuery(el.value.slice(0, from) + text + el.value.slice(to));
+    };
+    return [
+      { label: "剪切", hint: `${key.mod}X`, icon: <Scissors size={14} />, disabled: !picked, onSelect: () => void ctx.copy(picked, "已剪切").then(() => replace("")) },
+      { label: "复制", hint: `${key.mod}C`, icon: <Copy size={14} />, disabled: !picked, onSelect: () => void ctx.copy(picked) },
+      { label: "粘贴", hint: `${key.mod}V`, icon: <ClipboardPaste size={14} />, onSelect: () => void Finder.clipboardText().then((t) => t && replace(t.replace(/\s*\n\s*/g, " ").trim())) },
+      { label: "全选", hint: `${key.mod}L`, icon: <TextSelect size={14} />, disabled: !query, onSelect: () => focusField(true) },
+      "-",
+      { label: "清空", icon: <X size={14} />, disabled: !query && !dir, onSelect: () => { setQuery(""); setDir(""); focusField(); } },
+    ];
+  };
+  const kindMenu = (k: FinderInfo["kinds"][number]): (MenuEntry | false)[] => [
+    { label: k.id === "all" ? "显示所有类型" : `只看${k.title}`, icon: <Filter size={14} />, disabled: k.id === kind, onSelect: () => pickKind(k.id) },
+    { label: "打开时默认选这一类", checked: k.id === defaultKind, onSelect: () => { setDefaultKind(k.id); store(KIND_KEY, k.id === "all" ? "" : k.id); } },
+    !!k.exts?.length && "-",
+    !!k.exts?.length && { label: "复制包含的扩展名", icon: <Copy size={14} />, onSelect: () => void ctx.copy(k.exts!.join(";"), `已复制 ${k.exts!.length} 个扩展名`) },
+  ];
+  const previewMenu = (h: FileHit, target: HTMLElement): (MenuEntry | false)[] => {
+    const picked = String(window.getSelection() ?? "");
+    const attr = target.closest(".fp-attrs > div");
+    const text = target.closest(".fp")?.querySelector<HTMLElement>(".fp-text, .fp-doc, .fp-entries")?.innerText ?? "";
+    const value = attr?.querySelector("dd")?.textContent ?? "";
+    const all = [...(target.closest(".fp-attrs")?.children ?? [])].map((row) => `${row.querySelector("dt")?.textContent}：${row.querySelector("dd")?.textContent}`);
+    return [
+      !!picked.trim() && { label: "复制选中的文字", hint: `${key.mod}C`, icon: <Copy size={14} />, onSelect: () => void ctx.copy(picked) },
+      !!attr && { label: `复制${attr.querySelector("dt")?.textContent ?? ""}`, icon: <Copy size={14} />, onSelect: () => void ctx.copy(value) },
+      all.length > 0 && { label: "复制全部属性", icon: <CopyPlus size={14} />, onSelect: () => void ctx.copy(all.join("\n"), "已复制全部属性") },
+      !attr && !!text && { label: "复制预览里的文字", icon: <TextSelect size={14} />, onSelect: () => void ctx.copy(text) },
+      !attr && isImage(h) && { label: "复制图片", icon: <Image size={14} />, onSelect: () => void Finder.copyImage(h.path).then(() => ctx.toast("已复制图片"), (e: Error) => ctx.toast(e.message, true)) },
+      !attr && isImage(h) && { label: "识别图中的文字", icon: <ScanText size={14} />, onSelect: () => ctx.open("ocr", "", { image: h.path }) },
+      "-",
+      { label: "打开", icon: <ExternalLink size={14} />, onSelect: () => open(h) },
+      { label: "复制路径", hint: `${key.mod}${key.shift}C`, icon: <Copy size={14} />, onSelect: () => copyPath(h) },
+      "-",
+      ...paneEntries(),
+    ];
+  };
+  const pickKind = (id: string) => {
+    setKind(id);
+    focusField();
+  };
+  /** 键盘打开的菜单：贴着选中的那一行弹出，第一项已经选好。 */
+  const menuForCurrent = () => {
+    const row = list.current?.querySelector(".fx-find-row.is-selected")?.getBoundingClientRect();
+    if (!current || !row) return;
+    showMenu({ x: row.left + 44, y: row.bottom - 6 }, fileMenu(current), { keyboard: true });
+  };
+
+  // --- 键盘：挂在整个窗口上，焦点在哪都管用 ---
+  // 以前只有搜索框听方向键：点过列表、滚动条或预览之后焦点离开了搜索框，方向键就只剩浏览器默认的滚动。
+  const pane = useRef<HTMLDivElement>(null);
+  const keyMenu = useRef(false);
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKey.current = (e) => {
+    keyMenu.current = false;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || menuOpen()) return;
+    const mod = mac ? e.metaKey : e.ctrlKey;
+    const target = e.target as HTMLElement;
+    const inField = target === field.current;
+    const done = (fn: () => void) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fn();
+    };
+    if (e.key === "Alt") setNumbered(firstVisible(list.current));
+
+    if ((mod && !e.shiftKey && !e.altKey && e.code === "KeyL") || (!mac && e.altKey && !e.ctrlKey && !e.shiftKey && e.code === "KeyD")) return done(() => focusField(true));
+    if ((mod && !e.shiftKey && !e.altKey && e.code === "KeyK") || e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      keyMenu.current = e.key === "ContextMenu" || e.key === "F10"; // Windows 随后还会派发一次 contextmenu，别让它换成搜索框的菜单
+      return done(menuForCurrent);
+    }
+    if (mod && e.code === "KeyC" && (e.shiftKey || (mac && e.altKey))) return done(() => copyPath(current));
+    if (mod && e.code === "KeyC" && !e.shiftKey && !e.altKey) {
+      const picked = inField ? field.current!.selectionStart !== field.current!.selectionEnd : !!String(window.getSelection() ?? "");
+      if (!picked && current) return done(() => copyFile(current));
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+      return done(() => {
+        const i = firstVisible(list.current) + Number(e.code.slice(5)) - 1;
+        if (i < sorted.length) setSelected(i);
+        focusField();
+      });
+    }
+    // 下拉框、播放器自己要用方向键；按钮要用回车。
+    if (/^(SELECT|VIDEO|AUDIO)$/.test(target.tagName)) return;
+    const last = sorted.length - 1;
+    const move = (to: number) =>
+      done(() => {
+        if (last >= 0) setSelected(Math.max(0, Math.min(to, last)));
+        focusField();
+      });
+    const at = Math.min(selected, last);
+    const page = () => Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / (list.current?.querySelector<HTMLElement>(".fx-find-row")?.offsetHeight || 46)) - 1);
+    const emacs = e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    if ((e.key === "ArrowDown" && !e.shiftKey && !e.altKey) || (emacs && e.code === "KeyN")) return move(mod && e.key === "ArrowDown" ? last : at + 1);
+    if ((e.key === "ArrowUp" && !e.shiftKey && !e.altKey) || (emacs && e.code === "KeyP")) return move(mod && e.key === "ArrowUp" ? 0 : at - 1);
+    if (e.key === "PageDown") return move(at + page());
+    if (e.key === "PageUp") return move(at - page());
+    if (e.key === "Enter" && target.tagName !== "BUTTON") return done(() => (mod ? reveal(current) : open(current)));
+    if (e.key === "Backspace" && inField && !query && dir) return done(() => setDir(""));
+  };
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => onKey.current(e);
+    const up = (e: KeyboardEvent) => e.key === "Alt" && setNumbered(-1);
+    const menu = (e: MouseEvent) => {
+      if (!keyMenu.current) return;
+      keyMenu.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const blur = () => {
+      setNumbered(-1);
+      // PDF 预览加载好时会把焦点抢进它自己的框里，之后的按键页面都收不到。不是用户点进去的就拿回来。
+      setTimeout(() => {
+        const el = document.activeElement;
+        if (el?.tagName === "IFRAME" && pane.current?.contains(el) && !pane.current.matches(":hover")) field.current?.focus({ preventScroll: true });
+      });
+    };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("contextmenu", menu, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("contextmenu", menu, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+
   const showPane = (panes.preview || panes.meta) && !!current;
   return (
-    <div class={`fx-page fx-find${showPane ? " has-pane" : ""}`}>
+    // 没有专门菜单的地方（工具栏、状态栏、空隙）也不出系统自带的菜单。
+    <div class={`fx-page fx-find${showPane ? " has-pane" : ""}`} onContextMenu={(e) => showMenuAt(e, listMenu())}>
       <div class="fx-toolbar">
-        <label class="fx-search">
+        <label class="fx-search" onContextMenu={(e) => showMenuAt(e, fieldMenu())}>
           <Search size={15} />
+          {dir && (
+            <button type="button" class="fx-find-dirchip" title={`只搜 ${dir}\n点一下取消`} onClick={() => { setDir(""); focusField(); }}>
+              <FolderSearch size={12} />
+              <span>{baseName(dir)}</span>
+              <X size={11} />
+            </button>
+          )}
           <input
             ref={field}
             class="fx-search-input"
@@ -117,24 +349,6 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
             value={query}
             spellcheck={false}
             onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-            onKeyDown={(e) => {
-              if (e.isComposing) return;
-              const mod = e.metaKey || e.ctrlKey;
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setSelected((s) => Math.min(s + 1, sorted.length - 1));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setSelected((s) => Math.max(s - 1, 0));
-              } else if (e.key === "Enter") {
-                e.preventDefault();
-                if (mod) reveal(current);
-                else open(current);
-              } else if (mod && e.shiftKey && e.key.toLowerCase() === "c") {
-                e.preventDefault();
-                copyPath(current);
-              }
-            }}
           />
           {state.busy && <span class="ui-spinner" />}
           {state.engine && <span class="fx-find-engine" title={state.note}>{engineNames[state.engine] ?? state.engine}</span>}
@@ -145,7 +359,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
             <option value="all">整台电脑</option>
           </select>
         )}
-        <select class="ui-select" aria-label="排序" value={sort} onChange={(e) => setSort((e.target as HTMLSelectElement).value as Sort)}>
+        <select class="ui-select" aria-label="排序" value={sort} onChange={(e) => changeSort((e.target as HTMLSelectElement).value as Sort)}>
           {sorts.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
         <Btn small ghost icon title={panes.preview ? "隐藏预览区" : "显示预览区"} on={panes.preview} onClick={() => togglePane("preview")}>
@@ -170,13 +384,24 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
       <div class="fx-find-body">
         <nav class="fx-find-kinds" aria-label="类型">
           {(info?.kinds ?? []).map((k) => (
-            <button key={k.id} type="button" class={`fx-find-kind${k.id === kind ? " is-on" : ""}`} onClick={() => { setKind(k.id); field.current?.focus(); }}>
+            <button key={k.id} type="button" class={`fx-find-kind${k.id === kind ? " is-on" : ""}`} onClick={() => pickKind(k.id)} onContextMenu={(e) => showMenuAt(e, kindMenu(k))}>
               <Icon icon={k.icon} size={20} />
               <span>{k.title}</span>
             </button>
           ))}
         </nav>
-        <div class="fx-out fx-find-list" ref={list}>
+        <div
+          class={`fx-out fx-find-list${numbered >= 0 ? " is-numbered" : ""}`}
+          ref={list}
+          tabIndex={-1}
+          onScroll={() => numbered >= 0 && setNumbered(firstVisible(list.current))}
+          // 点列表不抢走搜索框的焦点，接着就能继续打字或按方向键（点在滚动条上时不拦，不然拖不动）。
+          onMouseDown={(e) => {
+            if (!(e.target as HTMLElement).closest(".fx-find-row")) return;
+            e.preventDefault();
+            focusField();
+          }}
+        >
           {sorted.length === 0 ? (
             <Empty
               title={state.busy ? "正在搜索…" : state.searched ? "没有找到文件" : "输入文件名开始搜索"}
@@ -189,6 +414,10 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
                 class={`fx-find-row${h === current ? " is-selected" : ""}`}
                 onClick={() => setSelected(i)}
                 onDblClick={() => open(h)}
+                onContextMenu={(e) => {
+                  setSelected(i);
+                  showMenuAt(e, fileMenu(h));
+                }}
               >
                 <img class="fx-find-icon" src={h.icon} alt="" loading="lazy" draggable={false} />
                 <div class="fx-find-text">
@@ -199,13 +428,14 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
                   <span>{h.isDir ? "文件夹" : h.sizeText}</span>
                   <span>{h.modText}</span>
                 </div>
+                {numbered >= 0 && i >= numbered && i < numbered + 9 && <kbd class="fx-find-no">{i - numbered + 1}</kbd>}
               </div>
             ))
           )}
         </div>
         {showPane && current && (
-          <div class="fx-out fx-find-pane">
-            <div class="fx-find-pane-body">
+          <div class="fx-out fx-find-pane" ref={pane}>
+            <div class="fx-find-pane-body" onContextMenu={(e) => showMenuAt(e, previewMenu(current, e.target as HTMLElement))}>
               <FilePreview key={current.path} path={current.path} showPreview={panes.preview} showMeta={panes.meta} />
             </div>
             <div class="fx-out-bar">
@@ -216,7 +446,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
                 <FolderOpen size={13} /> 所在文件夹
               </Btn>
               <span class="fx-spacer" />
-              <Btn small ghost title="复制路径" onClick={() => copyPath(current)}>
+              <Btn small ghost title={`复制路径（${key.mod}${key.shift}C）`} onClick={() => copyPath(current)}>
                 <Copy size={13} /> 路径
               </Btn>
               {!current.isDir && (
@@ -228,9 +458,9 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
           </div>
         )}
       </div>
-      <div class="fx-meta fx-find-status">
-        {state.searched ? `${sorted.length} 项${state.truncated ? "（结果较多，只显示了前面的，再输入几个字缩小范围）" : ""} · ` : ""}
-        ↑↓ 选择 · 回车打开 · {ctx.platform === "darwin" ? "⌘" : "Ctrl+"}回车在文件夹中显示
+      <div class="fx-meta fx-find-status" title={state.truncated ? "结果较多，只显示了前面的，再输入几个字缩小范围" : undefined}>
+        {state.searched ? `${state.truncated ? "前 " : ""}${sorted.length} 项 · ` : ""}
+        ↑↓ 或 {key.alt}1…9 选择 · 回车打开 · {key.mod}K 菜单 · {key.mod}{key.shift}C 复制路径 · {key.mod}L 回到搜索框
         {state.searched && state.note ? ` · ${state.note}` : ""}
       </div>
     </div>

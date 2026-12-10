@@ -15,6 +15,8 @@ type FindRequest struct {
 	Query string `json:"query"`
 	Kind  string `json:"kind"`  // FileKinds 里的 ID
 	Scope string `json:"scope"` // home | all（Everything 总是搜全盘）
+	// Dir 不为空时只搜这个文件夹里面（包括下级），盖过 Scope。
+	Dir   string `json:"dir,omitempty"`
 	Limit int    `json:"limit"`
 }
 
@@ -56,7 +58,7 @@ func (f *Files) Find(ctx context.Context, req FindRequest) FindResult {
 	req.Query = strings.TrimSpace(req.Query)
 	cfg := f.Config()
 	res := FindResult{}
-	if req.Query == "" && (req.Kind == "" || req.Kind == "all") {
+	if req.Query == "" && (req.Kind == "" || req.Kind == "all") && req.Dir == "" {
 		res.Engine, res.Note = findEngine(cfg)
 		return res
 	}
@@ -139,6 +141,12 @@ func globMatch(pattern, name string) bool {
 	return err == nil && ok
 }
 
+// inDir 报告 p 是不是在 dir 里面（不含 dir 自己）。
+func inDir(dir, p string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // findIndex 在内置索引里查：每个词都要命中文件名，支持 * 和 ? 通配符。
 func (f *Files) findIndex(req FindRequest, cfg *store.Config) []string {
 	f.ensureIndex(cfg)
@@ -154,6 +162,9 @@ func (f *Files) findIndex(req FindRequest, cfg *store.Config) []string {
 	}
 	var out []string
 	for _, p := range index {
+		if req.Dir != "" && !inDir(req.Dir, p) {
+			continue
+		}
 		base := filepath.Base(p)
 		if kindExts != nil && !kindExts[strings.ToLower(filepath.Ext(base))] {
 			continue

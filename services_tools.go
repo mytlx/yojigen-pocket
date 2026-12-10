@@ -106,18 +106,20 @@ type FinderKind struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Icon  string `json:"icon"`
+	// Exts 是这个类型包含的扩展名（不带点），右键菜单里可以复制。
+	Exts []string `json:"exts,omitempty"`
 }
 
-// Info 返回类型筛选、当前引擎和界面偏好。
 // OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。
 func (f *Finder) OpenFullDisk() { platform.OpenFullDiskAccessSettings() }
 
+// Info 返回类型筛选、当前引擎和界面偏好。
 func (f *Finder) Info() FinderInfo {
 	cfg := f.a.config.Get()
 	out := FinderInfo{Preview: cfg.Files.FindPreview, Meta: cfg.Files.FindMeta, Scope: cfg.Files.FindScope, Scopes: isDarwin}
 	out.Engine, out.Note = f.a.files.FindEngine()
 	for _, k := range providers.FileKinds {
-		out.Kinds = append(out.Kinds, FinderKind{ID: k.ID, Title: k.Title, Icon: f.a.engine.NormalizeIcon(k.Icon)})
+		out.Kinds = append(out.Kinds, FinderKind{ID: k.ID, Title: k.Title, Icon: f.a.engine.NormalizeIcon(k.Icon), Exts: providers.KindExts(k.ID)})
 	}
 	return out
 }
@@ -220,6 +222,31 @@ func (f *Finder) CopyPath(path string) { f.a.host.CopyText(path) }
 
 // CopyFile 复制文件本身。
 func (f *Finder) CopyFile(path string) error { return f.a.host.CopyFiles([]string{path}) }
+
+// CopyImage 把图片的内容放进剪贴板，可以直接贴进聊天窗口或文档。
+func (f *Finder) CopyImage(path string) error { return f.a.host.CopyImageFile(path) }
+
+// OpenWith 让用户选一个应用来打开。
+func (f *Finder) OpenWith(path string) error {
+	f.a.blurPaused.Store(true)
+	defer f.a.blurPaused.Store(false)
+	return openWith(path)
+}
+
+// Trash 把文件移到废纸篓（回收站）。移不了就报错，不会退而求其次直接删除。
+func (f *Finder) Trash(path string) error {
+	if !filepath.IsAbs(path) || filepath.Dir(path) == path {
+		return errors.New("没有指定文件")
+	}
+	if err := mygo.Shell.TrashItem(path); err != nil {
+		logWarn("finder", "移到废纸篓失败：%v", err)
+		return errors.New("移到废纸篓失败：" + err.Error())
+	}
+	return nil
+}
+
+// ClipboardText 返回剪贴板里的文字（搜索框右键菜单的“粘贴”）。
+func (f *Finder) ClipboardText() string { return f.a.host.ReadClipboardText() }
 
 // --- 计算器 ---
 
