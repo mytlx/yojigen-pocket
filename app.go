@@ -279,6 +279,7 @@ func (a *App) buildEngine(ctx context.Context) {
 		a.wintools,
 		a.web,
 	)
+	a.engine.OwnerOf = a.features.OwnerOf
 	a.engine.IconURL = iconURL
 }
 
@@ -615,6 +616,9 @@ func (a *App) togglePanel() {
 
 // openSettings 打开设置窗口。窗口只有一个，已打开时跳到指定分区。
 func (a *App) openSettings(section, arg string) {
+	if section == "hotkeys" {
+		arg = hotkeyID(arg)
+	}
 	if a.settings != nil && !a.settings.IsDestroyed() {
 		a.settings.Show()
 		a.settings.Focus()
@@ -819,25 +823,29 @@ func (a *App) hotkeyBindings(cfg *store.Config) []hotkeyBinding {
 		}
 		out = append(out, hotkeyBinding{id, autoKeys[id], func() { a.auto.toggle(id, a.host.Notify) }})
 	}
-	if !a.itemOff(cfg, "features:reader") {
-		r := cfg.Reader
-		out = append(out,
-			hotkeyBinding{"reader-boss", r.BossKey, a.toggleReader},
-			hotkeyBinding{"reader-prev", r.PrevKey, func() { a.readerCommand("prev") }},
-			hotkeyBinding{"reader-next", r.NextKey, func() { a.readerCommand("next") }},
-		)
+	for _, b := range []hotkeyBinding{
+		{"reader-boss", cfg.Reader.BossKey, a.toggleReader},
+		{"reader-prev", cfg.Reader.PrevKey, func() { a.readerCommand("prev") }},
+		{"reader-next", cfg.Reader.NextKey, func() { a.readerCommand("next") }},
+	} {
+		if !a.itemOff(cfg, b.id) {
+			out = append(out, b)
+		}
 	}
 	return out
 }
 
-// itemOff 报告一项是不是被停用了：在道具库里关掉的、所在的扩展整个停用了的、内置模块被关掉的。
+// itemOff 报告一项是不是被停用了：在道具库里关掉的、所属的功能或扩展整个停用了的、内置模块被关掉的。
 // 停用的项搜不到，快捷键不注册，从道具库、快捷键、URI 都打不开。软件自身命令（self:*）始终可用。
 func (a *App) itemOff(cfg *store.Config, id string) bool {
 	if strings.HasPrefix(id, "self:") {
 		return false
 	}
 	switch id {
-	case "reader-boss", "reader-prev", "reader-next":
+	case "reader-boss":
+		// 老板键就是「隐藏/显示阅读器」的快捷键，单独关掉那个命令它也不响应。
+		return slices.Contains(cfg.Disabled, "features:reader") || slices.Contains(cfg.Disabled, store.BossCommand)
+	case "reader-prev", "reader-next":
 		return slices.Contains(cfg.Disabled, "features:reader")
 	case "auto:clicker":
 		return slices.Contains(cfg.Disabled, "features:clicker")
@@ -847,6 +855,9 @@ func (a *App) itemOff(cfg *store.Config, id string) bool {
 	}
 	if slices.Contains(cfg.Disabled, id) {
 		return true
+	}
+	if owner := a.features.OwnerOf(id); owner != "" {
+		return slices.Contains(cfg.Disabled, owner)
 	}
 	if name, ok := strings.CutPrefix(id, "module:"); ok {
 		m, exists := cfg.Modules[name]
@@ -930,6 +941,14 @@ func accelKey(accel string) string {
 	return strings.Join(append(mods, keys...), "+")
 }
 
+// hotkeyID 把「隐藏/显示阅读器」这个命令换成老板键：两个说的是同一个快捷键。
+func hotkeyID(id string) string {
+	if id == store.BossCommand {
+		return "reader-boss"
+	}
+	return id
+}
+
 // hotkeyTaken 返回已经用着这个组合键的另一项的 ID；没人用时返回空。
 func (a *App) hotkeyTaken(cfg *store.Config, id, accel string) string {
 	key := accelKey(accel)
@@ -940,7 +959,7 @@ func (a *App) hotkeyTaken(cfg *store.Config, id, accel string) string {
 		return "main"
 	}
 	for _, b := range a.hotkeyBindings(cfg) {
-		if b.id != id && b.accel != "" && accelKey(b.accel) == key {
+		if hotkeyID(b.id) != hotkeyID(id) && b.accel != "" && accelKey(b.accel) == key {
 			return b.id
 		}
 	}

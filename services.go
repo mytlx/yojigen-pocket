@@ -381,6 +381,13 @@ func (s *Settings) SearchCommands(ctx context.Context, text string) ([]CommandTa
 			continue
 		}
 		seen[it.ID] = true
+		if id := hotkeyID(it.ID); id != it.ID { // 老板键只列一条
+			if t, ok := s.a.describeTarget(id); ok && !seen[id] {
+				seen[id] = true
+				out = append(out, t)
+			}
+			continue
+		}
 		out = append(out, CommandTarget{ID: it.ID, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
 	}
 	// 内置模块不是搜索结果，但道具库里能给它们绑快捷键（按下打开页面或带着前缀打开搜索框），这里也要能搜到。
@@ -495,6 +502,7 @@ type HotkeyRow struct {
 	Missing bool            `json:"missing,omitempty"` // 绑的东西已经不在了
 	Tools   []CommandTarget `json:"tools,omitempty"`   // 绑在一个多工具扩展整体上：按下去什么也打不开，从这里选一个工具改绑过去
 	Feature string          `json:"feature,omitempty"` // Kind 为 auto 时，在哪个功能页里改
+	Old     string          `json:"old,omitempty"`     // 以前给老板键另外绑的那个，等用户选一个
 }
 
 // Hotkeys 列出全部全局快捷键（唤出快捷键除外，它在页面顶上单独一节）：
@@ -514,6 +522,7 @@ func (s *Settings) Hotkeys() []HotkeyRow {
 	for id := range cfg.Hotkeys {
 		ids[id] = true
 	}
+	delete(ids, store.BossCommand) // 并到老板键那一行
 	var items []HotkeyRow
 	for id := range ids {
 		row := HotkeyRow{ID: id, Kind: "item", Accel: defaults[id], Default: defaults[id], Error: errs[id], Off: a.itemOff(cfg, id)}
@@ -557,10 +566,14 @@ func (s *Settings) Hotkeys() []HotkeyRow {
 		if accel == "" {
 			continue
 		}
-		reader = append(reader, HotkeyRow{
+		row := HotkeyRow{
 			ID: rt.ID, Title: rt.Title, Subtitle: rt.Subtitle, Icon: rt.Icon, Accel: accel,
 			Kind: "reader", Error: errs[rt.ID], Off: a.itemOff(cfg, rt.ID),
-		})
+		}
+		if rt.ID == "reader-boss" {
+			row.Old = cfg.Hotkeys[store.BossCommand]
+		}
+		reader = append(reader, row)
 	}
 
 	var auto []HotkeyRow
@@ -594,6 +607,7 @@ func hotkeyGroup(id string) string {
 // 全局快捷键如果已经给了别的项就不保存，返回和谁重复了；保存了但注册失败时返回失败原因。
 func (s *Settings) SetHotkey(id, accel string) (string, error) {
 	a := s.a
+	id = hotkeyID(id)
 	if id != "window:detach" {
 		if other := a.hotkeyTaken(a.config.Get(), id, accel); other != "" {
 			return "和「" + a.hotkeyOwnerName(other) + "」用了同一个快捷键", nil
@@ -611,6 +625,9 @@ func (s *Settings) SetHotkey(id, accel string) (string, error) {
 			}
 		case "reader-boss":
 			c.Reader.BossKey = accel
+			if accel != "" {
+				c.DropOldBossKey() // 选定了一个，以前另外绑的就不留了
+			}
 		case "reader-prev":
 			c.Reader.PrevKey = accel
 		case "reader-next":

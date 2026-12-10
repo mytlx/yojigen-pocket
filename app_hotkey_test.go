@@ -117,3 +117,38 @@ func TestItemOffCascadesAndProtectsSelf(t *testing.T) {
 		}
 	}
 }
+
+// 功能停用了，它下面的命令和快捷键一起停；命令自己的开关状态不受影响。
+func TestCommandsFollowTheirFeature(t *testing.T) {
+	a := &App{plugins: &providers.Plugins{}}
+	a.features = providers.NewFeatures(a.featureCommands(), nil)
+	for _, c := range a.features.AllCommands() {
+		d := a.features.Def(c.Feature)
+		if d == nil {
+			t.Errorf("命令 %s 没有归到功能页下", c.ID)
+		} else if d.Category != c.Category {
+			t.Errorf("命令 %s 和它的功能不在同一类：%s、%s", c.ID, c.Category, d.Category)
+		}
+	}
+
+	cfg := store.DefaultConfig()
+	commands := []string{"features:reader-stealth", "features:reader-boss", "features:reader-autopage"}
+	keys := []string{"reader-boss", "reader-prev", "reader-next"}
+	check := func(want bool, ids ...string) {
+		t.Helper()
+		for _, id := range ids {
+			if got := a.itemOff(cfg, id); got != want {
+				t.Errorf("停用 %v 时 itemOff(%s) = %v", cfg.Disabled, id, got)
+			}
+		}
+	}
+	check(false, append(commands, keys...)...)
+	cfg.Disabled = []string{"features:reader"}
+	check(true, append(commands, keys...)...)
+	check(false, "features:ocr", "features:ocr-capture")
+	cfg.Disabled = []string{store.BossCommand}
+	check(true, store.BossCommand, "reader-boss")
+	check(false, "features:reader", "features:reader-stealth", "reader-prev", "reader-next")
+	cfg.Disabled = []string{"features:ocr"}
+	check(true, "features:ocr-capture", "features:ocr-copy", "features:ocr-translate")
+}

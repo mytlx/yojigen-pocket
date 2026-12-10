@@ -214,6 +214,22 @@ func TestDisabledHidden(t *testing.T) {
 	if got := titles(e, t, QueryRequest{Text: "alp"}); !slices.Equal(got, []string{"alpine"}) {
 		t.Errorf("被隐藏的项不应出现：%v", got)
 	}
+	// 所属的功能停用了，命令也不出现；重新启用就回来。
+	e.OwnerOf = func(id string) string {
+		if id == "apps:alpine" {
+			return "apps:alpha"
+		}
+		return ""
+	}
+	if got := titles(e, t, QueryRequest{Text: "alp"}); len(got) != 0 {
+		t.Errorf("功能停用后它的命令不应出现：%v", got)
+	}
+	if err := cfg.Update(func(c *store.Config) { c.Disabled = nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(e, t, QueryRequest{Text: "alp"}); len(got) != 2 {
+		t.Errorf("重新启用后都应出现：%v", got)
+	}
 }
 
 type bottomProvider struct{}

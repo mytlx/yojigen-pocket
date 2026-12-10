@@ -156,6 +156,11 @@ export interface CatalogItem {
   pluginOff?: boolean;
   /** 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。 */
   pluginSingle?: boolean;
+  /** 功能下的命令：属于哪个功能页（道具库里收在它下面）、那个功能是不是停用了。 */
+  owner?: string;
+  ownerOff?: boolean;
+  /** 以前给「隐藏/显示阅读器」另外绑过的快捷键，和老板键不一样，等用户选一个。 */
+  oldHotkey?: string;
   /** 软件本身的命令（打开设置、道具库、退出等）不允许停用。 */
   locked?: boolean;
 }
@@ -548,6 +553,8 @@ export interface HotkeyRow {
   tools?: CommandTarget[];
   /** Kind 为 auto 时，在哪个功能页里改 */
   feature?: string;
+  /** 以前给老板键另外绑的那个，等用户选一个 */
+  old?: string;
 }
 
 /** InstallFailure 记录批量安装或更新中失败的一项。 */

@@ -47,7 +47,7 @@ func (a *App) syncHostsCommands() {
 			desc = g + " · " + desc
 		}
 		list = append(list, &providers.FeatureCommand{
-			ID: "hosts-" + s.ID, Title: title, Icon: "svg:network", Category: "开发工具", Desc: desc,
+			ID: "hosts-" + s.ID, Feature: "hosts", Title: title, Icon: "svg:network", Category: "开发工具", Desc: desc,
 			Keywords: []string{"hosts", s.Name},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()

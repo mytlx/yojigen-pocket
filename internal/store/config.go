@@ -325,6 +325,24 @@ func DefaultConfig() *Config {
 	}
 }
 
+// BossCommand 是「隐藏/显示阅读器」这个命令。它的快捷键就是老板键，只存 Reader.BossKey 一份。
+const BossCommand = "features:reader-boss"
+
+// HotkeyOf 返回给一项绑的直达快捷键。
+func (c *Config) HotkeyOf(id string) string {
+	if id == BossCommand {
+		return c.Reader.BossKey
+	}
+	return c.Hotkeys[id]
+}
+
+// DropOldBossKey 去掉以前在道具库里给「隐藏/显示阅读器」另外绑的那个快捷键。
+func (c *Config) DropOldBossKey() {
+	delete(c.Hotkeys, BossCommand)
+	delete(c.DetachOnHotkey, BossCommand)
+	delete(c.HotkeyInput, BossCommand)
+}
+
 // Normalize 把越界或缺失的字段拉回合理范围，避免手改配置把界面弄坏。
 func (c *Config) Normalize() {
 	d := DefaultConfig()
@@ -481,6 +499,13 @@ func (c *Config) Normalize() {
 	}
 	r.StealthLines = clamp(r.StealthLines, 1, 6)
 	r.AutoPageSecs = clamp(r.AutoPageSecs, 0, 120)
+	// 以前道具库里还能给老板键另绑一个。没设老板键的直接转过来；两个都有时先都留着，由用户选一个。
+	if old, ok := c.Hotkeys[BossCommand]; ok && (old == "" || r.BossKey == "" || strings.EqualFold(old, r.BossKey)) {
+		if r.BossKey == "" {
+			r.BossKey = old
+		}
+		c.DropOldBossKey()
+	}
 }
 
 func clamp(v, lo, hi int) int {

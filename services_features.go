@@ -515,6 +515,9 @@ func (c *Catalog) SetEnabled(id string, enabled bool) error {
 	if !enabled && isPlugin {
 		a.pluginHost.closeToolFloat(id)
 	}
+	if !enabled && id == "features:reader" {
+		a.closeStealth()
+	}
 	return nil
 }
 
@@ -560,6 +563,9 @@ func (c *Catalog) Conflicts() map[string][]KeywordConflict {
 
 // SetHotkey 给一项绑定直达热键，返回注册失败的原因（成功时为空）。
 func (c *Catalog) SetHotkey(id, accel string, detach bool, inputMode string) (string, error) {
+	if id == store.BossCommand { // 就是老板键，和「设置 → 快捷键」里改的是同一份
+		return (&Settings{a: c.a}).SetHotkey(id, accel)
+	}
 	// 已经给了别的项的组合键不保存：保存了也只有一项能生效。
 	if other := c.a.hotkeyTaken(c.a.config.Get(), id, accel); other != "" {
 		return "和「" + c.a.hotkeyOwnerName(other) + "」用了同一个快捷键", nil

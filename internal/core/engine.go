@@ -56,6 +56,23 @@ type Engine struct {
 
 	// IconURL 把本地文件转成界面能加载的地址。kind 是 file（系统图标）或 image（图片本身）。
 	IconURL func(kind, path string) string
+	// OwnerOf 返回一个命令所属的功能（没有就是空）。功能停用了，它的命令也不出现。
+	OwnerOf func(id string) string
+}
+
+// off 报告一项是不是停用了：它自己，或者它所属的功能。
+func (e *Engine) off(cfg *store.Config, id string) bool {
+	if len(cfg.Disabled) == 0 {
+		return false
+	}
+	if slices.Contains(cfg.Disabled, id) {
+		return true
+	}
+	if e.OwnerOf == nil {
+		return false
+	}
+	owner := e.OwnerOf(id)
+	return owner != "" && slices.Contains(cfg.Disabled, owner)
 }
 
 const registryLimit = 5000
@@ -209,14 +226,10 @@ func (e *Engine) queryPayload(ctx context.Context, cfg *store.Config, q QueryReq
 		}
 		return 0
 	})
-	disabled := map[string]bool{}
-	for _, id := range cfg.Disabled {
-		disabled[id] = true
-	}
 	taken := map[string]bool{}
 	decorated := make([]Item, 0, len(actions))
 	for _, it := range actions {
-		if disabled[it.ID] || taken[it.ID] {
+		if e.off(cfg, it.ID) || taken[it.ID] {
 			continue
 		}
 		taken[it.ID] = true
@@ -397,10 +410,6 @@ func EntranceItem(p Provider, s Scope) (Item, bool) {
 var sourceBias = map[string]float64{"apps": 0.06}
 
 func (e *Engine) rank(cfg *store.Config, req *Request, items []Item) []Item {
-	disabled := map[string]bool{}
-	for _, id := range cfg.Disabled {
-		disabled[id] = true
-	}
 	type scored struct {
 		item  Item
 		score float64
@@ -408,7 +417,7 @@ func (e *Engine) rank(cfg *store.Config, req *Request, items []Item) []Item {
 	byDedup := map[string]int{}
 	out := make([]scored, 0, len(items))
 	for _, it := range items {
-		if disabled[it.ID] {
+		if e.off(cfg, it.ID) {
 			continue
 		}
 		weight := 1.0
@@ -471,7 +480,7 @@ func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
 	var out []Item
 	add := func(en store.Entry, pinned bool) {
-		if seen[en.ID] || len(out) >= homeSize || slices.Contains(cfg.Disabled, en.ID) {
+		if seen[en.ID] || len(out) >= homeSize || e.off(cfg, en.ID) {
 			return
 		}
 		it, ok := e.resolve(en.ID)
@@ -543,7 +552,7 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 			it.SourceLabel = p.Info().Title
 		}
 	}
-	if hk, ok := cfg.Hotkeys[it.ID]; ok && hk != "" {
+	if hk := cfg.HotkeyOf(it.ID); hk != "" {
 		it.Hotkey = hk
 	}
 	rawIcon := it.Icon

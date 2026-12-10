@@ -117,3 +117,30 @@ func TestHotkeyInputNormalization(t *testing.T) {
 		t.Errorf("非法值应被规范化移除")
 	}
 }
+
+// 老板键只留一份：以前在道具库里另外绑过的，没设老板键时转过来，两个不一样时留给用户选。
+func TestOldBossKey(t *testing.T) {
+	for _, c := range []struct{ boss, old, wantBoss, wantOld string }{
+		{"", "Alt+Q", "Alt+Q", ""},
+		{"Alt+Shift+M", "alt+shift+m", "Alt+Shift+M", ""},
+		{"Alt+Shift+M", "Alt+Q", "Alt+Shift+M", "Alt+Q"},
+		{"Alt+Shift+M", "", "Alt+Shift+M", ""},
+	} {
+		cfg := DefaultConfig()
+		cfg.Reader.BossKey = c.boss
+		cfg.Hotkeys = map[string]string{BossCommand: c.old}
+		cfg.Normalize()
+		if cfg.Reader.BossKey != c.wantBoss || cfg.Hotkeys[BossCommand] != c.wantOld {
+			t.Errorf("老板键 %q、另外绑的 %q：得到 %q、%q", c.boss, c.old, cfg.Reader.BossKey, cfg.Hotkeys[BossCommand])
+		}
+		if got := cfg.HotkeyOf(BossCommand); got != c.wantBoss {
+			t.Errorf("HotkeyOf 应该是老板键，得到 %q", got)
+		}
+	}
+	// 用户清掉的老板键不会自己回来。
+	cfg := DefaultConfig()
+	cfg.Reader.BossKey = ""
+	if cfg.Normalize(); cfg.Reader.BossKey != "" {
+		t.Errorf("清掉的老板键又回来了：%q", cfg.Reader.BossKey)
+	}
+}

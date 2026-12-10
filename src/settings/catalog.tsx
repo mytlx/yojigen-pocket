@@ -1,6 +1,8 @@
+import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   ArrowRight,
+  ChevronRight,
   ExternalLink,
   Keyboard,
   LayoutGrid,
@@ -82,6 +84,8 @@ export function CatalogSection(props: SectionProps) {
   const [editingWords, setEditingWords] = useState<string | null>(null);
   const [onlyConflicts, setOnlyConflicts] = useState(false);
   const [onlyOff, setOnlyOff] = useState(false);
+  /** 点过展开 / 收起的功能；没点过的，搜索命中它的命令时自己展开。 */
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
   const search = useRef<HTMLInputElement>(null);
 
   const refresh = () => void Catalog.items().then((list) => setItems(list ?? []));
@@ -116,7 +120,16 @@ export function CatalogSection(props: SectionProps) {
   }, [items]);
 
   // 顶部胶囊只列纯粹的工具类，不再重复左侧已有的「脚本 / 网页搜索 / 文本片段 / 搜索来源」。
-  const toolItems = useMemo(() => items.filter((it) => !DEDICATED_CATEGORIES.has(it.category)), [items]);
+  const toolItems = useMemo(() => items.filter((it) => !DEDICATED_CATEGORIES.has(it.category) && !it.owner), [items]);
+
+  /** 功能下的命令（摸鱼小窗、截图识别……）收在功能那一行下面，不单独占一行。 */
+  const commandsOf = useMemo(() => {
+    const map = new Map<string, CatalogItem[]>();
+    for (const it of items) {
+      if (it.owner) map.set(it.owner, [...(map.get(it.owner) ?? []), it]);
+    }
+    return map;
+  }, [items]);
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -155,14 +168,44 @@ export function CatalogSection(props: SectionProps) {
     });
   }, [items, itemByID, category, query, plugin, onlyConflicts, onlyOff]);
 
+  // 命中的是命令时，列出来的是它所属的功能。
+  const hits = useMemo(() => new Set(visible.map((it) => it.id)), [visible]);
   const grouped = useMemo(() => {
     const map = new Map<string, CatalogItem[]>();
-    for (const it of visible) {
+    for (const it of items) {
+      if (it.owner || !(hits.has(it.id) || commandsOf.get(it.id)?.some((c) => hits.has(c.id)))) continue;
       if (!map.has(it.category)) map.set(it.category, []);
       map.get(it.category)!.push(it);
     }
     return Array.from(map.entries());
-  }, [visible]);
+  }, [items, hits, commandsOf]);
+
+  const filtering = Boolean(query.trim() || onlyOff || onlyConflicts);
+  useEffect(() => setUnfolded({}), [query, onlyOff, onlyConflicts]);
+  /** 一个功能现在露出来的命令：点开了是全部；没点过时只露出搜索命中的，和有事要用户决定的。 */
+  const shownCommands = (id: string): CatalogItem[] => {
+    const all = commandsOf.get(id) ?? [];
+    if (id in unfolded) return unfolded[id] ? all : [];
+    return all.filter((c) => c.oldHotkey || (filtering && hits.has(c.id)));
+  };
+  const foldLine = (it: CatalogItem) => {
+    const all = commandsOf.get(it.id);
+    if (!all) return null;
+    const shown = shownCommands(it.id).length;
+    return (
+      <button
+        type="button"
+        class={`ct-fold${shown ? " is-open" : ""}`}
+        aria-expanded={shown > 0}
+        title={shown === all.length ? "收起" : "展开，可以单独设快捷键、关键词和开关"}
+        onClick={() => setUnfolded((old) => ({ ...old, [it.id]: shown !== all.length }))}
+      >
+        <ChevronRight size={12} />
+        <b>{all.length} 个命令</b>
+        {shown < all.length && <span>{all.map((c) => c.title).join(" · ")}</span>}
+      </button>
+    );
+  };
 
   const pluginTitle = plugin ? items.find((it) => it.plugin === plugin)?.pluginTitle ?? plugin : "";
 
@@ -186,13 +229,303 @@ export function CatalogSection(props: SectionProps) {
     if (it.id === "features:translate") {
       return { label: "离线词典、翻译服务与 API 密钥设置", run: () => navigate("translate") };
     }
-    if (it.id === "features:ocr" || it.id.startsWith("features:ocr-")) {
+    if (it.id === "features:ocr") {
       return { label: "文字识别引擎与密钥设置", run: () => navigate("ocr") };
     }
-    if (it.id === "features:reader" || it.id.startsWith("features:reader-")) {
+    if (it.id === "features:reader") {
       return { label: "摸鱼阅读老板键与全局翻页设置", run: () => navigate("hotkeys", "reader-boss") };
     }
     return null;
+  };
+
+  const toggle = (it: CatalogItem) =>
+    !it.locked && (
+      <span class="ct-toggle" title={it.ownerOff ? `「${itemByID.get(it.owner!)?.title}」停用了，它的命令也跟着停用` : undefined}>
+        <Toggle
+          checked={it.enabled}
+          disabled={it.ownerOff}
+          label={`${it.enabled ? "停用" : "启用"}${it.title}`}
+          onChange={(v) => void act(Catalog.setEnabled(it.id, v), enableMessage(it, v, commandsOf.has(it.id)))}
+        />
+      </span>
+    );
+
+  /** 以前这里还能给老板键另绑一个。两个不一样时让用户留一个。 */
+  const oldKeyChoice = (it: CatalogItem) => (
+    <div class="ct-old-key">
+      <TriangleAlert size={13} />
+      <span>以前给它绑过两个快捷键，现在只留一个：</span>
+      {[it.hotkey!, it.oldHotkey!].map((k) => (
+        <button
+          key={k}
+          type="button"
+          class="ui-btn is-small q-press"
+          onClick={() =>
+            void Catalog.setHotkey(it.id, k, false, "").then(
+              (err) => {
+                flash(err ? `快捷键没有生效：${err}` : "已保存", !!err);
+                refresh();
+              },
+              (e: Error) => flash(e.message, true),
+            )
+          }
+        >
+          留 {formatAccelerator(k, platform).map((x) => <kbd key={x}>{x}</kbd>)}
+        </button>
+      ))}
+    </div>
+  );
+
+  /** 卡片里的一个命令：名字、快捷键、关键词、开关排成一行。 */
+  const cardCommand = (it: CatalogItem) => {
+    const on = it.enabled && !it.ownerOff;
+    const saved = (msg: string, err?: boolean) => {
+      flash(msg, err);
+      refresh();
+    };
+    return (
+      <div key={it.id} class={`ct-cmd${on ? "" : " is-off"}`} data-item={it.id} data-owner={it.owner}>
+        <div class="ct-cmd-row">
+          <button type="button" class="ct-cmd-name" disabled={!on} title={`执行：${it.subtitle ?? it.title}`} onClick={() => void act(Catalog.open(it.id))}>
+            {it.title}
+          </button>
+          <button
+            type="button"
+            class={`ct-kbd-btn${it.hotkey ? "" : " is-empty"}${editing === it.id ? " is-on" : ""}`}
+            title={it.hotkey ? "修改或清除快捷键" : "设快捷键"}
+            aria-label={`${it.title}的快捷键`}
+            onClick={() => {
+              setEditing(editing === it.id ? null : it.id);
+              setEditingWords(null);
+            }}
+          >
+            {it.hotkey ? formatAccelerator(it.hotkey, platform).map((k) => <kbd key={k}>{k}</kbd>) : <Keyboard size={13} />}
+          </button>
+          <button
+            type="button"
+            class={`ct-icon-btn${editingWords === it.id ? " is-on" : ""}`}
+            title={`关键词：${(it.keywords ?? []).join("、") || "没有"}`}
+            aria-label={`${it.title}的关键词`}
+            onClick={() => {
+              setEditingWords(editingWords === it.id ? null : it.id);
+              setEditing(null);
+            }}
+          >
+            <Tag size={13} />
+          </button>
+          {toggle(it)}
+        </div>
+        {it.oldHotkey && oldKeyChoice(it)}
+        {editing === it.id && <HotkeyEditor item={it} platform={platform} autoRecord={!it.hotkey} onDone={saved} />}
+        {editingWords === it.id && <KeywordEditor item={it} onDone={saved} />}
+      </div>
+    );
+  };
+
+  /** 列表里的一行：功能和它下面的命令用同一种，命令往里缩一格。 */
+  const row = (it: CatalogItem) => {
+    const hybrid = HYBRID_MODULES[it.id];
+    const pairedMod = hybrid ? itemByID.get(hybrid.moduleID) : undefined;
+    const prefixWords =
+      it.kind === "module"
+        ? (it.prefix ?? "").split(/[\s,，]+/).filter(Boolean)
+        : (pairedMod?.prefix ?? "").split(/[\s,，]+/).filter(Boolean);
+    const cfgEntry = it.owner ? null : configEntryOf(it); // 命令的参数就是它所属功能的参数
+    const wordsOpen = editingWords === it.id;
+    const hotkeyOpen = editing === it.id;
+    const on = it.enabled && !it.ownerOff;
+
+    return (
+      <div key={it.id} class={`ct-row-wrap ct-item${on ? "" : " is-off"}${it.owner ? " is-sub" : ""}`} data-item={it.id} data-owner={it.owner}>
+        <div
+          class="ct-row"
+          onDblClick={(e) => {
+            if (!on) return;
+            if ((e.target as HTMLElement | null)?.closest("button, input, select, textarea, label, a")) return;
+            void act(Catalog.open(it.id));
+          }}
+        >
+          <div class="ct-col-main">
+            <Icon icon={it.icon} size={it.owner ? 22 : 28} />
+            <div class="ct-row-text">
+              <div class="ct-row-title">
+                <b>{it.title}</b>
+                {it.pluginOff && (
+                  <span class="ct-tag is-off" title={`扩展「${it.pluginTitle}」已停用，打开右侧开关可重新启用`}>
+                    扩展已停用
+                  </span>
+                )}
+                {it.plugin && (
+                  <button
+                    type="button"
+                    class="ct-source q-press"
+                    title={`来自扩展「${it.pluginTitle}」：点击管理、更新或卸载`}
+                    onClick={() => navigate("extensions", it.plugin)}
+                  >
+                    <Puzzle size={11} /> {it.pluginTitle}
+                  </button>
+                )}
+              </div>
+              {it.subtitle && (
+                <div class="ct-row-desc" title={it.subtitle}>
+                  {it.subtitle}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div class="ct-col-words">
+            <div
+              class={`ct-tags-inline${it.canKeywords ? " is-editable" : ""}${wordsOpen ? " is-editing" : ""}`}
+              title={it.canKeywords ? (it.kind === "module" ? "点击修改专属前缀" : "点击增删触发关键词") : undefined}
+              onClick={() => {
+                if (!it.canKeywords) return;
+                setEditingWords(wordsOpen ? null : it.id);
+                setEditing(null);
+              }}
+            >
+              {prefixWords.map((k) => {
+                const clash = pairedMod ? conflictOf(pairedMod, k) : conflictOf(it, k);
+                return (
+                  <span
+                    class={`ct-tag is-prefix${clash ? " is-conflict" : ""}`}
+                    key={`p:${k}`}
+                    title={clash || "专属搜索前缀（在「搜索来源」中调整）"}
+                    onClick={(e) => {
+                      if (hybrid) {
+                        e.stopPropagation();
+                        openSourcesTarget(hybrid.sourceTarget);
+                      }
+                    }}
+                  >
+                    {clash && <TriangleAlert size={10} />}前缀 {k}
+                  </span>
+                );
+              })}
+              {(it.keywords ?? []).slice(0, 4).map((k) => {
+                const clash = conflictOf(it, k);
+                return (
+                  <span class={`ct-tag${clash ? " is-conflict" : ""}`} key={k} title={clash}>
+                    {clash && <TriangleAlert size={10} />}
+                    {k}
+                  </span>
+                );
+              })}
+              {(it.keywords ?? []).length > 4 && (
+                <span class="ct-tag is-more" title={(it.keywords ?? []).slice(4).join("、")}>
+                  +{(it.keywords ?? []).length - 4}
+                </span>
+              )}
+              {it.canKeywords && (
+                <button
+                  type="button"
+                  class="ct-word-trigger"
+                  aria-label="编辑关键词"
+                  title={it.kind === "module" ? "修改前缀" : "修改关键词"}
+                >
+                  <Plus size={11} />
+                  {!(it.keywords ?? []).length && !prefixWords.length && <span>添加关键词</span>}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div class="ct-col-hotkey">
+            {it.canHotkey ? (
+              <button
+                type="button"
+                class={`ct-kbd-btn${it.hotkey ? "" : " is-empty"}${hotkeyOpen ? " is-on" : ""}`}
+                title={it.hotkey ? "点击修改或清除直达快捷键" : "点击绑定全局直达快捷键"}
+                onClick={() => {
+                  setEditing(hotkeyOpen ? null : it.id);
+                  setEditingWords(null);
+                }}
+              >
+                {it.hotkey
+                  ? formatAccelerator(it.hotkey, platform).map((k) => <kbd key={k}>{k}</kbd>)
+                  : "设快捷键"}
+              </button>
+            ) : (
+              <span class="ct-col-dash">—</span>
+            )}
+          </div>
+
+          <div class="ct-col-end ct-actions">
+            <div class="ct-hover-btns">
+              <button
+                type="button"
+                class="ct-icon-btn"
+                disabled={!on}
+                title="打开（也可双击整行）"
+                onClick={() => void act(Catalog.open(it.id))}
+              >
+                <ExternalLink size={13} />
+              </button>
+              {it.canDetach && (
+                <button
+                  type="button"
+                  class="ct-icon-btn"
+                  disabled={!on}
+                  title="在独立窗口打开"
+                  onClick={() => void act(Catalog.detach(it.id))}
+                >
+                  <PictureInPicture2 size={13} />
+                </button>
+              )}
+              {it.path && !it.plugin && (
+                <button
+                  type="button"
+                  class="ct-icon-btn"
+                  title="编辑源文件"
+                  onClick={() => void act(Catalog.edit(it.path!))}
+                >
+                  <Pencil size={13} />
+                </button>
+              )}
+            </div>
+            {cfgEntry && (
+              <button
+                type="button"
+                class="ct-icon-btn is-cfg"
+                title={cfgEntry.label}
+                aria-label={cfgEntry.label}
+                onClick={cfgEntry.run}
+              >
+                <Settings2 size={14} />
+              </button>
+            )}
+            {toggle(it)}
+          </div>
+        </div>
+
+        {foldLine(it)}
+        {it.oldHotkey && <div class="ct-row-drawer">{oldKeyChoice(it)}</div>}
+        {hotkeyOpen && (
+          <div class="ct-row-drawer">
+            <HotkeyEditor
+              item={it}
+              platform={platform}
+              autoRecord={!it.hotkey}
+              onDone={(msg, err) => {
+                flash(msg, err);
+                refresh();
+              }}
+            />
+          </div>
+        )}
+        {wordsOpen && (
+          <div class="ct-row-drawer">
+            <KeywordEditor
+              item={it}
+              onDone={(msg, err) => {
+                flash(msg, err);
+                refresh();
+              }}
+            />
+          </div>
+        )}
+      </div>
+    );
   };
 
   let index = 0;
@@ -314,213 +647,12 @@ export function CatalogSection(props: SectionProps) {
                   <span>直达快捷键</span>
                   <span class="is-right">操作与开关</span>
                 </div>
-                {list.map((it) => {
-                  const hybrid = HYBRID_MODULES[it.id];
-                  const pairedMod = hybrid ? itemByID.get(hybrid.moduleID) : undefined;
-                  const prefixWords =
-                    it.kind === "module"
-                      ? (it.prefix ?? "").split(/[\s,，]+/).filter(Boolean)
-                      : (pairedMod?.prefix ?? "").split(/[\s,，]+/).filter(Boolean);
-                  const cfgEntry = configEntryOf(it);
-                  const wordsOpen = editingWords === it.id;
-                  const hotkeyOpen = editing === it.id;
-
-                  return (
-                    <div key={it.id} class={`ct-row-wrap ct-item${it.enabled ? "" : " is-off"}`}>
-                      <div
-                        class="ct-row"
-                        onDblClick={(e) => {
-                          if (!it.enabled) return;
-                          if ((e.target as HTMLElement | null)?.closest("button, input, select, textarea, label, a")) return;
-                          void act(Catalog.open(it.id));
-                        }}
-                      >
-                        <div class="ct-col-main">
-                          <Icon icon={it.icon} size={28} />
-                          <div class="ct-row-text">
-                            <div class="ct-row-title">
-                              <b>{it.title}</b>
-                              {it.pluginOff && (
-                                <span class="ct-tag is-off" title={`扩展「${it.pluginTitle}」已停用，打开右侧开关可重新启用`}>
-                                  扩展已停用
-                                </span>
-                              )}
-                              {it.plugin && (
-                                <button
-                                  type="button"
-                                  class="ct-source q-press"
-                                  title={`来自扩展「${it.pluginTitle}」：点击管理、更新或卸载`}
-                                  onClick={() => navigate("extensions", it.plugin)}
-                                >
-                                  <Puzzle size={11} /> {it.pluginTitle}
-                                </button>
-                              )}
-                            </div>
-                            {it.subtitle && (
-                              <div class="ct-row-desc" title={it.subtitle}>
-                                {it.subtitle}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div class="ct-col-words">
-                          <div
-                            class={`ct-tags-inline${it.canKeywords ? " is-editable" : ""}${wordsOpen ? " is-editing" : ""}`}
-                            title={it.canKeywords ? (it.kind === "module" ? "点击修改专属前缀" : "点击增删触发关键词") : undefined}
-                            onClick={() => {
-                              if (!it.canKeywords) return;
-                              setEditingWords(wordsOpen ? null : it.id);
-                              setEditing(null);
-                            }}
-                          >
-                            {prefixWords.map((k) => {
-                              const clash = pairedMod ? conflictOf(pairedMod, k) : conflictOf(it, k);
-                              return (
-                                <span
-                                  class={`ct-tag is-prefix${clash ? " is-conflict" : ""}`}
-                                  key={`p:${k}`}
-                                  title={clash || "专属搜索前缀（在「搜索来源」中调整）"}
-                                  onClick={(e) => {
-                                    if (hybrid) {
-                                      e.stopPropagation();
-                                      openSourcesTarget(hybrid.sourceTarget);
-                                    }
-                                  }}
-                                >
-                                  {clash && <TriangleAlert size={10} />}前缀 {k}
-                                </span>
-                              );
-                            })}
-                            {(it.keywords ?? []).slice(0, 4).map((k) => {
-                              const clash = conflictOf(it, k);
-                              return (
-                                <span class={`ct-tag${clash ? " is-conflict" : ""}`} key={k} title={clash}>
-                                  {clash && <TriangleAlert size={10} />}
-                                  {k}
-                                </span>
-                              );
-                            })}
-                            {(it.keywords ?? []).length > 4 && (
-                              <span class="ct-tag is-more" title={(it.keywords ?? []).slice(4).join("、")}>
-                                +{(it.keywords ?? []).length - 4}
-                              </span>
-                            )}
-                            {it.canKeywords && (
-                              <button
-                                type="button"
-                                class="ct-word-trigger"
-                                aria-label="编辑关键词"
-                                title={it.kind === "module" ? "修改前缀" : "修改关键词"}
-                              >
-                                <Plus size={11} />
-                                {!(it.keywords ?? []).length && !prefixWords.length && <span>添加关键词</span>}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div class="ct-col-hotkey">
-                          {it.canHotkey ? (
-                            <button
-                              type="button"
-                              class={`ct-kbd-btn${it.hotkey ? "" : " is-empty"}${hotkeyOpen ? " is-on" : ""}`}
-                              title={it.hotkey ? "点击修改或清除直达快捷键" : "点击绑定全局直达快捷键"}
-                              onClick={() => {
-                                setEditing(hotkeyOpen ? null : it.id);
-                                setEditingWords(null);
-                              }}
-                            >
-                              {it.hotkey
-                                ? formatAccelerator(it.hotkey, platform).map((k) => <kbd key={k}>{k}</kbd>)
-                                : "设快捷键"}
-                            </button>
-                          ) : (
-                            <span class="ct-col-dash">—</span>
-                          )}
-                        </div>
-
-                        <div class="ct-col-end ct-actions">
-                          <div class="ct-hover-btns">
-                            <button
-                              type="button"
-                              class="ct-icon-btn"
-                              disabled={!it.enabled}
-                              title="打开（也可双击整行）"
-                              onClick={() => void act(Catalog.open(it.id))}
-                            >
-                              <ExternalLink size={13} />
-                            </button>
-                            {it.canDetach && (
-                              <button
-                                type="button"
-                                class="ct-icon-btn"
-                                disabled={!it.enabled}
-                                title="在独立窗口打开"
-                                onClick={() => void act(Catalog.detach(it.id))}
-                              >
-                                <PictureInPicture2 size={13} />
-                              </button>
-                            )}
-                            {it.path && !it.plugin && (
-                              <button
-                                type="button"
-                                class="ct-icon-btn"
-                                title="编辑源文件"
-                                onClick={() => void act(Catalog.edit(it.path!))}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                            )}
-                          </div>
-                          {cfgEntry && (
-                            <button
-                              type="button"
-                              class="ct-icon-btn is-cfg"
-                              title={cfgEntry.label}
-                              aria-label={cfgEntry.label}
-                              onClick={cfgEntry.run}
-                            >
-                              <Settings2 size={14} />
-                            </button>
-                          )}
-                          {!it.locked && (
-                            <Toggle
-                              checked={it.enabled}
-                              label={`${it.enabled ? "停用" : "启用"}${it.title}`}
-                              onChange={(v) => void act(Catalog.setEnabled(it.id, v), enableMessage(it, v))}
-                            />
-                          )}
-                        </div>
-                      </div>
-
-                      {hotkeyOpen && (
-                        <div class="ct-row-drawer">
-                          <HotkeyEditor
-                            item={it}
-                            platform={platform}
-                            autoRecord={!it.hotkey}
-                            onDone={(msg, err) => {
-                              flash(msg, err);
-                              refresh();
-                            }}
-                          />
-                        </div>
-                      )}
-                      {wordsOpen && (
-                        <div class="ct-row-drawer">
-                          <KeywordEditor
-                            item={it}
-                            onDone={(msg, err) => {
-                              flash(msg, err);
-                              refresh();
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                {list.map((it) => (
+                  <Fragment key={it.id}>
+                    {row(it)}
+                    {shownCommands(it.id).map(row)}
+                  </Fragment>
+                ))}
               </div>
             ) : (
               <div class="ct-grid">
@@ -530,10 +662,11 @@ export function CatalogSection(props: SectionProps) {
                     <article
                       key={it.id}
                       class={`ct-card ct-item${it.enabled ? "" : " is-off"}`}
+                      data-item={it.id}
                       style={{ animationDelay: `${Math.min(index++, 24) * 18}ms` }}
                       onDblClick={(e) => {
                         if (!it.enabled) return;
-                        if ((e.target as HTMLElement | null)?.closest("button, input, select, textarea, label, a, .ct-actions, .ct-hotkey")) return;
+                        if ((e.target as HTMLElement | null)?.closest("button, input, select, textarea, label, a, .ct-actions, .ct-hotkey, .ct-cmd")) return;
                         void act(Catalog.open(it.id));
                       }}
                     >
@@ -543,13 +676,7 @@ export function CatalogSection(props: SectionProps) {
                           <b>{it.title}</b>
                           {it.subtitle && <span>{it.subtitle}</span>}
                         </div>
-                        {!it.locked && (
-                          <Toggle
-                            checked={it.enabled}
-                            label={`${it.enabled ? "停用" : "启用"}${it.title}`}
-                            onChange={(v) => void act(Catalog.setEnabled(it.id, v), enableMessage(it, v))}
-                          />
-                        )}
+                        {toggle(it)}
                       </div>
                       <div class="ct-tags">
                         {it.pluginOff && <span class="ct-tag is-off">扩展已停用</span>}
@@ -619,6 +746,8 @@ export function CatalogSection(props: SectionProps) {
                         <HotkeyEditor item={it} platform={platform} autoRecord={!it.hotkey} onDone={(msg, err) => { flash(msg, err); refresh(); }} />
                       )}
                       {editingWords === it.id && <KeywordEditor item={it} onDone={(msg, err) => { flash(msg, err); refresh(); }} />}
+                      {foldLine(it)}
+                      {shownCommands(it.id).map(cardCommand)}
                     </article>
                   );
                 })}
@@ -632,7 +761,8 @@ export function CatalogSection(props: SectionProps) {
   );
 }
 
-function enableMessage(it: CatalogItem, on: boolean): string {
+function enableMessage(it: CatalogItem, on: boolean, hasCommands = false): string {
+  if (!on && hasCommands) return "已停用：它和它的命令都搜不到，快捷键也不再响应";
   if (it.pluginOff && on) return `已重新启用扩展「${it.pluginTitle}」`;
   if (!on && it.pluginSingle) return "已停用这个扩展，它的窗口和后台程序都关掉了";
   return on ? "已启用" : "已停用：搜不到它，快捷键也不再响应";
@@ -759,7 +889,7 @@ function HotkeyEditor({
           />
         </label>
       )}
-      {supportsHotkeyInput(item.id) && (
+      {supportsHotkeyInput(item.id) && !item.owner && (
         <label class="ct-inline">
           带入
           <select

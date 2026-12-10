@@ -135,6 +135,16 @@ export function Hotkeys({ view, info, config, arg, flash }: SectionProps) {
           <div class="st-row-desc">{r.subtitle}</div>
           {r.off && <div class="st-row-desc st-warn-text">这一项停用了，快捷键暂时不生效。在道具库里打开它就恢复</div>}
           {r.error && <div class="st-row-error">{r.error}</div>}
+          {r.old && (
+            <div class="st-row-desc st-warn-text st-old-key">
+              以前给它绑过两个快捷键，现在只留一个：
+              {[r.accel, r.old].map((k) => (
+                <button type="button" key={k} class="st-kbd-link" title="留这一个" onClick={() => void set(r.id, k)}>
+                  {formatAccelerator(k, info.platform).map((x) => <kbd key={x}>{x}</kbd>)}
+                </button>
+              ))}
+            </div>
+          )}
           {(r.tools ?? []).length > 0 && (
             <select class="st-select st-hotkey-move" aria-label="改绑到其中一个工具" value="" onChange={(e) => void move(r.id, (e.target as HTMLSelectElement).value)}>
               <option value="" disabled>选一个工具改绑过去…</option>

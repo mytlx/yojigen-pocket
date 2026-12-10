@@ -1288,6 +1288,53 @@ if cw:
     js('mygo.call("E2E.Hotkey","features:regex")'); wait(0.8)
     check('重新启用后快捷键又能用了', visible() and js('!!document.querySelector(".pk-feature")'))
     press('Escape'); wait(0.2)
+    # --- 功能下的命令：收在功能那一行，跟着它的开关
+    cid=cw['id']
+    row=lambda i: '[data-item="features:%s"]' % i
+    def subs(): return js('[...document.querySelectorAll("[data-owner]")].map(e=>e.dataset.item.slice(9))', cid)
+    def fold(i): js('document.querySelector(%s).click();1' % json.dumps(row(i)+' .ct-fold'), cid); wait(0.3)
+    def off(i, v): js('mygo.call("Catalog.SetEnabled","features:%s",%s)' % (i, 'false' if v else 'true'), cid); wait(0.5)
+    js('document.querySelector(".ct-chips .ct-chip").click();1', cid); fill('.ct-search input', '', cid); wait(0.3)
+    check('命令平时收在功能下面，不单独占一行', js('document.querySelector(%s).innerText' % json.dumps(row('reader')+' .ct-fold'), cid).startswith('3 个命令') and js('!!document.querySelector(%s)' % json.dumps(row('ocr')+' .ct-fold'), cid) and subs()==[], subs())
+    fold('reader'); check('点开列出全部命令', subs()==['reader-stealth','reader-boss','reader-autopage'], subs())
+    js('document.querySelector(%s).scrollIntoView({block:"center"});1' % json.dumps(row('reader')), cid); wait(0.3); shot('catalog-commands', cid)
+    fold('reader'); check('再点收起', subs()==[], subs())
+    fill('.ct-search input', '老板键', cid); wait(0.3)
+    check('搜到的是命令：露出所属的功能和命中的那一个', subs()==['reader-boss'] and js('!!document.querySelector(%s)' % json.dumps(row('reader')), cid), subs())
+    fill('.ct-search input', '', cid); wait(0.2)
+    stealth=lambda: next((w for w in windows() if 'm=stealth' in (w.get('url') or '')), None)
+    off('reader-autopage', True)
+    js('mygo.call("E2E.Hotkey","features:reader-stealth")', cid); wait(1.4)
+    check('摸鱼小窗打开了', stealth() is not None, windows())
+    off('reader', True); wait(0.5); fold('reader')
+    check('停用摸鱼阅读：小窗关掉', stealth() is None)
+    check('它的命令的开关跟着灰掉', js('[...document.querySelectorAll("[data-owner] .ui-toggle")].map(e=>e.disabled)', cid)==[True]*3)
+    js('mygo.call("E2E.Hotkey","features:reader-stealth")', cid); wait(1.0)
+    check('小窗命令的快捷键不再响应', stealth() is None)
+    show(); typed('摸鱼小窗'); check('它的命令也搜不到', '摸鱼小窗' not in rows(), rows()); typed('')
+    off('reader', False)
+    state={x['id'][9:]:x['enabled'] for x in js('mygo.call("Catalog.Items")', cid) if x.get('owner')=='features:reader'}
+    check('重新启用：各个命令还是原来的开关状态', state=={'reader-stealth':True,'reader-boss':True,'reader-autopage':False}, state)
+    off('reader-autopage', False)
+    show(); typed('摸鱼小窗'); check('又能搜到了', '摸鱼小窗' in rows(), rows()); typed('')
+    off('ocr', True); show(); typed('截图识别'); check('停用文字识别：截图识别的几个命令一起停', not [r for r in rows() if r.startswith('截图识别')], rows()); typed('')
+    off('ocr', False)
+    # 老板键只有一份
+    conf=lambda: js('mygo.call("Settings.Get").then(v=>v.config)', cid)
+    boss0=conf()['reader']['bossKey']
+    js('mygo.call("Catalog.SetHotkey","features:reader-boss","Ctrl+Alt+Shift+F6",false,"")', cid); wait(0.4); c=conf()
+    check('道具库里改的就是老板键', c['reader']['bossKey']=='Ctrl+Alt+Shift+F6' and 'features:reader-boss' not in c['hotkeys'], (c['reader']['bossKey'], c['hotkeys']))
+    found=[t['id'] for t in (js('mygo.call("Settings.SearchCommands","隐藏/显示阅读器")', cid) or [])]
+    check('添加快捷键时老板键只列一条', found.count('reader-boss')==1 and 'features:reader-boss' not in found, found)
+    cfgp=os.path.join(HOME,'config.json'); cfg=json.load(open(cfgp)); cfg['hotkeys']['features:reader-boss']='Ctrl+Alt+Shift+F5'
+    json.dump(cfg, open(cfgp,'w'), ensure_ascii=False, indent=2); wait(1.2)
+    n=js('document.querySelectorAll(".ct-old-key button").length', cid)
+    check('以前绑过两个不同的：道具库里露出来让用户选', n==2, n)
+    js('document.querySelector(".ct-old-key").scrollIntoView({block:"center"});1', cid); wait(0.3); shot('catalog-old-key', cid)
+    js('document.querySelectorAll(".ct-old-key button")[1].click();1', cid); wait(0.6); c=conf()
+    check('选了一个，另一个就去掉', c['reader']['bossKey']=='Ctrl+Alt+Shift+F5' and 'features:reader-boss' not in c['hotkeys'] and js('document.querySelectorAll(".ct-old-key").length', cid)==0, (c['reader']['bossKey'], c['hotkeys']))
+    js('mygo.call("Settings.SetHotkey","reader-boss",%s)' % json.dumps(boss0), cid); wait(0.3)
+    js('mygo.call("Launcher.Hide")'); wait(0.3)
     js('mygo.call("Catalog.SetHotkey","features:regex","",false,"")', cw['id'])
     # 多工具扩展里只关一个工具：只停这一个，扩展本身照常
     js('mygo.call("Catalog.SetEnabled","plugins:editors/diff",false)', cw['id']); wait(0.6)

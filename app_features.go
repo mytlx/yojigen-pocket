@@ -314,6 +314,15 @@ func (a *App) toggleReader() {
 	}
 }
 
+// closeStealth 关掉摸鱼小窗。停用摸鱼阅读之后老板键不再响应，藏着的小窗就叫不回来了。
+func (a *App) closeStealth() {
+	for _, d := range a.readerWindows() {
+		if d.info.Mode == "stealth" {
+			d.win.Close()
+		}
+	}
+}
+
 // readerCommand 把全局翻页等命令发给正在显示的阅读窗口。
 func (a *App) readerCommand(cmd string) {
 	if a.itemOff(a.config.Get(), "features:reader") {
@@ -450,10 +459,10 @@ func (a *App) featureCommands() []*providers.FeatureCommand {
 		}
 	}
 	return []*providers.FeatureCommand{
-		{ID: "ocr-capture", Title: "截图识别文字", Icon: "svg:scan-text", Category: "效率工具", Desc: "框选屏幕区域，识别里面的文字",
+		{ID: "ocr-capture", Feature: "ocr", Title: "截图识别文字", Icon: "svg:scan-text", Category: "效率工具", Desc: "框选屏幕区域，识别里面的文字",
 			Keywords: []string{"ocr", "jt", "jietu", "screenshot", "截图", "截图识别"},
 			Run:      afterCapture(func(path string) { a.showOCR(map[string]string{"image": path}) })},
-		{ID: "ocr-copy", Title: "截图识别并复制", Icon: "svg:scan-text", Category: "效率工具", Desc: "识别后直接复制文字，不打开窗口",
+		{ID: "ocr-copy", Feature: "ocr", Title: "截图识别并复制", Icon: "svg:scan-text", Category: "效率工具", Desc: "识别后直接复制文字，不打开窗口",
 			Keywords: []string{"ocrc", "jtfz", "截图复制"},
 			Run: afterCapture(func(path string) {
 				res, err := a.recognize(context.Background(), path)
@@ -467,7 +476,7 @@ func (a *App) featureCommands() []*providers.FeatureCommand {
 					a.host.Notify("已复制识别结果", fmt.Sprintf("%d 个字", len([]rune(res.Text))))
 				}
 			})},
-		{ID: "ocr-translate", Title: "截图识别并翻译", Icon: "svg:languages", Category: "效率工具", Desc: "识别后带着文字打开翻译",
+		{ID: "ocr-translate", Feature: "ocr", Title: "截图识别并翻译", Icon: "svg:languages", Category: "效率工具", Desc: "识别后带着文字打开翻译",
 			Keywords: []string{"ocrt", "jtfy", "截图翻译"},
 			Run: afterCapture(func(path string) {
 				res, err := a.recognize(context.Background(), path)
@@ -482,21 +491,21 @@ func (a *App) featureCommands() []*providers.FeatureCommand {
 				a.blurGrace.Store(time.Now().Add(900 * time.Millisecond).UnixMilli())
 				a.showPanelWithView(&core.View{Type: "feature", Feature: "translate", Title: "翻译", Icon: "svg:languages", Input: res.Text})
 			})},
-		{ID: "reader-stealth", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
+		{ID: "reader-stealth", Feature: "reader", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
 			Keywords: []string{"mymo", "stealth", "小窗"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				_, err := a.detach(DetachRequest{Feature: "reader", Mode: "stealth", Title: "摸鱼阅读", Icon: "svg:book-open"})
 				return err
 			}},
-		{ID: "reader-boss", Title: "隐藏/显示阅读器", Icon: "svg:eye-off", Category: "效率工具", Desc: "老板键，默认 " + a.config.Get().Reader.BossKey,
+		{ID: "reader-boss", Feature: "reader", Title: "隐藏/显示阅读器", Icon: "svg:eye-off", Category: "效率工具", Desc: "老板键：一键藏起或叫回阅读窗口",
 			Keywords: []string{"boss", "laobanjian", "老板键"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				a.toggleReader()
 				return nil
 			}},
-		{ID: "reader-autopage", Title: "开始/停止自动翻页", Icon: "svg:play", Category: "效率工具", Desc: "摸鱼阅读按设置的间隔自动翻页",
+		{ID: "reader-autopage", Feature: "reader", Title: "开始/停止自动翻页", Icon: "svg:play", Category: "效率工具", Desc: "摸鱼阅读按设置的间隔自动翻页",
 			Keywords: []string{"zdfy", "autopage"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
@@ -703,6 +712,11 @@ type CatalogItem struct {
 	PluginOff   bool   `json:"pluginOff,omitempty"`
 	// 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。
 	PluginSingle bool `json:"pluginSingle,omitempty"`
+	// 功能下的命令：属于哪个功能页（道具库里收在它下面）、那个功能是不是停用了。
+	Owner    string `json:"owner,omitempty"`
+	OwnerOff bool   `json:"ownerOff,omitempty"`
+	// 以前给「隐藏/显示阅读器」另外绑过的快捷键，和老板键不一样，等用户选一个。
+	OldHotkey string `json:"oldHotkey,omitempty"`
 	// 软件本身的命令（打开设置、道具库、退出等）不允许停用。
 	Locked bool `json:"locked,omitempty"`
 }
@@ -716,6 +730,7 @@ func (a *App) catalogItems() []CatalogItem {
 	for id, k := range cfg.Hotkeys {
 		hotkeys[id] = k
 	}
+	hotkeys[store.BossCommand] = cfg.HotkeyOf(store.BossCommand)
 	var out []CatalogItem
 	owners := a.keywordOwners(cfg)
 	add := func(it core.Item, category string, keywords []string) *CatalogItem {
@@ -732,6 +747,12 @@ func (a *App) catalogItems() []CatalogItem {
 		if defaults, ok := a.defaultKeywords(it.ID); ok {
 			item.CanKeywords, item.DefaultKeywords = true, defaults
 			_, item.CustomKeywords = cfg.Keywords[it.ID]
+		}
+		if item.Owner = a.features.OwnerOf(it.ID); item.Owner != "" {
+			item.OwnerOff = a.itemOff(cfg, item.Owner)
+		}
+		if it.ID == store.BossCommand {
+			item.OldHotkey = cfg.Hotkeys[store.BossCommand]
 		}
 		isCommand := strings.HasPrefix(it.ID, "features:") && a.features.Def(strings.TrimPrefix(it.ID, "features:")) == nil
 		if item.Enabled && !isCommand {

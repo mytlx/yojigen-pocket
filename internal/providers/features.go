@@ -34,6 +34,7 @@ type FeatureDef struct {
 // FeatureCommand 是功能下的一条命令，例如「截图识别并复制」。
 type FeatureCommand struct {
 	ID       string
+	Feature  string // 属于哪个功能页：道具库里收在它下面，它停用了这个命令也跟着停用
 	Title    string
 	Icon     string
 	Category string
@@ -141,6 +142,20 @@ func (f *Features) AllCommands() []*FeatureCommand {
 		return append(slices.Clip(f.Commands), *list...)
 	}
 	return f.Commands
+}
+
+// OwnerOf 返回一个命令所属的功能页（都是带 features: 的 ID）；不是命令时返回空。
+func (f *Features) OwnerOf(id string) string {
+	name, ok := strings.CutPrefix(id, "features:")
+	if !ok || f == nil {
+		return ""
+	}
+	for _, c := range f.AllCommands() {
+		if c.ID == name && c.Feature != "" {
+			return "features:" + c.Feature
+		}
+	}
+	return ""
 }
 
 // words 返回一个功能页或命令实际生效的关键词。
