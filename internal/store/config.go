@@ -91,6 +91,7 @@ type TranslateConfig struct {
 	Voice        string             `json:"voice"` // 已不用：发音有了自己的设置（Speech）
 	AutoSpeak    bool               `json:"autoSpeak"`
 	DictFirst    bool               `json:"dictFirst"` // 离线词典查到的词不自动联网翻译
+	AutoRun      string             `json:"autoRun"`   // 句子和词典里没有的词什么时候自动翻译：pause（粘贴时、输入停顿后）| paste（只在粘贴时）| off
 	Study        StudyConfig        `json:"study"`
 	Claude       LLMConfig          `json:"claude"`
 	OpenAI       LLMConfig          `json:"openai"`
@@ -99,15 +100,23 @@ type TranslateConfig struct {
 }
 
 // TranslateService 是优先级列表里的一项。没有填密钥的会自动跳过，不用专门关掉。
+// 关掉的只是不参与自动选择，它的接口仍然可以给 AI 精读用。
 type TranslateService struct {
 	ID string `json:"id"` // claude | openai | youdao | baidu
 	On bool   `json:"on"`
 }
 
-// StudyConfig 是 AI 精读的设置。接口地址和密钥与翻译共用。
+// StudyConfig 是 AI 精读的设置。可以和翻译共用接口，也可以单独填一套：翻译用一家，精读用另一家。
 type StudyConfig struct {
-	Provider string `json:"provider"`        // auto | claude | openai
-	Model    string `json:"model,omitempty"` // 留空和翻译用同一个模型
+	Provider string   `json:"provider"`        // auto | claude | openai：共用翻译的接口和密钥；own：用 Own
+	Model    string   `json:"model,omitempty"` // 共用 claude 或 openai 时可以换一个模型，留空和翻译一样
+	Own      StudyAPI `json:"own"`
+}
+
+// StudyAPI 是 AI 精读单独的接口，密钥也单独存（translate.study）。
+type StudyAPI struct {
+	Kind string `json:"kind"` // openai（OpenAI 兼容）| claude
+	LLMConfig
 }
 
 // translateServices 是支持的翻译服务，也是默认的顺序。
@@ -311,7 +320,8 @@ func DefaultConfig() *Config {
 		},
 		Translate: TranslateConfig{
 			// Services 不在这里给默认值：读旧配置时要靠它是空的，才知道去看 Provider。
-			Provider: "claude", From: "auto", To: "auto", Voice: "system", DictFirst: true, Study: StudyConfig{Provider: "auto"},
+			Provider: "claude", From: "auto", To: "auto", Voice: "system", DictFirst: true, AutoRun: "pause",
+			Study:  StudyConfig{Provider: "auto", Own: StudyAPI{Kind: "openai"}},
 			Claude: LLMConfig{Model: DefaultClaudeModel},
 			OpenAI: LLMConfig{BaseURL: "https://api.openai.com/v1"},
 		},
@@ -443,9 +453,17 @@ func (c *Config) Normalize() {
 	t.Services = t.ServiceOrder()
 	t.Provider = t.Services[0].ID
 	switch t.Study.Provider {
-	case "claude", "openai":
+	case "claude", "openai", "own":
 	default:
 		t.Study.Provider = "auto"
+	}
+	if t.Study.Own.Kind != "claude" {
+		t.Study.Own.Kind = "openai"
+	}
+	switch t.AutoRun {
+	case "paste", "off":
+	default:
+		t.AutoRun = "pause"
 	}
 	if t.From == "" {
 		t.From = "auto"

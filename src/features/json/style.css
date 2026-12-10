@@ -829,53 +829,6 @@
   }
 }
 
-/* ---------- 分隔条 ---------- */
-.jx-splitter {
-  display: grid;
-  place-items: center;
-  cursor: col-resize;
-  touch-action: none;
-  outline: 0;
-}
-.jx-splitter::after {
-  content: "";
-  width: 4px;
-  height: 34px;
-  border-radius: 99px;
-  background: var(--line-strong);
-  transition:
-    background var(--dur-fast),
-    height var(--dur-slow) var(--jx-spring),
-    width var(--dur-slow) var(--jx-spring),
-    box-shadow var(--dur-fast);
-}
-.jx-splitter:hover::after,
-.jx-splitter:focus-visible::after {
-  height: 58px;
-  background: rgba(var(--accent-rgb), 0.75);
-  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.5);
-}
-.jx-splitter:active::after {
-  height: 84px;
-  background: var(--jx-accent);
-}
-.jx-splitter.is-horizontal {
-  cursor: row-resize;
-}
-.jx-splitter.is-horizontal::after {
-  width: 40px;
-  height: 4px;
-}
-.jx-splitter.is-horizontal:hover::after,
-.jx-splitter.is-horizontal:focus-visible::after {
-  width: 64px;
-  height: 4px;
-}
-.jx-splitter.is-horizontal:active::after {
-  width: 92px;
-  height: 4px;
-}
-
 /* ---------- 编辑器（源码、转换结果） ---------- */
 .jx-editor,
 .jx-scroll,

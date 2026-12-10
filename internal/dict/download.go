@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,6 +48,9 @@ func (m *Manager) download(ctx context.Context, s Source, path string, progress 
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if errors.Is(last, errUnreachable) {
+				last = unreachable(s.URL)
+			}
 			if last != nil {
 				continue
 			}
@@ -64,7 +68,22 @@ func (m *Manager) download(ctx context.Context, s Source, path string, progress 
 	return fmt.Errorf("下载 %s 失败：%w", filepath.Base(path), last)
 }
 
-func (m *Manager) fetch(ctx context.Context, url, part string, progress func(int64)) error {
+var errUnreachable = errors.New("连接不上")
+
+// unreachable 说明连不上时可以怎么办。下载镜像只管 GitHub 上的文件，别的网站换镜像没有用。
+func unreachable(source string) error {
+	u, err := url.Parse(source)
+	if err != nil {
+		return errUnreachable
+	}
+	switch u.Hostname() {
+	case "github.com", "raw.githubusercontent.com":
+		return errors.New("连接不上，检查网络或在「设置 → 扩展」里换一个下载镜像")
+	}
+	return fmt.Errorf("连接不上 %s，检查网络或代理；也可以用浏览器下载好，再点「从文件导入」", u.Hostname())
+}
+
+func (m *Manager) fetch(ctx context.Context, target, part string, progress func(int64)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stall := time.AfterFunc(stallTimeout, cancel)
@@ -74,7 +93,7 @@ func (m *Manager) fetch(ctx context.Context, url, part string, progress func(int
 	if st, err := os.Stat(part); err == nil {
 		have = st.Size()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return err
 	}
@@ -88,7 +107,7 @@ func (m *Manager) fetch(ctx context.Context, url, part string, progress func(int
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New("连接不上，检查网络或在「设置 → 扩展」里换一个下载镜像")
+		return errUnreachable
 	}
 	defer resp.Body.Close()
 	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC

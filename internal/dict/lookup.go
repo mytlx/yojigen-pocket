@@ -1,7 +1,6 @@
 package dict
 
 import (
-	"bufio"
 	"compress/gzip"
 	"encoding/json"
 	"io"
@@ -90,10 +89,23 @@ type Example struct {
 
 // Hanzi 是汉英词典里的一个词条。
 type Hanzi struct {
-	Simp   string   `json:"simp"`
-	Trad   string   `json:"trad,omitempty"` // 和简体不同才有
-	Pinyin string   `json:"pinyin"`
-	Defs   []string `json:"defs"`
+	Simp   string `json:"simp"`
+	Trad   string `json:"trad,omitempty"` // 和简体不同才有
+	Pinyin string `json:"pinyin"`
+	Defs   []Def  `json:"defs"`
+}
+
+// Def 是一条英文释义：“happy; glad; willing (to do sth)”。
+type Def struct {
+	Text  string `json:"text"`
+	Say   string `json:"say,omitempty"`   // 能朗读的部分，去掉括号里的说明。量词、异体字这类说明没有
+	Words []Word `json:"words,omitempty"` // 里面的词和音标，要装了英汉词典
+}
+
+// Word 是一个词和它的音标。
+type Word struct {
+	Word     string `json:"word"`
+	Phonetic string `json:"phonetic"`
 }
 
 // Suggest 是一个候选词。
@@ -107,6 +119,8 @@ const (
 	maxExamples = 6
 	maxSenses   = 8
 	maxSuggest  = 8
+	// maxPrefixScan 是按开头找候选词时最多看多少条。再多就能感觉到卡了，而且候选只显示几个。
+	maxPrefixScan = 3000
 )
 
 // CleanQuery 去掉词两头的标点和空白，顺便判断该查哪本词典。
@@ -173,6 +187,9 @@ func parseRow(v string) row {
 	return row{word: f[0], phonetic: f[1], definition: f[2], translation: f[3], collins: num(f[4]), oxford: num(f[5]), tag: f[6], bnc: num(f[7]), frq: num(f[8]), exchange: f[9]}
 }
 
+// unranked 是没有词频时的名次。
+const unranked = 1 << 30
+
 // rank 是词频名次：没有就当作很靠后。
 func (r row) rank() int {
 	switch {
@@ -181,7 +198,7 @@ func (r row) rank() int {
 	case r.bnc > 0:
 		return r.bnc
 	}
-	return 1 << 30
+	return unranked
 }
 
 func (m *Manager) rows(word string) ([]row, string, error) {
@@ -282,7 +299,7 @@ func (m *Manager) lookupEnglish(q string, res *Result) error {
 			res.Note = q + " 是 " + more[0].word + " 的" + what
 			res.Entries = append(res.Entries, more[0].entry())
 			// 这个词自己几乎没有独立的意思（went），近义词、例句就按原形找。
-			if len(rows) == 0 || rows[0].rank() == 1<<30 {
+			if len(rows) == 0 || rows[0].rank() == unranked {
 				base = more[0].word
 			}
 		}
@@ -309,20 +326,15 @@ func (m *Manager) lookupEnglish(q string, res *Result) error {
 			}
 		}
 	}
-	res.Examples, err = m.examples(func(en, _ string) bool {
-		for _, f := range forms {
-			if containsWord(en, f) {
-				return true
-			}
-		}
-		return false
+	res.Examples, err = m.examplesOf(keyEnglish, forms, func(en, _ string) bool {
+		return slices.ContainsFunc(forms, func(f string) bool { return containsWord(en, f) })
 	})
 	return err
 }
 
 func (r row) entry() Entry {
 	e := Entry{Word: r.word, Phonetic: fixPhonetic(r.phonetic), Collins: r.collins, Oxford: r.oxford > 0}
-	if n := r.rank(); n < 1<<30 {
+	if n := r.rank(); n < unranked {
 		e.Rank = n
 	}
 	for _, t := range strings.Fields(r.tag) {
@@ -354,13 +366,17 @@ func splitLines(s string) []string {
 }
 
 // phoneticFix 把词典里混用的写法统一成国际音标：西里尔字母的 ә、ASCII 的重音和长音符号。
-var phoneticFix = strings.NewReplacer("ә", "ə", "'", "ˈ", "ˊ", "ˈ", `\\`, "ɜ", ",", "ˌ", ":", "ː", "^", "ɡ", "g", "ɡ", "є", "e", "ε", "e", "@", "ə", " ", " ")
+var phoneticFix = strings.NewReplacer("ә", "ə", "'", "ˈ", "ˊ", "ˈ", `\\`, "ɜ", ":", "ː", "^", "ɡ", "g", "ɡ", "є", "e", "ε", "e", "@", "ə", " ", " ")
 
-// phoneticDot 是写在音节前的点，表示次重音：.eiprai → ˌeiprai。
-var phoneticDot = regexp.MustCompile(`\.(\pL)`)
+// phoneticSecond 是紧贴在音标字母前的点或逗号，表示次重音：.eiprai → ˌeiprai，'ei,bɔm → ˈeiˌbɔm。
+var phoneticSecond = regexp.MustCompile(`[.,](\(?\p{Ll})`)
+
+// phoneticComma 是剩下的逗号，后面是空格、连字符或重音符号，隔开的是几种读音：eər,ˈeiər。
+var phoneticComma = regexp.MustCompile(`\s*,\s*`)
 
 func fixPhonetic(s string) string {
-	return strings.TrimSpace(phoneticDot.ReplaceAllString(phoneticFix.Replace(strings.Trim(s, "/[] ")), "ˌ$1"))
+	s = phoneticSecond.ReplaceAllString(phoneticFix.Replace(strings.Trim(s, "/[] ")), "ˌ$1")
+	return strings.Trim(phoneticComma.ReplaceAllString(s, ", "), ", ")
 }
 
 var definitionLine = regexp.MustCompile(`^([a-z]{1,4})\.?\s+(.*)$`)
@@ -449,17 +465,20 @@ func (m *Manager) suggestEnglish(q string, res *Result) error {
 	if err := m.ecdict.each(misspellings(normKey(q)), collect); err != nil {
 		return err
 	}
-	hits = slices.DeleteFunc(hits, func(r row) bool { return r.rank() == 1<<30 })
 	byRank := func(list []row) {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].rank() < list[j].rank() })
 	}
 	byRank(hits)
+	// 没有词频的生僻词也留着兜底，排在有词频的后面：拼错的可能就是它。太短的不算，多半是些缩写。
+	if utf8.RuneCountInString(q) < 5 {
+		hits = slices.DeleteFunc(hits, func(r row) bool { return r.rank() == unranked })
+	}
 	if len(hits) > maxSuggest/2 {
 		hits = hits[:maxSuggest/2]
 	}
 	fixed := len(hits)
 	for p := normKey(q); len(p) >= 2 && len(hits) == fixed && len(normKey(q))-len(p) < 3; p = strings.TrimSpace(p[:len(p)-1]) {
-		if err := m.ecdict.prefix(p, 40_000, collect); err != nil {
+		if err := m.ecdict.prefix(p, maxPrefixScan, collect); err != nil {
 			return err
 		}
 	}
@@ -514,6 +533,67 @@ func clip(s string, n int) string {
 	return string([]rune(s)[:n]) + "…"
 }
 
+var parens = regexp.MustCompile(`\s*\([^()]*\)`)
+
+// def 整理一条英文释义，附上能朗读的部分和音标。
+func (m *Manager) def(text string) Def {
+	if cl, ok := strings.CutPrefix(text, "CL:"); ok {
+		return Def{Text: "量词：" + strings.ReplaceAll(cl, ",", "、")}
+	}
+	d := Def{Text: text}
+	say := strings.TrimSpace(parens.ReplaceAllString(text, ""))
+	if say == "" || strings.ContainsFunc(say, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+		return d // “variant of 菉”是说明，不是译法
+	}
+	d.Say = say
+	for _, part := range strings.Split(say, ";") {
+		part = strings.TrimSpace(part)
+		word := strings.TrimPrefix(part, "to ")
+		if p := m.phonetic(word); p != "" {
+			d.Words = append(d.Words, Word{part, p})
+		}
+	}
+	return d
+}
+
+// phonetic 查英文单词或短语的音标。词典里没有的短语，用每个词的拼起来；有一个词查不到就不给。
+func (m *Manager) phonetic(text string) string {
+	q, kind := CleanQuery(text)
+	words := strings.Fields(q)
+	if kind != "en" || len(words) > 4 {
+		return ""
+	}
+	one := func(w string) string {
+		rows, alias, err := m.rows(w)
+		if err != nil || (len(rows) == 0 && alias == "") {
+			return ""
+		}
+		for _, r := range rows {
+			if p := fixPhonetic(r.phonetic); p != "" {
+				p, _, _ = strings.Cut(p, ", ") // 有几种读音时取第一种
+				return p
+			}
+		}
+		return ""
+	}
+	if p := one(q); p != "" || len(words) == 1 {
+		return p
+	}
+	for i, w := range words {
+		if words[i] = one(w); words[i] == "" {
+			return ""
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// Phonetic 查一个英文单词或短语的音标，不是词或没有查到时为空。
+func (m *Manager) Phonetic(text string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.phonetic(text)
+}
+
 func (m *Manager) lookupChinese(q string, res *Result) error {
 	match := []string{q}
 	if m.cedict != nil {
@@ -526,11 +606,9 @@ func (m *Manager) lookupChinese(q string, res *Result) error {
 			if len(f) < 4 {
 				continue
 			}
-			h := Hanzi{Simp: f[1], Pinyin: Pinyin(f[2]), Defs: strings.Split(pinyinIn(f[3]), "/")}
-			for i, d := range h.Defs {
-				if cl, ok := strings.CutPrefix(d, "CL:"); ok {
-					h.Defs[i] = "量词：" + strings.ReplaceAll(cl, ",", "、")
-				}
+			h := Hanzi{Simp: f[1], Pinyin: Pinyin(f[2])}
+			for _, d := range strings.Split(pinyinIn(f[3]), "/") {
+				h.Defs = append(h.Defs, m.def(d))
 			}
 			if f[0] != f[1] {
 				h.Trad = f[0]
@@ -554,67 +632,14 @@ func (m *Manager) lookupChinese(q string, res *Result) error {
 		}
 	}
 	res.Found = len(res.Hanzi) > 0
-	if utf8.RuneCountInString(q) < 2 && !res.Found {
+	if !res.Found {
 		return nil
 	}
 	var err error
-	res.Examples, err = m.examples(func(_, zh string) bool {
-		for _, w := range match {
-			if strings.Contains(zh, w) {
-				return true
-			}
-		}
-		return false
+	res.Examples, err = m.examplesOf(keyHan, match, func(_, zh string) bool {
+		return slices.ContainsFunc(match, func(w string) bool { return strings.Contains(zh, w) })
 	})
 	return err
-}
-
-// examples 从头扫例句库，找到够用就停。整个库解开也只有几 MB，不值得再建一份索引。
-func (m *Manager) examples(match func(en, zh string) bool) ([]Example, error) {
-	if !m.hasExamples {
-		return nil, nil
-	}
-	f, err := os.Open(filepath.Join(m.dir, fileExamples))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	z, err := gzip.NewReader(bufio.NewReaderSize(f, 256<<10))
-	if err != nil {
-		return nil, errCorrupt
-	}
-	var out []Example
-	sc := bufio.NewScanner(z)
-	for sc.Scan() && len(out) < maxExamples {
-		if en, zh, ok := strings.Cut(sc.Text(), "\t"); ok && match(en, zh) {
-			out = append(out, Example{en, zh})
-		}
-	}
-	if sc.Err() != nil {
-		return out, errCorrupt
-	}
-	return out, nil
-}
-
-// containsWord 报告 text 里有没有完整的单词 word，不分大小写。
-func containsWord(text, word string) bool {
-	n := len(word)
-	if n == 0 {
-		return false
-	}
-	letter := func(i int) bool {
-		if i < 0 || i >= len(text) {
-			return false
-		}
-		c := text[i] | 0x20
-		return c >= 'a' && c <= 'z' || text[i] >= 0x80
-	}
-	for i := 0; i+n <= len(text); i++ {
-		if text[i]|0x20 == word[0]|0x20 && strings.EqualFold(text[i:i+n], word) && !letter(i-1) && !letter(i+n) {
-			return true
-		}
-	}
-	return false
 }
 
 // extras 是词根表和近义词辨析：两份都很小，第一次用到时读进内存。

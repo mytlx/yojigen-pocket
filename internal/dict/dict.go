@@ -59,7 +59,7 @@ var packs = []pack{
 			{Name: "cmn_sentences.tsv.bz2", URL: "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2", Size: 1261523},
 			{Name: "eng_sentences.tsv.bz2", URL: "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2", Size: 24971714},
 		},
-		outputs: []string{fileExamples}, build: buildExamples,
+		outputs: []string{fileExamples, fileExamplesOld}, build: buildExamples,
 	},
 	{
 		id: "cedict", name: "汉英词典", desc: "12 万个中文词的拼音、繁简写法和英文释义", license: "CC-CEDICT · CC BY-SA 4.0", home: "https://cc-cedict.org/",
@@ -118,12 +118,13 @@ type Manager struct {
 	// OnChange 在安装状态变化时调用，进度变化不会太密。
 	OnChange func()
 
-	mu          sync.RWMutex // 保护打开的词库文件：查词读锁，换文件写锁
-	ecdict      *table
-	cedict      *table
-	wordnet     *table
-	hasExamples bool
-	small       *lazyExtras
+	mu       sync.RWMutex // 保护打开的词库文件：查词读锁，换文件写锁
+	ecdict   *table
+	cedict   *table
+	wordnet  *table
+	examples *table
+	small    *lazyExtras
+	closed   bool
 
 	jobMu   sync.Mutex
 	jobs    map[string]*job
@@ -139,11 +140,18 @@ func New(dir, cache string) *Manager {
 	return m
 }
 
+// Upgrade 把旧版装的词库换成新的格式。在后台做，设好 OnChange 之后调用。
+func (m *Manager) Upgrade() {
+	if m.oldExamples() {
+		go m.upgradeExamples()
+	}
+}
+
 // reopen 重新打开词库文件。坏掉的当作没装，错误记在状态里。
 func (m *Manager) reopen() {
 	m.closeLocked()
 	open := func(id, file string) *table {
-		if !m.installed(id) {
+		if !m.installed(id) || (id == "examples" && m.oldExamples()) {
 			return nil
 		}
 		t, err := openTable(filepath.Join(m.dir, file))
@@ -156,17 +164,17 @@ func (m *Manager) reopen() {
 	m.ecdict = open("ecdict", fileECDICT)
 	m.wordnet = open("wordnet", fileWordNet)
 	m.cedict = open("cedict", fileCEDICT)
-	m.hasExamples = m.installed("examples")
+	m.examples = open("examples", fileExamples)
 	m.small = &lazyExtras{}
 }
 
 func (m *Manager) closeLocked() {
-	for _, t := range []*table{m.ecdict, m.wordnet, m.cedict} {
+	for _, t := range []*table{m.ecdict, m.wordnet, m.cedict, m.examples} {
 		if t != nil {
 			t.close()
 		}
 	}
-	m.ecdict, m.wordnet, m.cedict, m.hasExamples = nil, nil, nil, false
+	m.ecdict, m.wordnet, m.cedict, m.examples = nil, nil, nil, nil
 }
 
 // Close 关掉打开的文件，停下正在下载的。
@@ -178,6 +186,7 @@ func (m *Manager) Close() {
 	m.jobMu.Unlock()
 	m.mu.Lock()
 	m.closeLocked()
+	m.closed = true
 	m.mu.Unlock()
 }
 
@@ -401,6 +410,7 @@ func (m *Manager) Import(id string, paths []string, done func(error)) error {
 	if err != nil {
 		return err
 	}
+	m.changed(true) // 导入大文件要好几秒，进度条马上就要出来
 	go func() {
 		err := m.build(ctx, p, files)
 		finish(err)

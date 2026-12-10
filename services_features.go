@@ -134,22 +134,44 @@ func (t *Translator) Translate(ctx context.Context, req translate.Request, out *
 	if err != nil {
 		return err
 	}
+	if res.To == "en" {
+		res.TPhonetic = t.a.dict.Phonetic(res.Text)
+	}
 	return out.Send(TranslateEvent{Kind: "result", Result: &res})
 }
 
 // Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。
-func (t *Translator) Study(ctx context.Context, text string, out *mygo.Channel[string]) (string, error) {
-	return translate.Study(ctx, t.a.config.Get().Translate, t.a.secret, text, func(s string) { _ = out.Send(s) })
+func (t *Translator) Study(ctx context.Context, req translate.StudyRequest, out *mygo.Channel[string]) (string, error) {
+	return translate.Study(ctx, t.a.config.Get().Translate, t.a.secret, req, func(s string) { _ = out.Send(s) })
 }
 
-// ServiceStatus 返回每个翻译服务有没有填好，以及能不能用 AI 精读（键是 study）。
-func (t *Translator) ServiceStatus() map[string]bool {
+// ServiceState 是一个翻译服务的状态。填好了又开着的才参与自动选择。
+type ServiceState struct {
+	ID    string `json:"id"`
+	On    bool   `json:"on"`    // 开关开着
+	Ready bool   `json:"ready"` // 密钥和必填项填好了
+}
+
+// ServiceStatus 是翻译服务和 AI 精读能不能用。
+type ServiceStatus struct {
+	Services   []ServiceState `json:"services"`             // 按优先级
+	Study      bool           `json:"study"`                // 能不能精读
+	StudyModel string         `json:"studyModel,omitempty"` // 精读首先用的模型
+	StudyNote  string         `json:"studyNote,omitempty"`  // 不能精读的原因
+}
+
+// ServiceStatus 返回每个翻译服务开没开、填没填好，以及能不能用 AI 精读。
+func (t *Translator) ServiceStatus() ServiceStatus {
 	cfg := t.a.config.Get().Translate
-	out := map[string]bool{}
+	out := ServiceStatus{}
 	for _, s := range cfg.ServiceOrder() {
-		out[s.ID] = translate.Configured(cfg, t.a.secret, s.ID)
+		out.Services = append(out.Services, ServiceState{ID: s.ID, On: s.On, Ready: translate.Configured(cfg, t.a.secret, s.ID)})
 	}
-	out["study"] = len(translate.StudyModels(cfg, t.a.secret)) > 0
+	if models, err := translate.StudyModels(cfg, t.a.secret); err != nil {
+		out.StudyNote = err.Error()
+	} else {
+		out.Study, out.StudyModel = true, models[0].Model
+	}
 	return out
 }
 
@@ -165,7 +187,7 @@ func (t *Translator) StopSpeaking() { stopSpeaking() }
 // KeyStatus 返回各个密钥是否已经填写（不返回密钥本身）。
 func (t *Translator) KeyStatus() map[string]bool {
 	out := map[string]bool{}
-	for _, k := range []string{translate.KeyClaude, translate.KeyOpenAI, translate.KeyYoudaoSecret, translate.KeyBaidu} {
+	for _, k := range translate.KeyNames {
 		out[k] = t.a.secret(k) != ""
 	}
 	return out
@@ -173,7 +195,7 @@ func (t *Translator) KeyStatus() map[string]bool {
 
 // SetKey 保存或清除一个密钥。密钥存在系统的凭据管理器里，不写进配置文件。
 func (t *Translator) SetKey(name, value string) error {
-	if !slices.Contains([]string{translate.KeyClaude, translate.KeyOpenAI, translate.KeyYoudaoSecret, translate.KeyBaidu}, name) {
+	if !slices.Contains(translate.KeyNames, name) {
 		return errors.New("未知的密钥")
 	}
 	value = strings.TrimSpace(value)
@@ -183,10 +205,13 @@ func (t *Translator) SetKey(name, value string) error {
 	return secrets.Set(name, []byte(value))
 }
 
-// Test 用一句话试一下某个翻译服务能否用。
+// Test 用一句话试一下某个翻译服务能否用；study 是试 AI 精读用的接口。
 func (t *Translator) Test(ctx context.Context, provider string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
+	if provider == "study" {
+		return translate.Study(ctx, t.a.config.Get().Translate, t.a.secret, translate.StudyRequest{Text: "hello", To: "zh", Concise: true}, func(string) {})
+	}
 	res, err := translate.Translate(ctx, t.a.config.Get().Translate, t.a.secret, translate.Request{Text: "Hello, world", To: "zh", Provider: provider}, translate.Hooks{})
 	if err != nil {
 		return "", err
@@ -216,6 +241,7 @@ func (a *App) openDict() {
 		return urls
 	}
 	a.dict.OnChange = func() { DictChanged.Broadcast(a.dict.Status()) }
+	a.dict.Upgrade()
 }
 
 // Lookup 查一个词。只读本机的词库，不联网。

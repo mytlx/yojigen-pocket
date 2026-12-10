@@ -65,6 +65,7 @@ type Result struct {
 	Phrases   []Phrase `json:"phrases,omitempty"`   // 网络释义和短语（有道）
 	SpeakURL  string   `json:"speakUrl,omitempty"`  // 原文发音（有道）
 	TSpeakURL string   `json:"tSpeakUrl,omitempty"` // 译文发音（有道）
+	TPhonetic string   `json:"tPhonetic,omitempty"` // 译文是英文单词或短语时的音标（来自离线词典）
 	Failed    []Failed `json:"failed,omitempty"`    // 排在前面、但这次没成功的服务
 }
 
@@ -100,7 +101,11 @@ const (
 	KeyOpenAI       = "translate.openai"
 	KeyYoudaoSecret = "translate.youdao"
 	KeyBaidu        = "translate.baidu"
+	KeyStudy        = "translate.study" // AI 精读单独的接口
 )
+
+// KeyNames 是翻译设置里能填的全部密钥。
+var KeyNames = []string{KeyClaude, KeyOpenAI, KeyYoudaoSecret, KeyBaidu, KeyStudy}
 
 // ResolveTarget 处理「自动」目标语言：中文译成英文，其他译成中文。
 func ResolveTarget(text, to string) string {
@@ -143,8 +148,11 @@ func Configured(cfg store.TranslateConfig, keys Keys, provider string) bool {
 	return false
 }
 
-// ErrNoService 表示一个能用的翻译服务都没有。
-var ErrNoService = errors.New("还没有配置翻译服务：请在「设置 → 翻译」里至少填好一个")
+// 一个能用的翻译服务都没有：没填，或者填好的都关着。
+var (
+	ErrNoService  = errors.New("还没有配置翻译服务：请在「设置 → 翻译」里至少填好一个")
+	ErrServiceOff = errors.New("配置好的翻译服务都关着：请在「设置 → 翻译」里打开一个，或者在上面直接选一个")
+)
 
 // firstWordTimeout 内一个字都没返回，就换下一个服务。
 var firstWordTimeout = 25 * time.Second
@@ -172,13 +180,19 @@ func Translate(ctx context.Context, cfg store.TranslateConfig, keys Keys, req Re
 	}
 
 	var order []string
+	none := ErrNoService
 	for _, s := range cfg.ServiceOrder() {
-		if s.On && Configured(cfg, keys, s.ID) {
+		if !Configured(cfg, keys, s.ID) {
+			continue
+		}
+		if s.On {
 			order = append(order, s.ID)
+		} else {
+			none = ErrServiceOff
 		}
 	}
 	if len(order) == 0 {
-		return base, ErrNoService
+		return base, none
 	}
 	var failed []Failed
 	for i, id := range order {

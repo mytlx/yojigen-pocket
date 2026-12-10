@@ -79,6 +79,7 @@ import {
   type Row,
 } from "./json/document";
 import "./json/style.css";
+import "./json/splitter.css";
 
 const modes: Record<Mode, string> = {
   tree: "解析",

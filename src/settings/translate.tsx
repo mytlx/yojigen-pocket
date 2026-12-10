@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { CheckCircle2, ChevronDown, ChevronUp } from "lucide-preact";
-import { Dictionary, Launcher, Translator, events, type Status } from "../mygo";
+import { Dictionary, Launcher, Translator, events, type ServiceStatus, type Status } from "../mygo";
 import type { SectionProps } from "./app";
 import { Button, Row, Section, Segmented, Text, Toggle } from "./ui";
 
@@ -10,6 +10,7 @@ export const KEY = {
   openai: "translate.openai",
   youdao: "translate.youdao",
   baidu: "translate.baidu",
+  study: "translate.study",
 } as const;
 
 /** 密钥输入：只写不读。保存到系统的凭据管理器，界面上只显示有没有填。 */
@@ -132,13 +133,13 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
   const t = config.translate;
   const set = (fn: (x: typeof t) => void) => update((c) => fn(c.translate));
   const [keys, setKeys] = useState<Record<string, boolean>>({});
-  const [ready, setReady] = useState<Record<string, boolean>>({});
+  const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [packs, setPacks] = useState<Status[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [tests, setTests] = useState<Record<string, { text: string; error?: boolean; busy?: boolean }>>({});
   const refresh = () => {
     void Translator.keyStatus().then(setKeys);
-    void Translator.serviceStatus().then(setReady);
+    void Translator.serviceStatus().then(setStatus);
   };
 
   useEffect(() => {
@@ -147,6 +148,8 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
     const offs = [events.configChanged.on(refresh), events.dictChanged.on(setPacks)];
     return () => offs.forEach((off) => off());
   }, []);
+
+  const ready = (id: string) => !!status?.services.find((s) => s.id === id)?.ready;
 
   const move = (i: number, by: number) =>
     set((x) => {
@@ -158,12 +161,16 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
     setTests((m) => ({ ...m, [id]: { text: "", busy: true } }));
     let res: { text: string; error?: boolean };
     try {
-      res = { text: `可以用：Hello, world → ${await Translator.test(id)}` };
+      const out = await Translator.test(id);
+      res = { text: id === "study" ? `可以用，模型是 ${out}` : `可以用：Hello, world → ${out}` };
     } catch (e) {
       res = { text: (e as Error).message, error: true };
     }
     setTests((m) => ({ ...m, [id]: res }));
   };
+
+  const study = t.study.provider as "auto" | "claude" | "openai" | "own";
+  const autoRun = t.autoRun as "pause" | "paste" | "off";
 
   const fields: Record<ServiceID, ComponentChildren> = {
     claude: (
@@ -221,14 +228,14 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
         description="查单词不联网，边输入边出结果。词库不随应用安装，需要哪个下载哪个；数据都来自公开的词典项目。"
       >
         {packs.map((p) => <DictPack key={p.id} pack={p} />)}
-        <Row label="词典查到的词不自动联网" description="关掉后，带着单词打开翻译时，查词典的同时也请求翻译服务。按回车随时可以联网翻译">
+        <Row label="词典查到的词不自动联网" description="关掉后，查词典的同时也请求翻译服务。目标语言不是中文或英语时，词典帮不上忙，照样联网。按回车随时可以联网翻译">
           <Toggle label="词典查到的词不自动联网" checked={t.dictFirst} onChange={(v) => set((x) => (x.dictFirst = v))} />
         </Row>
       </Section>
 
       <Section
         title="翻译服务"
-        description="几个服务可以同时配好，翻译时从上往下用：没填密钥的跳过，失败或太久没回应就换下一个。密钥保存在系统的凭据管理器（钥匙串 / Windows 凭据管理器）里，不写进配置文件。"
+        description="几个服务可以同时配好，翻译时从上往下用：没填密钥的和关掉的跳过，失败或太久没回应就换下一个。密钥保存在系统的凭据管理器（钥匙串 / Windows 凭据管理器）里，不写进配置文件。"
       >
         {t.services.map((s, i) => {
           const info = services[s.id as ServiceID];
@@ -244,7 +251,7 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
                 </span>
                 <button type="button" class="st-svc-name" aria-expanded={shown} onClick={() => setOpen(shown ? null : s.id)}>
                   <strong>{info.name}</strong>
-                  <span class={`st-svc-state${ready[s.id] ? " is-ready" : ""}`}>{ready[s.id] ? "已配置" : "未配置"}</span>
+                  <span class={`st-svc-state${ready(s.id) && s.on ? " is-ready" : ""}`}>{!ready(s.id) ? "未配置" : s.on ? "已配置" : "已停用"}</span>
                   <span class="st-row-desc">{info.hint}</span>
                 </button>
                 <Button onClick={() => setOpen(shown ? null : s.id)}>{shown ? "收起" : "配置"}</Button>
@@ -254,7 +261,7 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
                 <div class="st-svc-body">
                   {fields[s.id as ServiceID]}
                   <Row label="试一下" description={test && !test.error ? test.text : undefined} error={test?.error ? test.text : undefined}>
-                    <Button disabled={test?.busy || !ready[s.id]} title={ready[s.id] ? undefined : "先填好上面几项"} onClick={() => void runTest(s.id)}>
+                    <Button disabled={test?.busy || !ready(s.id)} title={ready(s.id) ? undefined : "先填好上面几项"} onClick={() => void runTest(s.id)}>
                       {test?.busy ? "正在测试…" : "测试连接"}
                     </Button>
                   </Row>
@@ -265,32 +272,99 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
         })}
       </Section>
 
-      <Section title="AI 精读" description="用大模型细讲一个词或一段话：词根词源、搭配、近义词辨析、语法结构。只有在翻译页点「精读」才会调用，不会自动触发。">
-        <Row label="使用" description={ready.study ? "接口地址和密钥与上面的翻译服务共用" : "还不能用：先在上面填好 Claude 或 OpenAI 兼容接口"}>
+      <Section title="AI 精读" description="用大模型细讲一个词或一段话：词根词源、搭配、近义词辨析、语法结构。划词浮窗里的「AI 讲解」也用它。只有点了才会调用，不会自动触发。">
+        <Row
+          label="使用"
+          description={
+            {
+              auto: "用上面填好的 Claude 或 OpenAI 兼容接口，按优先级选。在翻译服务里关掉的也能用；qwen-mt 这类翻译专用模型会跳过",
+              claude: "和上面的 Claude 共用接口地址和密钥",
+              openai: "和上面的 OpenAI 兼容接口共用接口地址和密钥",
+              own: "单独填一套接口，和翻译服务互不影响",
+            }[study]
+          }
+        >
           <Segmented
-            value={t.study.provider as "auto" | "claude" | "openai"}
+            value={study}
             options={[
               { value: "auto", label: "自动" },
               { value: "claude", label: "Claude" },
               { value: "openai", label: "OpenAI 兼容" },
+              { value: "own", label: "单独配置" },
             ]}
             onChange={(v) => set((x) => (x.study.provider = v))}
           />
         </Row>
-        {t.study.provider !== "auto" && (
+        {(study === "claude" || study === "openai") && (
           <Row label="模型" description="留空和翻译用同一个。翻译用小模型、精读用大模型时在这里填">
             <Text
               value={t.study.model ?? ""}
               width={240}
               mono
-              placeholder={(t.study.provider === "claude" ? t.claude.model : t.openai.model) || "和翻译一样"}
+              placeholder={(study === "claude" ? t.claude.model : t.openai.model) || "和翻译一样"}
               onChange={(v) => set((x) => (x.study.model = v.trim()))}
             />
           </Row>
         )}
+        {study === "own" && (
+          <>
+            <Row label="接口类型">
+              <Segmented
+                value={t.study.own.kind as "openai" | "claude"}
+                options={[
+                  { value: "openai", label: "OpenAI 兼容" },
+                  { value: "claude", label: "Claude" },
+                ]}
+                onChange={(v) => set((x) => (x.study.own.kind = v))}
+              />
+            </Row>
+            <Row label="接口地址" description={t.study.own.kind === "claude" ? "留空使用官方地址" : "填到 /v1 为止"}>
+              <Text
+                value={t.study.own.baseUrl ?? ""}
+                width={280}
+                mono
+                placeholder={t.study.own.kind === "claude" ? "https://api.anthropic.com" : "https://api.openai.com/v1"}
+                onChange={(v) => set((x) => (x.study.own.baseUrl = v.trim()))}
+              />
+            </Row>
+            <Row label="模型" description="填对话模型的名称，不能用翻译专用模型">
+              <Text value={t.study.own.model} width={240} mono placeholder={t.study.own.kind === "claude" ? "claude-opus-5-5" : "例如 deepseek-chat"} onChange={(v) => set((x) => (x.study.own.model = v.trim()))} />
+            </Row>
+            <Row label="API 密钥" description="和翻译服务的密钥分开保存">
+              <SecretField name={KEY.study} saved={!!keys[KEY.study]} onSaved={refresh} placeholder="sk-…" />
+            </Row>
+          </>
+        )}
+        <Row
+          label="试一下"
+          description={tests.study && !tests.study.error ? tests.study.text : status?.study ? `现在用的模型：${status.studyModel}` : undefined}
+          error={tests.study?.error ? tests.study.text : status?.studyNote || undefined}
+        >
+          <Button disabled={tests.study?.busy || !status?.study} onClick={() => void runTest("study")}>{tests.study?.busy ? "正在测试…" : "测试连接"}</Button>
+        </Row>
       </Section>
 
       <Section title="翻译选项">
+        <Row
+          label="自动翻译"
+          description={
+            {
+              pause: `粘贴句子后马上翻译；自己输入时，停下来不到一秒就翻译。${t.dictFirst ? "词典查得到的词不会自动联网" : "单词也会自动联网"}`,
+              paste: "只在粘贴时自动翻译，自己输入的按回车才翻译",
+              off: "都按回车才翻译",
+            }[autoRun]
+          }
+        >
+          <Segmented
+            value={autoRun}
+            options={[
+              { value: "pause", label: "粘贴和停顿时" },
+              { value: "paste", label: "只在粘贴时" },
+              { value: "off", label: "关闭" },
+            ]}
+            onChange={(v) => set((x) => (x.autoRun = v))}
+          />
+        </Row>
         <Row
           label="翻译完自动朗读译文"
           description={

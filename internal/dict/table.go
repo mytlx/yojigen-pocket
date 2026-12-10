@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // 词典数据放在自己的有序表文件里，不为它带一个数据库：
@@ -120,13 +121,21 @@ func putString(b *bytes.Buffer, s string) {
 
 var errCorrupt = errors.New("词典文件损坏，请在「设置 → 翻译」里删除后重新下载")
 
-// cutString 取出一个带长度的字符串，返回剩下的部分。
-func cutString(b []byte) (string, []byte, error) {
+// cut 取出一个带长度的字段，返回剩下的部分。
+func cut(b []byte) (field, rest []byte, err error) {
 	n, w := binary.Uvarint(b)
 	if w <= 0 || uint64(len(b)-w) < n {
-		return "", nil, errCorrupt
+		return nil, nil, errCorrupt
 	}
-	return string(b[w : w+int(n)]), b[w+int(n):], nil
+	return b[w : w+int(n)], b[w+int(n):], nil
+}
+
+// cutRecord 取出一条记录。没有转成字符串：一块里有几百条，用得上的往往只有一条。
+func cutRecord(b []byte) (key, value, rest []byte, err error) {
+	if key, rest, err = cut(b); err == nil {
+		value, rest, err = cut(rest)
+	}
+	return
 }
 
 type blockRef struct {
@@ -182,9 +191,11 @@ func readTable(f *os.File) (*table, error) {
 	t := &table{f: f, count: int(binary.LittleEndian.Uint32(footer[12:]))}
 	for len(raw) > 0 {
 		var ref blockRef
-		if ref.first, raw, err = cutString(raw); err != nil {
+		var first []byte
+		if first, raw, err = cut(raw); err != nil {
 			return nil, err
 		}
+		ref.first = string(first)
 		off, w := binary.Uvarint(raw)
 		if w <= 0 {
 			return nil, errCorrupt
@@ -201,14 +212,24 @@ func readTable(f *os.File) (*table, error) {
 	return t, nil
 }
 
+// inflaters 留着用过的解压器：纠正拼写一次要解压上百块，每次新建的开销比解压本身还大。
+var inflaters = sync.Pool{New: func() any { return flate.NewReader(nil) }}
+
 func inflateAt(f *os.File, offset int64, size int) ([]byte, error) {
-	z := flate.NewReader(io.NewSectionReader(f, offset, int64(size)))
-	defer z.Close()
-	out, err := io.ReadAll(z)
-	if err != nil {
+	packed := make([]byte, size)
+	if _, err := f.ReadAt(packed, offset); err != nil {
 		return nil, fmt.Errorf("%w（%v）", errCorrupt, err)
 	}
-	return out, nil
+	z := inflaters.Get().(io.ReadCloser)
+	defer inflaters.Put(z)
+	if err := z.(flate.Resetter).Reset(bytes.NewReader(packed), nil); err != nil {
+		return nil, err
+	}
+	out := bytes.NewBuffer(make([]byte, 0, blockSize+blockSize/4))
+	if _, err := out.ReadFrom(z); err != nil {
+		return nil, fmt.Errorf("%w（%v）", errCorrupt, err)
+	}
+	return out.Bytes(), nil
 }
 
 func (t *table) close() { _ = t.f.Close() }
@@ -222,14 +243,11 @@ func (t *table) scan(from string, fn func(Record) bool) error {
 			return err
 		}
 		for len(raw) > 0 {
-			var r Record
-			if r.Key, raw, err = cutString(raw); err != nil {
+			var key, value []byte
+			if key, value, raw, err = cutRecord(raw); err != nil {
 				return err
 			}
-			if r.Value, raw, err = cutString(raw); err != nil {
-				return err
-			}
-			if r.Key >= from && !fn(r) {
+			if string(key) >= from && !fn(Record{string(key), string(value)}) {
 				return nil
 			}
 		}
@@ -262,36 +280,35 @@ func (t *table) prefix(p string, limit int, fn func(Record)) error {
 	})
 }
 
-// each 查一批键，命中的交给 fn。键排好序，落在同一块里的只解压一次。
+// each 查一批键，命中的按键的顺序交给 fn。落在同一块里的只解压一次、顺着走一遍。
 func (t *table) each(keys []string, fn func(Record)) error {
+	if len(t.blocks) == 0 {
+		return nil
+	}
 	sort.Strings(keys)
-	last := -1
-	var records []Record
-	for _, key := range keys {
-		i := max(sort.Search(len(t.blocks), func(i int) bool { return t.blocks[i].first > key })-1, 0)
-		if i >= len(t.blocks) {
-			return nil
+	for len(keys) > 0 {
+		i := max(sort.Search(len(t.blocks), func(i int) bool { return t.blocks[i].first > keys[0] })-1, 0)
+		n := len(keys)
+		if i+1 < len(t.blocks) {
+			n = max(sort.SearchStrings(keys, t.blocks[i+1].first), 1)
 		}
-		if i != last {
-			raw, err := inflateAt(t.f, t.blocks[i].offset, t.blocks[i].size)
-			if err != nil {
+		raw, err := inflateAt(t.f, t.blocks[i].offset, t.blocks[i].size)
+		if err != nil {
+			return err
+		}
+		for want := keys[:n]; len(raw) > 0 && len(want) > 0; {
+			var key, value []byte
+			if key, value, raw, err = cutRecord(raw); err != nil {
 				return err
 			}
-			for records = records[:0]; len(raw) > 0; {
-				var r Record
-				if r.Key, raw, err = cutString(raw); err != nil {
-					return err
-				}
-				if r.Value, raw, err = cutString(raw); err != nil {
-					return err
-				}
-				records = append(records, r)
+			for len(want) > 0 && want[0] < string(key) {
+				want = want[1:]
 			}
-			last = i
+			if len(want) > 0 && want[0] == string(key) {
+				fn(Record{want[0], string(value)})
+			}
 		}
-		for j := sort.Search(len(records), func(j int) bool { return records[j].Key >= key }); j < len(records) && records[j].Key == key; j++ {
-			fn(records[j])
-		}
+		keys = keys[n:]
 	}
 	return nil
 }

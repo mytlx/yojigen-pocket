@@ -1,9 +1,36 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { ArrowLeft, Volume2 } from "lucide-preact";
-import type { DictResult, Entry, Example } from "../mygo";
-import { Btn, CopyBtn } from "./ui";
+import { Square, Volume2 } from "lucide-preact";
+import type { Def, DictResult, Entry, Example } from "../mygo";
+import { CopyBtn } from "./ui";
 import { convert } from "./textops";
+import { prepareSpeech } from "../shared/speech";
+
+/** 朗读：正在读的是哪一个（按 id），以及开始或停止。 */
+export interface Speaker {
+  speaking: string;
+  say: (id: string, text: string, lang: string) => void;
+}
+
+/** 喇叭按钮。正在读它时变成停止。 */
+export function SpeakBtn({ sp, id, text, lang, title, size = 15 }: { sp: Speaker; id: string; text: string; lang: string; title: string; size?: number }) {
+  const on = sp.speaking === id;
+  const label = on ? "停止" : title;
+  return (
+    <button
+      type="button"
+      class={`ui-btn is-small is-ghost is-icon${on ? " is-on" : ""}`}
+      title={label}
+      aria-label={label}
+      disabled={!text.trim()}
+      // 英文单词用词典的真人发音，不用先连语音服务。
+      onPointerEnter={() => (lang !== "en" || /\s/.test(text.trim())) && prepareSpeech()}
+      onClick={() => sp.say(id, text, lang)}
+    >
+      {on ? <Square size={size - 2} /> : <Volume2 size={size} />}
+    </button>
+  );
+}
 
 /** 词典能查的内容：几个英文单词，或十个字以内的中文。真正的判断在 Go 里，这里只为了不白跑一趟。 */
 export function maybeWord(text: string) {
@@ -18,7 +45,7 @@ function plain(r: DictResult) {
     out.push([e.word, e.phonetic && `/${e.phonetic}/`].filter(Boolean).join(" "));
     for (const m of e.meanings ?? []) out.push([m.pos, m.text].filter(Boolean).join(" "));
   }
-  for (const h of r.hanzi ?? []) out.push(`${h.simp} ${h.pinyin}`, ...h.defs.map((d, i) => `${i + 1}. ${d}`));
+  for (const h of r.hanzi ?? []) out.push(`${h.simp} ${h.pinyin}`, ...h.defs.map((d, i) => `${i + 1}. ${d.text}`));
   return out.join("\n");
 }
 
@@ -41,14 +68,35 @@ function Words({ words, go }: { words: string[]; go: (w: string) => void }) {
   );
 }
 
-function EntryView({ entry: e, speak, go }: { entry: Entry; speak: (t: string, lang: string) => void; go: (w: string) => void }) {
+/** 中文词的英文释义：能读英文，装了英汉词典时带音标。 */
+export function Defs({ defs, sp }: { defs: Def[]; sp: Speaker }) {
+  return (
+    <ol class="dv-defs">
+      {defs.map((d, i) => (
+        <li key={i}>
+          {d.text}
+          {d.say && <SpeakBtn sp={sp} id={`dict:${d.say}`} text={d.say} lang="en" title={`朗读英文 ${d.say}`} size={14} />}
+          {d.words && d.words.length > 0 && (
+            <div class="dv-ipa">
+              {d.words.map((w) => (
+                <span key={w.word}>{d.words!.length > 1 || w.word !== d.text ? `${w.word} ` : ""}/{w.phonetic}/</span>
+              ))}
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function EntryView({ entry: e, sp, go }: { entry: Entry; sp: Speaker; go: (w: string) => void }) {
   const marks = [...(e.oxford ? ["牛津核心"] : []), ...(e.tags ?? [])];
   return (
     <div class="dv-entry">
       <div class="dv-head">
         <strong>{e.word}</strong>
         {e.phonetic && <span class="dv-phonetic">/{e.phonetic}/</span>}
-        <Btn small ghost icon title={`朗读 ${e.word}`} onClick={() => speak(e.word, "en")}><Volume2 size={15} /></Btn>
+        <SpeakBtn sp={sp} id={`dict:${e.word}`} text={e.word} lang="en" title={`朗读 ${e.word}`} />
       </div>
       {(marks.length > 0 || !!e.collins || !!e.rank) && (
         <div class="dv-marks">
@@ -91,14 +139,12 @@ function useExamples(list: Example[] | undefined, traditional: boolean) {
   return shown;
 }
 
-/** 离线词典的查询结果。点里面的词接着查，左上角可以退回去。 */
-export function DictView({ result: r, traditional, back, go, speak, copy }: {
+/** 离线词典的查询结果。点里面的词接着查。 */
+export function DictView({ result: r, traditional, go, sp, copy }: {
   result: DictResult;
   traditional: boolean;
-  /** 上一个查的词；没有时不显示返回。 */
-  back?: { word: string; run: () => void };
   go: (word: string) => void;
-  speak: (text: string, lang: string) => void;
+  sp: Speaker;
   copy: (t: string) => Promise<void>;
 }) {
   const [all, setAll] = useState(false);
@@ -108,22 +154,21 @@ export function DictView({ result: r, traditional, back, go, speak, copy }: {
   return (
     <section class="dv">
       <header class="fx-tr-head">
-        {back && <Btn small ghost icon title={`返回 ${back.word}`} onClick={back.run}><ArrowLeft size={14} /></Btn>}
         <span>{r.found ? "离线词典" : "词典里没有这个词"}</span>
         <span class="fx-spacer" />
         {r.found && <CopyBtn text={plain(r)} copy={copy} />}
       </header>
       {r.note && <p class="dv-note">{r.note}</p>}
-      {(r.entries ?? []).map((e, i) => <EntryView key={`${e.word}${i}`} entry={e} speak={speak} go={go} />)}
+      {(r.entries ?? []).map((e, i) => <EntryView key={`${e.word}${i}`} entry={e} sp={sp} go={go} />)}
       {(r.hanzi ?? []).map((h, i) => (
         <div class="dv-entry" key={i}>
           <div class="dv-head">
             <strong>{traditional && h.trad ? h.trad : h.simp}</strong>
             {h.trad && <span class="dv-trad">{traditional ? h.simp : h.trad}</span>}
             <span class="dv-phonetic">{h.pinyin}</span>
-            <Btn small ghost icon title={`朗读 ${h.simp}`} onClick={() => speak(h.simp, "zh")}><Volume2 size={15} /></Btn>
+            <SpeakBtn sp={sp} id={`dict:${h.simp}`} text={h.simp} lang="zh" title={`朗读中文 ${h.simp}`} />
           </div>
-          <ol class="dv-defs">{h.defs.map((d, j) => <li key={j}>{d}</li>)}</ol>
+          <Defs defs={h.defs} sp={sp} />
         </div>
       ))}
       {r.roots && r.roots.length > 0 && (
@@ -153,8 +198,8 @@ export function DictView({ result: r, traditional, back, go, speak, copy }: {
           <ul class="dv-examples">
             {examples.map((e) => (
               <li key={e.en}>
-                <div>{e.en}<Btn small ghost icon title="朗读例句" onClick={() => speak(e.en, "en")}><Volume2 size={13} /></Btn></div>
-                <div class="fx-meta">{e.zh}</div>
+                <div data-context>{e.en}<SpeakBtn sp={sp} id={`dict:${e.en}`} text={e.en} lang="en" title="朗读例句" size={13} /></div>
+                <div class="fx-meta" data-context>{e.zh}</div>
               </li>
             ))}
           </ul>
@@ -165,8 +210,8 @@ export function DictView({ result: r, traditional, back, go, speak, copy }: {
           <ol class="dv-senses">
             {(all ? senses : senses.slice(0, 3)).map((s, i) => (
               <li key={i}>
-                {s.pos && <em>{s.pos}</em>} {s.gloss}
-                {s.examples?.map((x) => <div class="fx-meta" key={x}>“{x}”</div>)}
+                {s.pos && <em>{s.pos}</em>} <span data-context>{s.gloss}</span>
+                {s.examples?.map((x) => <div class="fx-meta" data-context key={x}>“{x}”</div>)}
               </li>
             ))}
           </ol>

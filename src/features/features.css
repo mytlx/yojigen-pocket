@@ -483,7 +483,38 @@
   font-size: 14px;
 }
 .fx-tr {
-  grid-template-columns: 2fr 3fr;
+  grid-template-columns: 2fr 14px 3fr;
+  gap: 0;
+}
+.fx-tr-back {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 0.5px solid var(--line);
+  background: var(--menu-bg);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.fx-tr-back:hover {
+  color: var(--text);
+}
+.fx-tr-back svg {
+  flex: none;
+}
+.fx-tr-back span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fx-dst > section + section {
   border-top: 0.5px solid var(--line);
@@ -704,6 +735,18 @@
   font-size: 13.5px;
   line-height: 1.6;
 }
+.dv-defs .ui-btn {
+  height: 18px;
+  margin-left: 2px;
+  vertical-align: -4px;
+}
+.dv-ipa {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
 .dv-root + .dv-root {
   margin-top: 6px;
 }
@@ -767,6 +810,131 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-2);
+}
+
+/* 划词浮窗：画在 body 上，底色不透明。 */
+.wp {
+  position: fixed;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--menu-bg);
+  box-shadow: var(--float-shadow), inset 0 0 0 0.5px var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.6;
+  animation: q-fade-up var(--dur-fast) var(--ease-out);
+}
+.wp-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px 12px;
+}
+.wp-head strong {
+  min-width: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.wp-head .ui-btn {
+  flex: none;
+}
+.wp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 12px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.wp-body p,
+.wp-body ul,
+.wp-body ol {
+  margin: 0;
+}
+.wp-note,
+.wp-miss,
+.wp-sub {
+  color: var(--text-2);
+}
+.wp-miss .dv-link {
+  margin-right: 8px;
+}
+.wp .dv-meanings,
+.wp .dv-defs {
+  font-size: 13px;
+}
+.wp-entry + .wp-entry {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 0.5px dashed var(--line);
+}
+.wp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.wp-tags > * {
+  max-width: 100%;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+}
+.wp-tags button {
+  color: var(--accent);
+  cursor: pointer;
+}
+.wp-part {
+  margin-top: 8px;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--line);
+}
+.wp-part h5 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.wp-part h5 .fx-meta {
+  font-weight: 400;
+}
+.wp-context {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wp-study {
+  padding: 0;
+  font-size: 13px;
+}
+.wp-error {
+  color: var(--danger);
+}
+.wp-error .dv-link {
+  margin-left: 6px;
+}
+.wp-foot {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 7px 10px;
+  border-top: 0.5px solid var(--line);
 }
 
 /* 文字识别 */

@@ -29,12 +29,13 @@ const (
 
 // 装好之后的文件名。
 const (
-	fileECDICT   = "ecdict.tbl"
-	fileRoots    = "roots.json.gz"
-	fileResemble = "resemble.txt.gz"
-	fileCEDICT   = "cedict.tbl"
-	fileWordNet  = "wordnet.tbl"
-	fileExamples = "examples.tsv.gz"
+	fileECDICT      = "ecdict.tbl"
+	fileRoots       = "roots.json.gz"
+	fileResemble    = "resemble.txt.gz"
+	fileCEDICT      = "cedict.tbl"
+	fileWordNet     = "wordnet.tbl"
+	fileExamples    = "examples.tbl"
+	fileExamplesOld = "examples.tsv.gz" // 旧版的例句文件，没有索引；打开时换成新的
 )
 
 // normKey 把词变成表里的键：小写，空白并成一个空格。
@@ -406,7 +407,7 @@ func parseSynset(sets map[string]*synset, letter, line string) {
 	sets[letter+f[0]] = s
 }
 
-// buildExamples 把 Tatoeba 的句子和对应关系拼成「英文 \t 中文」，长短合适的排在前面。
+// buildExamples 把 Tatoeba 的句子和对应关系拼成中英对照，长短合适的排在前面，再建好索引。
 func buildExamples(ctx context.Context, src map[string]string, dir string) (int, error) {
 	link := map[string][]string{} // 英文句子 → 中文句子
 	need := map[string]string{}
@@ -432,8 +433,8 @@ func buildExamples(ctx context.Context, src map[string]string, dir string) (int,
 		return 0, err
 	}
 	type pair struct {
-		en, zh string
-		score  int
+		Example
+		score int
 	}
 	var pairs []pair
 	seen := map[string]bool{}
@@ -454,7 +455,7 @@ func buildExamples(ctx context.Context, src map[string]string, dir string) (int,
 				if score < 0 {
 					score = -score * 3 / 2
 				}
-				pairs = append(pairs, pair{en, zh, score})
+				pairs = append(pairs, pair{Example{en, zh}, score})
 				break
 			}
 		}
@@ -467,12 +468,9 @@ func buildExamples(ctx context.Context, src map[string]string, dir string) (int,
 		return 0, errors.New("没有找到中英对照的句子，检查是不是三个文件都对")
 	}
 	sort.SliceStable(pairs, func(i, j int) bool { return pairs[i].score < pairs[j].score })
-	return len(pairs), writeGzip(filepath.Join(dir, fileExamples), func(w io.Writer) error {
-		for _, p := range pairs {
-			if _, err := io.WriteString(w, p.en+"\t"+p.zh+"\n"); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	list := make([]Example, len(pairs))
+	for i, p := range pairs {
+		list[i] = p.Example
+	}
+	return len(list), writeExamples(filepath.Join(dir, fileExamples), list)
 }

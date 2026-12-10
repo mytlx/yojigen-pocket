@@ -302,6 +302,12 @@ export interface Conflict {
   from: string;
 }
 
+export interface Def {
+  text: string;
+  say?: string;
+  words?: Word[];
+}
+
 /** DetachRequest 描述要分离出来的页面：内置功能页，或网页插件。 */
 export interface DetachRequest {
   feature?: string;
@@ -519,7 +525,7 @@ export interface Hanzi {
   simp: string;
   trad?: string;
   pinyin: string;
-  defs: string[];
+  defs: Def[];
 }
 
 /** HostsPreview 是现在的文件和应用之后的样子。 */
@@ -853,6 +859,7 @@ export interface Result {
   phrases?: Phrase[];
   speakUrl?: string;
   tSpeakUrl?: string;
+  tPhonetic?: string;
   failed?: Failed[];
 }
 
@@ -890,6 +897,27 @@ export interface Sense {
   gloss: string;
   examples?: string[];
   synonyms?: string[];
+}
+
+/** ServiceState 是一个翻译服务的状态。填好了又开着的才参与自动选择。 */
+export interface ServiceState {
+  id: string;
+  /** 开关开着 */
+  on: boolean;
+  /** 密钥和必填项填好了 */
+  ready: boolean;
+}
+
+/** ServiceStatus 是翻译服务和 AI 精读能不能用。 */
+export interface ServiceStatus {
+  /** 按优先级 */
+  services: ServiceState[];
+  /** 能不能精读 */
+  study: boolean;
+  /** 精读首先用的模型 */
+  studyModel?: string;
+  /** 不能精读的原因 */
+  studyNote?: string;
 }
 
 /** SettingsTarget 是设置窗口要跳转的位置。 */
@@ -1021,9 +1049,24 @@ export interface StoreResult {
   items: StoreExtension[];
 }
 
+export interface StudyAPI {
+  kind: string;
+  baseUrl?: string;
+  model: string;
+}
+
 export interface StudyConfig {
   provider: string;
   model?: string;
+  own: StudyAPI;
+}
+
+export interface StudyRequest {
+  text: string;
+  from: string;
+  to: string;
+  context?: string;
+  concise?: boolean;
 }
 
 export interface Suggest {
@@ -1039,6 +1082,7 @@ export interface TranslateConfig {
   voice: string;
   autoSpeak: boolean;
   dictFirst: boolean;
+  autoRun: string;
   study: StudyConfig;
   claude: LLMConfig;
   openai: LLMConfig;
@@ -1113,6 +1157,11 @@ export interface WindowInfo {
   feature?: string;
   mode?: string;
   visible: boolean;
+}
+
+export interface Word {
+  word: string;
+  phonetic: string;
 }
 
 // ---- Services ----
@@ -1284,8 +1333,8 @@ export const Translator = {
   keyStatus: bind<[], Record<string, boolean>>("Translator.KeyStatus", () => []),
   /** Languages 返回可选的语言。 */
   languages: bind<[], Language[]>("Translator.Languages", () => []),
-  /** ServiceStatus 返回每个翻译服务有没有填好，以及能不能用 AI 精读（键是 study）。 */
-  serviceStatus: bind<[], Record<string, boolean>>("Translator.ServiceStatus", () => []),
+  /** ServiceStatus 返回每个翻译服务开没开、填没填好，以及能不能用 AI 精读。 */
+  serviceStatus: bind<[], ServiceStatus>("Translator.ServiceStatus", () => []),
   /** SetKey 保存或清除一个密钥。密钥存在系统的凭据管理器里，不写进配置文件。 */
   setKey: bind<[string, string], void>("Translator.SetKey", (name: string, value: string) => [name, value]),
   /** Speak 用系统语音朗读（网页的语音合成不可用时的后备）。 */
@@ -1293,8 +1342,8 @@ export const Translator = {
   /** StopSpeaking 停止朗读。 */
   stopSpeaking: bind<[], void>("Translator.StopSpeaking", () => []),
   /** Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。 */
-  study: bind<[string, Channel<string>], string>("Translator.Study", (text: string, out: Channel<string>) => [text, out]),
-  /** Test 用一句话试一下某个翻译服务能否用。 */
+  study: bind<[StudyRequest, Channel<string>], string>("Translator.Study", (req: StudyRequest, out: Channel<string>) => [req, out]),
+  /** Test 用一句话试一下某个翻译服务能否用；study 是试 AI 精读用的接口。 */
   test: bind<[string], string>("Translator.Test", (provider: string) => [provider]),
   /** Translate 翻译文字；大模型的译文边生成边推送。没有指定服务时按设置里的优先级依次试。 */
   translate: bind<[Request, Channel<TranslateEvent>], void>("Translator.Translate", (req: Request, out: Channel<TranslateEvent>) => [req, out]),

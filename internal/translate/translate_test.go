@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -264,8 +265,12 @@ func TestServiceOrder(t *testing.T) {
 	}
 
 	cfg.Services = []store.TranslateService{{ID: "openai", On: true}, {ID: "youdao", On: false}, {ID: "baidu", On: false}, {ID: "claude", On: false}}
+	if _, err := run(); err != ErrServiceOff {
+		t.Errorf("填好的都关着时要说清楚：%v", err)
+	}
+	cfg.YoudaoAppKey, cfg.BaiduAppID, cfg.Claude.Model = "", "", ""
 	if _, err := run(); err != ErrNoService {
-		t.Errorf("都不能用时应当提示去设置：%v", err)
+		t.Errorf("都没填时应当提示去设置：%v", err)
 	}
 }
 
@@ -293,22 +298,14 @@ func TestStudy(t *testing.T) {
 	srv := chat(t, &got, "## 释义\n", "感知")
 	cfg := store.DefaultConfig().Translate
 	none := func(string) string { return "" }
-	if _, err := Study(context.Background(), cfg, none, "perceive", nil); err != ErrNoStudyModel {
+	perceive := StudyRequest{Text: "perceive"}
+	if _, err := Study(context.Background(), cfg, none, perceive, nil); err != ErrNoStudyModel {
 		t.Errorf("没有大模型时应当提示去设置：%v", err)
 	}
-	onlyOpenAI := func(name string) string {
-		if name == KeyOpenAI {
-			return "k"
-		}
-		return ""
-	}
 	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL, Model: "qwen-mt-plus"}
-	if m := StudyModels(cfg, onlyOpenAI); len(m) != 0 {
-		t.Errorf("自动选择时应当跳过翻译专用模型：%v", m)
-	}
 	cfg.Study = store.StudyConfig{Provider: "openai", Model: "qwen-max"}
 	var out strings.Builder
-	model, err := Study(context.Background(), cfg, onlyOpenAI, "perceive", func(s string) { out.WriteString(s) })
+	model, err := Study(context.Background(), cfg, only(KeyOpenAI), perceive, func(s string) { out.WriteString(s) })
 	if err != nil || model != "qwen-max" || got["model"] != "qwen-max" || out.String() != "## 释义\n感知" {
 		t.Errorf("%q %v %q", model, err, out.String())
 	}
@@ -319,12 +316,125 @@ func TestStudy(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer bad.Close()
 	cfg.Study, cfg.Claude.BaseURL, cfg.OpenAI.Model = store.StudyConfig{Provider: "auto"}, bad.URL, "qwen-max"
-	if model, err := Study(context.Background(), cfg, func(string) string { return "k" }, "perceive", func(string) {}); err != nil || model != "qwen-max" {
+	if model, err := Study(context.Background(), cfg, func(string) string { return "k" }, perceive, func(string) {}); err != nil || model != "qwen-max" {
 		t.Errorf("应当换到下一个模型：%q %v", model, err)
 	}
 	for text, want := range map[string]bool{"perceive": true, "look forward to": true, "画蛇添足": true, "He left.\nShe stayed.": false, "我今天去了一趟银行": false, "The quick brown fox jumps over": false} {
 		if IsWord(text) != want {
 			t.Errorf("IsWord(%q) 应为 %v", text, want)
 		}
+	}
+}
+
+// only 是只填了这几个密钥的钥匙串，密钥的内容就是它的名字。
+func only(names ...string) Keys {
+	return func(name string) string {
+		if slices.Contains(names, name) {
+			return name
+		}
+		return ""
+	}
+}
+
+func TestStudyModels(t *testing.T) {
+	base := store.DefaultConfig().Translate
+	base.OpenAI = store.LLMConfig{BaseURL: "https://a/v1", Model: "deepseek-chat"}
+	off := []store.TranslateService{{ID: "baidu", On: true}, {ID: "openai"}, {ID: "claude"}, {ID: "youdao"}}
+	both := only(KeyClaude, KeyOpenAI)
+	for _, c := range []struct {
+		name string
+		edit func(*store.TranslateConfig)
+		keys Keys
+		want string // 能用的模型，按顺序
+		err  string // 或者错误里要有的话
+	}{
+		{name: "自动：按翻译服务的优先级", keys: both, want: "claude:claude-opus-5-5 openai:deepseek-chat"},
+		{name: "自动：翻译服务里关掉了也能用", edit: func(c *store.TranslateConfig) { c.Services = off }, keys: both, want: "openai:deepseek-chat claude:claude-opus-5-5"},
+		{name: "自动：跳过翻译专用模型", edit: func(c *store.TranslateConfig) { c.OpenAI.Model = "Qwen-MT-Plus" }, keys: both, want: "claude:claude-opus-5-5"},
+		{name: "自动：只有翻译专用模型", edit: func(c *store.TranslateConfig) { c.OpenAI.Model = "qwen-mt-plus" }, keys: only(KeyOpenAI), err: "翻译专用模型"},
+		{name: "自动：都没填", keys: only(KeyBaidu), err: ErrNoStudyModel.Error()},
+		{name: "自动：没有选单独的接口，不用它的密钥", keys: only(KeyStudy), err: ErrNoStudyModel.Error()},
+		{name: "指定：换一个模型", edit: func(c *store.TranslateConfig) {
+			c.OpenAI.Model, c.Study = "qwen-mt-plus", store.StudyConfig{Provider: "openai", Model: "qwen-max"}
+		}, keys: both, want: "openai:qwen-max"},
+		{name: "指定：和翻译共用了翻译专用模型", edit: func(c *store.TranslateConfig) { c.OpenAI.Model, c.Study.Provider = "qwen-mt-flash", "openai" }, keys: both, err: "qwen-mt-flash 是翻译专用模型"},
+		{name: "指定：没有接口地址", edit: func(c *store.TranslateConfig) { c.OpenAI.BaseURL, c.Study.Provider = "", "openai" }, keys: both, err: "没有填接口地址"},
+		{name: "指定：没有密钥", edit: func(c *store.TranslateConfig) { c.Study.Provider = "claude" }, keys: only(KeyOpenAI), err: "没有填密钥"},
+		{name: "单独的接口：翻译用 qwen-mt，精读用另一家", edit: func(c *store.TranslateConfig) {
+			c.OpenAI.Model = "qwen-mt-plus"
+			c.Study = store.StudyConfig{Provider: "own", Model: "不该用到", Own: store.StudyAPI{Kind: "openai", LLMConfig: store.LLMConfig{BaseURL: "https://b/v1", Model: "big"}}}
+		}, keys: only(KeyOpenAI, KeyStudy), want: "openai:big"},
+		{name: "单独的接口：Claude 可以不填地址", edit: func(c *store.TranslateConfig) {
+			c.Study = store.StudyConfig{Provider: "own", Own: store.StudyAPI{Kind: "claude", LLMConfig: store.LLMConfig{Model: "claude-opus-5-5"}}}
+		}, keys: only(KeyStudy), want: "claude:claude-opus-5-5"},
+		{name: "单独的接口：没填全，不悄悄改用翻译的", edit: func(c *store.TranslateConfig) { c.Study.Provider = "own" }, keys: both, err: "没有填接口地址、模型、密钥"},
+	} {
+		cfg := base
+		if c.edit != nil {
+			c.edit(&cfg)
+		}
+		models, err := StudyModels(cfg, c.keys)
+		var got []string
+		for _, m := range models {
+			got = append(got, m.Provider+":"+m.Model)
+		}
+		if strings.Join(got, " ") != c.want || (err == nil) != (c.err == "") || (err != nil && !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("%s：得到 %v %v", c.name, got, err)
+		}
+		if cfg.Study.Provider == "own" && len(models) == 1 && models[0].APIKey != KeyStudy {
+			t.Errorf("%s：要用精读自己的密钥，用了 %s", c.name, models[0].APIKey)
+		}
+	}
+}
+
+func TestStudyPrompt(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		req       StudyRequest
+		has, not  []string
+		inMessage string
+	}{
+		{name: "英文词，自动译成中文", req: StudyRequest{Text: "perceive", To: "auto"}, has: []string{"目标语言是中文", "词根词源", "每句下面一行是中文译文"}, not: []string{"%!", "原文是英语"}, inMessage: "perceive"},
+		{name: "中文词，自动译成英语", req: StudyRequest{Text: "银行"}, has: []string{"目标语言是英语", "词根词源"}},
+		{name: "指定日语", req: StudyRequest{Text: "He left early because it rained.", From: "en", To: "ja"}, has: []string{"原文是英语。", "符合目标语言习惯的日语译文", "逐句解析"}, not: []string{"译成英语"}},
+		{name: "划词，带着句子", req: StudyRequest{Text: "bank", Context: "We sat on the bank of the river.", Concise: true}, has: []string{"在这句话里", "目标语言是中文", "180"}, not: []string{"词根词源", "## "}, inMessage: "<所在的句子>\nWe sat on the bank of the river.\n"},
+		{name: "划词，没有句子", req: StudyRequest{Text: "bank", Concise: true}, has: []string{"最常用的一两个意思"}, not: []string{"在这句话里"}},
+		{name: "句子就是选中的内容，不重复发", req: StudyRequest{Text: "bank ", Context: " bank", Concise: true}, not: []string{"在这句话里"}, inMessage: "bank"},
+		{name: "中文句子里的英文词，按选中的判断", req: StudyRequest{Text: "deadline", Context: "这个项目的 deadline 是下周五，大家抓紧时间。", Concise: true}, has: []string{"目标语言是中文"}},
+	} {
+		system, text := studyPrompt(c.req)
+		for _, s := range c.has {
+			if !strings.Contains(system, s) {
+				t.Errorf("%s：提示里应当有 %q：\n%s", c.name, s, system)
+			}
+		}
+		for _, s := range append(c.not, "%[") {
+			if strings.Contains(system, s) {
+				t.Errorf("%s：提示里不该有 %q：\n%s", c.name, s, system)
+			}
+		}
+		if !strings.Contains(text, c.inMessage) {
+			t.Errorf("%s：发出的内容不对：%s", c.name, text)
+		}
+	}
+	if _, text := studyPrompt(StudyRequest{Text: "word", Context: strings.Repeat("长", 5000), Concise: true}); len([]rune(text)) > maxStudyContext+100 {
+		t.Errorf("语境太长要截断：%d", len([]rune(text)))
+	}
+}
+
+// 带语境的精读：句子一起发给接口，用的是单独的那套接口。
+func TestStudyWithContext(t *testing.T) {
+	var got map[string]any
+	srv := chat(t, &got, "- **在这句话里**：河岸")
+	cfg := store.DefaultConfig().Translate
+	cfg.Study = store.StudyConfig{Provider: "own", Own: store.StudyAPI{Kind: "openai", LLMConfig: store.LLMConfig{BaseURL: srv.URL, Model: "big"}}}
+	model, err := Study(context.Background(), cfg, only(KeyStudy), StudyRequest{Text: "bank", Context: "We sat on the bank of the river.", To: "zh", Concise: true}, func(string) {})
+	messages, _ := got["messages"].([]any)
+	if err != nil || model != "big" || len(messages) != 2 {
+		t.Fatalf("%q %v %v", model, err, got)
+	}
+	user, _ := messages[1].(map[string]any)
+	if s, _ := user["content"].(string); !strings.Contains(s, "bank") || !strings.Contains(s, "We sat on the bank of the river.") {
+		t.Errorf("句子要一起发：%v", user)
 	}
 }

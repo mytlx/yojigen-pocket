@@ -8,11 +8,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +25,7 @@ went,went,,go的过去式,,,,,0,0,0:go/1:p,,
 polish,'pɒliʃ,,n. 擦亮,,,,,3000,4000,,,
 Polish,'pәuliʃ,,a. 波兰的,,,,,2000,3000,,,
 about-turn,әbajt't\\:n,,n. 向后转,,,,,0,0,,,
+zyzzyvas,,,n. 象鼻虫,,,,,0,0,,,
 `
 
 func write(t *testing.T, dir, name string, data []byte) string {
@@ -135,6 +136,124 @@ func TestEnglishLookup(t *testing.T) {
 	if r := lookup(t, m, "percieve"); r.Found || len(r.Suggest) == 0 || r.Suggest[0].Word != "perceive" {
 		t.Errorf("拼错时给候选：%+v", r)
 	}
+	if r := lookup(t, m, "zyzzyvsa"); len(r.Suggest) == 0 || r.Suggest[0].Word != "zyzzyvas" {
+		t.Errorf("没有词频的生僻词拼错了也要能找到：%+v", r.Suggest)
+	}
+}
+
+func TestFixPhonetic(t *testing.T) {
+	for in, want := range map[string]string{
+		"'ei,bɔm":               "ˈeiˌbɔm",            // 紧跟音标字母：次重音
+		",(f)θælәu'saiәni:n":    "ˌ(f)θæləuˈsaiəniːn", // 字母可以在括号里
+		"æb'keiʒә, -zi:ә":       "æbˈkeiʒə, -ziːə",    // 隔开几种读音
+		"ә'kju:liәt,-eitid":     "əˈkjuːliət, -eitid",
+		"eәr,'eiәr":             "eər, ˈeiər",
+		"si'rætәdәs,,serә'tәud": "siˈrætədəs, ˌserəˈtəud",
+		"blɑ:st, blæstik":       "blɑːst, blæstik",
+		".eiprai":               "ˌeiprai",
+		"hәuld,":                "həuld",
+	} {
+		if got := fixPhonetic(in); got != want {
+			t.Errorf("%q → %q，想要 %q", in, got, want)
+		}
+	}
+}
+
+func TestContainsWord(t *testing.T) {
+	for _, c := range []struct {
+		text, word string
+		want       bool
+	}{
+		{"He said “word” twice.", "word", true},
+		{"One—word—more", "word", true},
+		{"‘Word’ is a word", "word", true},
+		{"Don’t go", "don't", true},
+		{"password words", "word", false},
+		{"the 1st of May", "st", false},
+		{"caféword wordé", "word", false}, // 带重音符号的也是字母
+		{"我说word这个词", "word", false},      // 汉字是字母：和旧的判断一样
+		{"Élan vital", "élan", true},
+		{"anything", "", false},
+	} {
+		if got := containsWord(c.text, c.word); got != c.want {
+			t.Errorf("containsWord(%q, %q) = %v", c.text, c.word, got)
+		}
+	}
+}
+
+// 词组、变化形式、多字词：先按索引取交集，再逐句核对。
+func TestExampleIndex(t *testing.T) {
+	dir := t.TempDir()
+	pairs := []Example{{"Look it up before you go to bed.", "睡觉前查一下。"}, {"They look up to her.", "他们尊敬她。"}, {"I took a walk.", "我去散步，路行不远。"}, {"The bank is closed.", "银行关门了。"}}
+	for i := range 3000 { // 撑开好几块
+		pairs = append(pairs, Example{fmt.Sprintf("Filler sentence number %d goes here, take it.", i), fmt.Sprintf("第%d句填充的话。", i)})
+	}
+	if err := writeExamples(filepath.Join(dir, fileExamples), pairs); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "examples.json", []byte(`{"count":1}`))
+	m := New(dir, t.TempDir())
+	defer m.Close()
+	en := func(words ...string) string {
+		list, err := m.examplesOf(keyEnglish, words, func(en, _ string) bool {
+			return slices.ContainsFunc(words, func(w string) bool { return containsWord(en, w) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range list {
+			out = append(out, e.En)
+		}
+		return strings.Join(out, "|")
+	}
+	if got := en("look up to"); got != "They look up to her." {
+		t.Errorf("词组要连着出现：%q", got)
+	}
+	if got := en("take", "took"); !strings.HasPrefix(got, "I took a walk.|Filler sentence number 0 ") || strings.Count(got, "|") != maxExamples-1 {
+		t.Errorf("变化形式一起找，按原来的顺序给：%q", got)
+	}
+	if got := en("nothing"); got != "" {
+		t.Errorf("没有的词：%q", got)
+	}
+	zh, err := m.examplesOf(keyHan, []string{"银行"}, func(_, zh string) bool { return strings.Contains(zh, "银行") })
+	if err != nil || len(zh) != 1 || zh[0].En != "The bank is closed." {
+		t.Errorf("多字词：%v %v", zh, err)
+	}
+}
+
+// 旧版装的例句没有索引，打开时自动换成新的，不用重新下载。
+func TestUpgradeExamples(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, fileExamplesOld, gz([]byte("I am happy today.\t我今天很快乐。\n")))
+	write(t, dir, "examples.json", []byte(`{"count":1}`))
+	changed := make(chan struct{}, 8)
+	m := New(dir, t.TempDir())
+	defer m.Close()
+	m.OnChange = func() { changed <- struct{}{} }
+	m.Upgrade()
+	<-changed
+	list, err := m.examplesOf(keyEnglish, []string{"happy"}, func(string, string) bool { return true })
+	if err != nil || len(list) != 1 || m.oldExamples() {
+		t.Errorf("换好之后：%v %v", list, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, fileExamplesOld)); !os.IsNotExist(err) {
+		t.Error("旧文件应当删掉")
+	}
+	if s := m.Status()[2]; !s.Installed || s.Error != "" {
+		t.Errorf("状态：%+v", s)
+	}
+}
+
+func TestUnreachableHint(t *testing.T) {
+	if s := unreachable(ecdictBase + "ecdict.csv").Error(); !strings.Contains(s, "镜像") {
+		t.Errorf("GitHub 上的文件可以换镜像：%s", s)
+	}
+	for _, p := range packs[1:] {
+		if s := unreachable(p.sources[0].URL).Error(); strings.Contains(s, "镜像") || !strings.Contains(s, "导入") {
+			t.Errorf("%s 换镜像没有用：%s", p.id, s)
+		}
+	}
 }
 
 func TestWordNetAndExamples(t *testing.T) {
@@ -150,21 +269,23 @@ func TestWordNetAndExamples(t *testing.T) {
 		t.Errorf("释义不对：%+v", r.Senses)
 	}
 
-	// bz2 在标准库里只能解不能压，这里直接放处理好的例句文件。
-	if err := writeGzip(filepath.Join(m.dir, fileExamples), func(w io.Writer) error {
-		_, err := w.Write([]byte("Unhappy people rarely laugh.\t不快乐的人很少笑。\nI am happy today.\t我今天很快樂。\n"))
-		return err
+	// bz2 在标准库里只能解不能压，这里直接放处理好的例句。
+	if err := writeExamples(filepath.Join(m.dir, fileExamples), []Example{
+		{"Unhappy people rarely laugh.", "不快乐的人很少笑。"}, {"I am happy today.", "我今天很快樂。"}, {"The word “glad”—or cheerful—fits.", "乐意很快。"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	write(t, m.dir, "examples.json", []byte(`{"count":2}`))
+	write(t, m.dir, "examples.json", []byte(`{"count":3}`))
 	m.reopen()
+	if r := lookup(t, m, "glad"); len(r.Examples) != 1 {
+		t.Errorf("挨着弯引号和破折号也要找到：%+v", r.Examples)
+	}
 	if r := lookup(t, m, "happy"); len(r.Examples) != 1 || r.Examples[0].En != "I am happy today." {
 		t.Errorf("例句要按整个单词找：%+v", r.Examples)
 	}
 	install(t, m, "cedict", write(t, src, "cedict_1_0_ts_utf-8_mdbg.txt.gz", gz([]byte("# comment\n快樂 快乐 [kuai4 le4] /happy/joyful/\n快樂幸福 快乐幸福 [kuai4 le4 xing4 fu2] /cheerful/\n綠 绿 [lu:4] /green/variant of 菉|菉[lu4]/\n"))))
 	r = lookup(t, m, "快乐")
-	if !r.Found || r.Hanzi[0].Pinyin != "kuài lè" || r.Hanzi[0].Trad != "快樂" || strings.Join(r.Hanzi[0].Defs, ",") != "happy,joyful" {
+	if !r.Found || r.Hanzi[0].Pinyin != "kuài lè" || r.Hanzi[0].Trad != "快樂" || len(r.Hanzi[0].Defs) != 2 || r.Hanzi[0].Defs[1].Text != "joyful" {
 		t.Errorf("汉英词条不对：%+v", r.Hanzi)
 	}
 	if len(r.Examples) != 2 || r.Examples[1].Zh != "我今天很快樂。" {
@@ -173,7 +294,10 @@ func TestWordNetAndExamples(t *testing.T) {
 	if len(r.Suggest) != 1 || r.Suggest[0].Word != "快乐幸福" {
 		t.Errorf("以它开头的词：%+v", r.Suggest)
 	}
-	if r := lookup(t, m, "綠"); r.Hanzi[0].Pinyin != "lǜ" || r.Hanzi[0].Defs[1] != "variant of 菉(lù)" {
+	if r := lookup(t, m, "很快"); r.Found || len(r.Examples) != 0 {
+		t.Errorf("词典里没有的词不用找例句：%+v", r)
+	}
+	if r := lookup(t, m, "綠"); r.Hanzi[0].Pinyin != "lǜ" || r.Hanzi[0].Defs[1].Text != "variant of 菉(lù)" || r.Hanzi[0].Defs[1].Say != "" {
 		t.Errorf("绿：%+v", r.Hanzi)
 	}
 }
@@ -286,9 +410,16 @@ func TestInstallLifecycle(t *testing.T) {
 		t.Errorf("缺文件要说清楚：%v", err)
 	}
 	ch := make(chan error, 1)
+	m.buildMu.Lock() // 前面还有别的词库在处理
+	phase := make(chan string, 16)
+	m.OnChange = func() { phase <- m.Status()[0].Phase }
 	if err := m.Import("ecdict", []string{bad}, func(err error) { ch <- err }); err != nil {
 		t.Fatal(err)
 	}
+	if p := <-phase; p != "wait" {
+		t.Errorf("一开始导入就要通知界面：%q", p)
+	}
+	m.buildMu.Unlock()
 	if err := <-ch; err == nil {
 		t.Error("格式不对应当报错")
 	}
@@ -296,7 +427,7 @@ func TestInstallLifecycle(t *testing.T) {
 		t.Errorf("失败之后的状态：%+v", s)
 	}
 	install(t, m, "ecdict", write(t, t.TempDir(), "ecdict.csv", []byte(ecdictCSV)))
-	if s := m.Status()[0]; !s.Installed || s.Count != 6 || s.Error != "" || s.Bytes == 0 {
+	if s := m.Status()[0]; !s.Installed || s.Count != 7 || s.Error != "" || s.Bytes == 0 {
 		t.Errorf("装好之后的状态：%+v", s)
 	}
 	// 再装一次坏的，原来的词典还在。
@@ -353,6 +484,30 @@ func TestRealData(t *testing.T) {
 		}
 		if len(r.Hanzi) > 0 {
 			t.Logf("   %+v", r.Hanzi[0])
+		}
+	}
+}
+
+// 中文词的释义是英文：要能朗读英文，也要有音标。
+func TestChineseDefPhonetics(t *testing.T) {
+	src := t.TempDir()
+	m := New(t.TempDir(), t.TempDir())
+	defer m.Close()
+	install(t, m, "cedict", write(t, src, "cedict_1_0_ts_utf-8_mdbg.txt.gz", gz([]byte("察覺 察觉 [cha2 jue2] /to perceive; to go (somewhere); blorp/to go perceive/CL:個|个[ge4],次[ci4]/\n"))))
+	if d := lookup(t, m, "察觉").Hanzi[0].Defs[0]; d.Say != "to perceive; to go; blorp" || len(d.Words) != 0 {
+		t.Errorf("没装英汉词典时照样能朗读：%+v", d)
+	}
+	install(t, m, "ecdict", write(t, src, "ecdict.csv", []byte(ecdictCSV)))
+	defs := lookup(t, m, "察觉").Hanzi[0].Defs
+	if w := defs[0].Words; len(w) != 2 || w[0] != (Word{"to perceive", "pəˈsiːv"}) || w[1] != (Word{"to go", "ɡəu"}) {
+		t.Errorf("音标：%+v", defs[0])
+	}
+	if defs[2].Text != "量词：个(gè)、次(cì)" || defs[2].Say != "" {
+		t.Errorf("量词不用朗读：%+v", defs[2])
+	}
+	for in, want := range map[string]string{"Perceive.": "pəˈsiːv", "go perceive": "ɡəu pəˈsiːv", "go blorp": "", "察觉": "", "go go go go go": ""} {
+		if got := m.Phonetic(in); got != want {
+			t.Errorf("Phonetic(%q) = %q，想要 %q", in, got, want)
 		}
 	}
 }
