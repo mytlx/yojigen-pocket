@@ -903,6 +903,17 @@ langs={l['id']:l for l in (ejs('pocket.runner.languages()') or [])}
 check('列出语言和本机能运行的环境', 'python' in langs and 'go' in langs and langs['sql'].get('tool','')=='' and langs['go'].get('formatter')=='gofmt', {k:v.get('tool') for k,v in langs.items()})
 eclick_text('.fx-scratch-quick .ui-btn', 'Python'); wait(1.0)
 check('新建草稿带示例代码', os.path.exists(os.path.join(HOME,'scratches','scratch.py')) and '你好，Pocket' in (cm_text(0) or ''), cm_text(0))
+# 换语言改的是这个文件的扩展名：刚打完字（还没自动保存）就换，也不能留下旧名字的那份。
+def scratch_lang(name):
+    eclick('.fx-scratch-main .lang-pick-btn'); wait(0.2); efill('.lang-pick input', name); wait(0.2)
+    ejs('document.querySelector(".lang-pick input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))'); wait(1.0)
+scratches=lambda: sorted(f for f in os.listdir(os.path.join(HOME,'scratches')) if not f.startswith('.'))
+cm_type(0, 'a = 1\n'); scratch_lang('javascript')
+check('换语言是改扩展名，不是新建', scratches()==['scratch.js'] and cm_text(0)=='a = 1\n', (scratches(), cm_text(0)))
+ejs('(()=>{const v=document.querySelector(".cm-editor").__cm;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:"if (a"},selection:{anchor:5}});document.querySelector(".cm-content").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}))})()'); wait(0.2)
+check('Ctrl+Shift+Enter 补全当前语句', cm_text(0)=='if (a) {\n  \n}', cm_text(0))
+scratch_lang('python'); check('换回来还是同一个文件', scratches()==['scratch.py'], scratches())
+cm_type(0, 'print("你好，Pocket")\n'); wait(0.3)
 if langs.get('python',{}).get('tool'):
     eclick_text('.fx-scratch-main .fx-toolbar .ui-btn', '运行')
     ok=ewait_for('!!document.querySelector(".fx-scratch-exit")', 15)

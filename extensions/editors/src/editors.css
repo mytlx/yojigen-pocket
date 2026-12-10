@@ -141,14 +141,138 @@ body {
   gap: 6px;
   margin-top: 6px;
 }
+.fx-scratch.fx-page {
+  gap: 0;
+}
+.fx-scratch-side {
+  overflow: hidden;
+  transition: width var(--dur) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+.fx-scratch-side.is-collapsed {
+  width: 0 !important;
+  opacity: 0;
+  border-color: transparent;
+  pointer-events: none;
+}
+.fx-scratch-side-head {
+  padding: 0 5px;
+  border-bottom: 0;
+}
+.fx-scratch-add {
+  display: inline-flex;
+}
+.fx-scratch-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 0 6px 3px;
+  padding: 0 4px 0 8px;
+  border-radius: 7px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  color: var(--text-3);
+  transition: box-shadow var(--dur-fast);
+}
+.fx-scratch-search:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.fx-scratch-search input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+.fx-scratch-search .fx-side-del {
+  opacity: 1;
+}
+.fx-scratch .fx-side-list {
+  outline: 0;
+}
+.fx-scratch .fx-side-item.is-menu {
+  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.6);
+}
+.fx-scratch-resizer {
+  position: relative;
+  flex: none;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  transition: width var(--dur) var(--ease-out);
+}
+.fx-scratch-resizer::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background var(--dur-fast);
+}
+.fx-scratch-resizer:hover::after,
+.fx-scratch.is-resizing .fx-scratch-resizer::after {
+  background: var(--accent);
+}
+.fx-scratch-resizer.is-collapsed {
+  width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* 拖动时宽度要跟手，不走动画；也别让预览里的页面接走鼠标。 */
+.fx-scratch.is-resizing {
+  cursor: col-resize;
+}
+.fx-scratch.is-resizing .fx-scratch-side {
+  transition: none;
+}
+.fx-scratch.is-resizing iframe,
+.fx-scratch-split:has(.jx-splitter:active) iframe {
+  pointer-events: none;
+}
+.fx-scratch-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .fx-scratch-editor {
-  flex: 1.6;
-  min-height: 80px;
+  flex: 1 1 0;
+  min-height: 60px;
+}
+.fx-scratch-split .jx-splitter {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+  outline: 0;
+}
+.fx-scratch-split .jx-splitter::after {
+  content: "";
+  width: 40px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--line-strong);
+  transition: background var(--dur-fast), width var(--dur) var(--ease-out);
+}
+.fx-scratch-split .jx-splitter:hover::after,
+.fx-scratch-split .jx-splitter:focus-visible::after,
+.fx-scratch-split .jx-splitter:active::after {
+  width: 72px;
+  background: var(--accent);
 }
 .fx-scratch-out {
-  flex: 1;
-  min-height: 90px;
-  max-height: 46%;
+  flex: 1 1 0;
+  min-height: 60px;
 }
 .fx-scratch-out .fx-out-title {
   flex: none;
