@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -83,15 +84,54 @@ type LLMConfig struct {
 
 // TranslateConfig 是翻译设置。
 type TranslateConfig struct {
-	Provider     string    `json:"provider"` // claude | openai | youdao | baidu
-	From         string    `json:"from"`
-	To           string    `json:"to"`
-	Voice        string    `json:"voice"` // 已不用：发音有了自己的设置（Speech）
-	AutoSpeak    bool      `json:"autoSpeak"`
-	Claude       LLMConfig `json:"claude"`
-	OpenAI       LLMConfig `json:"openai"`
-	YoudaoAppKey string    `json:"youdaoAppKey,omitempty"`
-	BaiduAppID   string    `json:"baiduAppId,omitempty"`
+	Provider     string             `json:"provider"` // 旧版只能选一个服务；现在总等于 Services 的第一个
+	Services     []TranslateService `json:"services"` // 按优先级排好，从上往下试
+	From         string             `json:"from"`
+	To           string             `json:"to"`
+	Voice        string             `json:"voice"` // 已不用：发音有了自己的设置（Speech）
+	AutoSpeak    bool               `json:"autoSpeak"`
+	DictFirst    bool               `json:"dictFirst"` // 离线词典查到的词不自动联网翻译
+	Study        StudyConfig        `json:"study"`
+	Claude       LLMConfig          `json:"claude"`
+	OpenAI       LLMConfig          `json:"openai"`
+	YoudaoAppKey string             `json:"youdaoAppKey,omitempty"`
+	BaiduAppID   string             `json:"baiduAppId,omitempty"`
+}
+
+// TranslateService 是优先级列表里的一项。没有填密钥的会自动跳过，不用专门关掉。
+type TranslateService struct {
+	ID string `json:"id"` // claude | openai | youdao | baidu
+	On bool   `json:"on"`
+}
+
+// StudyConfig 是 AI 精读的设置。接口地址和密钥与翻译共用。
+type StudyConfig struct {
+	Provider string `json:"provider"`        // auto | claude | openai
+	Model    string `json:"model,omitempty"` // 留空和翻译用同一个模型
+}
+
+// translateServices 是支持的翻译服务，也是默认的顺序。
+var translateServices = []string{"claude", "openai", "youdao", "baidu"}
+
+// ServiceOrder 返回整理好的优先级：去掉不认识的和重复的，补上缺的。
+// 旧配置没有这一项，原来选的那个排第一。
+func (t TranslateConfig) ServiceOrder() []TranslateService {
+	list := t.Services
+	if len(list) == 0 && t.Provider != "" {
+		list = []TranslateService{{ID: t.Provider, On: true}}
+	}
+	out := make([]TranslateService, 0, len(translateServices))
+	for _, s := range list {
+		if slices.Contains(translateServices, s.ID) && !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == s.ID }) {
+			out = append(out, s)
+		}
+	}
+	for _, id := range translateServices {
+		if !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == id }) {
+			out = append(out, TranslateService{ID: id, On: true})
+		}
+	}
+	return out
 }
 
 // SpeechConfig 是发音设置，和翻译用哪个服务无关。
@@ -270,7 +310,8 @@ func DefaultConfig() *Config {
 			Kokoro: SpeechAPI{BaseURL: "http://127.0.0.1:8880/v1", Model: "kokoro", Voice: "af_heart"},
 		},
 		Translate: TranslateConfig{
-			Provider: "claude", From: "auto", To: "auto", Voice: "system",
+			// Services 不在这里给默认值：读旧配置时要靠它是空的，才知道去看 Provider。
+			Provider: "claude", From: "auto", To: "auto", Voice: "system", DictFirst: true, Study: StudyConfig{Provider: "auto"},
 			Claude: LLMConfig{Model: DefaultClaudeModel},
 			OpenAI: LLMConfig{BaseURL: "https://api.openai.com/v1"},
 		},
@@ -381,10 +422,12 @@ func (c *Config) Normalize() {
 		}
 	}
 	t := &c.Translate
-	switch t.Provider {
-	case "claude", "openai", "youdao", "baidu":
+	t.Services = t.ServiceOrder()
+	t.Provider = t.Services[0].ID
+	switch t.Study.Provider {
+	case "claude", "openai":
 	default:
-		t.Provider = d.Translate.Provider
+		t.Study.Provider = "auto"
 	}
 	if t.From == "" {
 		t.From = "auto"

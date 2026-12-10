@@ -2,11 +2,13 @@ package translate
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"yojigen-pocket/internal/llm"
 	"yojigen-pocket/internal/store"
@@ -51,17 +53,17 @@ func TestYoudaoRequest(t *testing.T) {
 		if r.Form.Get("to") != "zh-CHS" || r.Form.Get("signType") != "v3" || len(r.Form.Get("sign")) != 64 {
 			t.Errorf("请求参数不对：%v", r.Form)
 		}
-		fmt.Fprint(w, `{"errorCode":"0","translation":["苹果"],"basic":{"us-phonetic":"ˈæpl","uk-phonetic":"ˈæpl","explains":["n. 苹果"]},"speakUrl":"https://s","tSpeakUrl":"https://t"}`)
+		fmt.Fprint(w, `{"errorCode":"0","translation":["苹果"],"basic":{"us-phonetic":"ˈæpl","uk-phonetic":"ˈæpl","explains":["n. 苹果"]},"web":[{"key":"Apple pie","value":["苹果派","苹果馅饼"]}],"speakUrl":"https://s","tSpeakUrl":"https://t"}`)
 	}))
 	defer srv.Close()
 	YoudaoEndpoint = srv.URL
 	cfg := store.DefaultConfig().Translate
-	cfg.Provider, cfg.YoudaoAppKey = "youdao", "app"
-	res, err := Translate(context.Background(), cfg, func(string) string { return "secret" }, Request{Text: "apple", To: "auto"}, nil)
+	cfg.YoudaoAppKey = "app"
+	res, err := Translate(context.Background(), cfg, func(string) string { return "secret" }, Request{Text: "apple", To: "auto", Provider: "youdao"}, Hooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Text != "苹果" || !strings.Contains(res.Phonetic, "美") || len(res.Explains) != 1 || res.TSpeakURL != "https://t" {
+	if res.Text != "苹果" || !strings.Contains(res.Phonetic, "美") || len(res.Explains) != 1 || res.TSpeakURL != "https://t" || len(res.Phrases) != 1 || len(res.Phrases[0].Values) != 2 {
 		t.Errorf("结果：%+v", res)
 	}
 }
@@ -73,8 +75,8 @@ func TestYoudaoError(t *testing.T) {
 	defer srv.Close()
 	YoudaoEndpoint = srv.URL
 	cfg := store.DefaultConfig().Translate
-	cfg.Provider, cfg.YoudaoAppKey = "youdao", "app"
-	_, err := Translate(context.Background(), cfg, func(string) string { return "secret" }, Request{Text: "x"}, nil)
+	cfg.YoudaoAppKey = "app"
+	_, err := Translate(context.Background(), cfg, func(string) string { return "secret" }, Request{Text: "x", Provider: "youdao"}, Hooks{})
 	if err == nil || !strings.Contains(err.Error(), "签名") {
 		t.Errorf("应说明错误原因：%v", err)
 	}
@@ -91,8 +93,8 @@ func TestBaiduRequest(t *testing.T) {
 	defer srv.Close()
 	BaiduEndpoint = srv.URL
 	cfg := store.DefaultConfig().Translate
-	cfg.Provider, cfg.BaiduAppID = "baidu", "id"
-	res, err := Translate(context.Background(), cfg, func(string) string { return "key" }, Request{Text: "a\nb", To: "ja"}, nil)
+	cfg.BaiduAppID = "id"
+	res, err := Translate(context.Background(), cfg, func(string) string { return "key" }, Request{Text: "a\nb", To: "ja", Provider: "baidu"}, Hooks{})
 	if err != nil || res.Text != "第一行\n第二行" {
 		t.Errorf("%+v %v", res, err)
 	}
@@ -101,8 +103,7 @@ func TestBaiduRequest(t *testing.T) {
 func TestMissingKeys(t *testing.T) {
 	for _, p := range []string{"claude", "openai", "youdao", "baidu"} {
 		cfg := store.DefaultConfig().Translate
-		cfg.Provider = p
-		_, err := Translate(context.Background(), cfg, func(string) string { return "" }, Request{Text: "hi"}, nil)
+		_, err := Translate(context.Background(), cfg, func(string) string { return "" }, Request{Text: "hi", Provider: p}, Hooks{})
 		if err == nil || !strings.Contains(err.Error(), "设置") {
 			t.Errorf("%s 未配置时应提示去设置：%v", p, err)
 		}
@@ -124,10 +125,9 @@ func TestOpenAICompatibleStreaming(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := store.DefaultConfig().Translate
-	cfg.Provider = llm.OpenAI
 	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL + "/v1", Model: "test-model"}
 	var parts []string
-	res, err := Translate(context.Background(), cfg, func(string) string { return "sk-test" }, Request{Text: "hello, world"}, func(s string) { parts = append(parts, s) })
+	res, err := Translate(context.Background(), cfg, func(string) string { return "sk-test" }, Request{Text: "hello, world", Provider: llm.OpenAI}, Hooks{Delta: func(s string) { parts = append(parts, s) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,9 +143,8 @@ func TestOpenAICompatibleError(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := store.DefaultConfig().Translate
-	cfg.Provider = llm.OpenAI
 	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL, Model: "m"}
-	_, err := Translate(context.Background(), cfg, func(string) string { return "k" }, Request{Text: "hi"}, nil)
+	_, err := Translate(context.Background(), cfg, func(string) string { return "k" }, Request{Text: "hi", Provider: llm.OpenAI}, Hooks{})
 	if err == nil || !strings.Contains(err.Error(), "invalid api key") {
 		t.Errorf("应带上接口的错误信息：%v", err)
 	}
@@ -179,7 +178,7 @@ func TestClaudeStreaming(t *testing.T) {
 	cfg := store.DefaultConfig().Translate
 	cfg.Claude.BaseURL = srv.URL
 	var parts []string
-	res, err := Translate(context.Background(), cfg, func(string) string { return "sk-ant-test" }, Request{Text: "hello world"}, func(s string) { parts = append(parts, s) })
+	res, err := Translate(context.Background(), cfg, func(string) string { return "sk-ant-test" }, Request{Text: "hello world", Provider: llm.Claude}, Hooks{Delta: func(s string) { parts = append(parts, s) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +188,143 @@ func TestClaudeStreaming(t *testing.T) {
 	for _, want := range []string{`"model":"claude-opus-5-5"`, `"fallbacks":"default"`, `"effort":"low"`} {
 		if !strings.Contains(gotBody, want) {
 			t.Errorf("请求体应包含 %s：%s", want, gotBody)
+		}
+	}
+}
+
+// chat 起一个假的 OpenAI 兼容接口，记下收到的请求体。
+func chat(t *testing.T, got *map[string]any, parts ...string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(got)
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, p := range parts {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", p)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// 同时配置几个服务：按顺序试，没填的和关掉的跳过，失败的换下一个。
+func TestServiceOrder(t *testing.T) {
+	youdaoOK, stall := true, make(chan struct{})
+	yd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm() // 读完请求体，服务端才能察觉对方断开
+		if youdaoOK {
+			fmt.Fprint(w, `{"errorCode":"0","translation":["有道的译文"]}`)
+			return
+		}
+		select {
+		case <-stall:
+			fmt.Fprint(w, `{"errorCode":"411"}`)
+		case <-r.Context().Done():
+		}
+	}))
+	defer yd.Close()
+	bd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"trans_result":[{"src":"a","dst":"百度的译文"}]}`)
+	}))
+	defer bd.Close()
+	YoudaoEndpoint, BaiduEndpoint = yd.URL, bd.URL
+
+	cfg := store.DefaultConfig().Translate
+	cfg.YoudaoAppKey, cfg.BaiduAppID = "app", "id"
+	cfg.Services = []store.TranslateService{{ID: "openai", On: true}, {ID: "youdao", On: true}, {ID: "baidu", On: true}, {ID: "claude", On: false}}
+	keys := func(name string) string {
+		if name == KeyOpenAI {
+			return "" // 排在最前，但没填密钥
+		}
+		return "k"
+	}
+	var started []string
+	run := func() (Result, error) {
+		started = nil
+		return Translate(context.Background(), cfg, keys, Request{Text: "apple"}, Hooks{Start: func(p string) { started = append(started, p) }})
+	}
+	if res, err := run(); err != nil || res.Text != "有道的译文" || res.Provider != "youdao" || len(res.Failed) != 0 || len(started) != 1 {
+		t.Errorf("没填密钥的应当跳过：%+v %v %v", res, err, started)
+	}
+
+	youdaoOK = false
+	close(stall)
+	res, err := run()
+	if err != nil || res.Text != "百度的译文" || len(res.Failed) != 1 || res.Failed[0].Provider != "youdao" || strings.Join(started, ",") != "youdao,baidu" {
+		t.Errorf("失败应当换下一个：%+v %v %v", res, err, started)
+	}
+
+	// 一直不回应的也换下一个。
+	stall = make(chan struct{})
+	old := firstWordTimeout
+	firstWordTimeout = 50 * time.Millisecond
+	defer func() { firstWordTimeout = old }()
+	if res, err := run(); err != nil || res.Provider != "baidu" || !strings.Contains(res.Failed[0].Error, "太久") {
+		t.Errorf("超时应当换下一个：%+v %v", res, err)
+	}
+
+	cfg.Services = []store.TranslateService{{ID: "openai", On: true}, {ID: "youdao", On: false}, {ID: "baidu", On: false}, {ID: "claude", On: false}}
+	if _, err := run(); err != ErrNoService {
+		t.Errorf("都不能用时应当提示去设置：%v", err)
+	}
+}
+
+// 翻译专用模型：不发 system，语言放在 translation_options 里；每段给的是全文也不会重复。
+func TestQwenMT(t *testing.T) {
+	var got map[string]any
+	srv := chat(t, &got, "我", "我看", "我看到")
+	cfg := store.DefaultConfig().Translate
+	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL, Model: "qwen-mt-plus"}
+	res, err := Translate(context.Background(), cfg, func(string) string { return "k" }, Request{Text: "I see", Provider: llm.OpenAI}, Hooks{})
+	if err != nil || res.Text != "我看到" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	opts, _ := got["translation_options"].(map[string]any)
+	if opts["source_lang"] != "auto" || opts["target_lang"] != "Chinese" {
+		t.Errorf("语言参数不对：%v", got)
+	}
+	if messages, _ := got["messages"].([]any); len(messages) != 1 {
+		t.Errorf("翻译专用模型只能有一条用户消息：%v", got["messages"])
+	}
+}
+
+func TestStudy(t *testing.T) {
+	var got map[string]any
+	srv := chat(t, &got, "## 释义\n", "感知")
+	cfg := store.DefaultConfig().Translate
+	none := func(string) string { return "" }
+	if _, err := Study(context.Background(), cfg, none, "perceive", nil); err != ErrNoStudyModel {
+		t.Errorf("没有大模型时应当提示去设置：%v", err)
+	}
+	onlyOpenAI := func(name string) string {
+		if name == KeyOpenAI {
+			return "k"
+		}
+		return ""
+	}
+	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL, Model: "qwen-mt-plus"}
+	if m := StudyModels(cfg, onlyOpenAI); len(m) != 0 {
+		t.Errorf("自动选择时应当跳过翻译专用模型：%v", m)
+	}
+	cfg.Study = store.StudyConfig{Provider: "openai", Model: "qwen-max"}
+	var out strings.Builder
+	model, err := Study(context.Background(), cfg, onlyOpenAI, "perceive", func(s string) { out.WriteString(s) })
+	if err != nil || model != "qwen-max" || got["model"] != "qwen-max" || out.String() != "## 释义\n感知" {
+		t.Errorf("%q %v %q", model, err, out.String())
+	}
+	if raw, _ := json.Marshal(got["messages"]); !strings.Contains(string(raw), "词根词源") {
+		t.Errorf("单词要用讲单词的提示：%s", raw)
+	}
+	// 自动：排在前面的接口用不了，换下一个。
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer bad.Close()
+	cfg.Study, cfg.Claude.BaseURL, cfg.OpenAI.Model = store.StudyConfig{Provider: "auto"}, bad.URL, "qwen-max"
+	if model, err := Study(context.Background(), cfg, func(string) string { return "k" }, "perceive", func(string) {}); err != nil || model != "qwen-max" {
+		t.Errorf("应当换到下一个模型：%q %v", model, err)
+	}
+	for text, want := range map[string]bool{"perceive": true, "look forward to": true, "画蛇添足": true, "He left.\nShe stayed.": false, "我今天去了一趟银行": false, "The quick brown fox jumps over": false} {
+		if IsWord(text) != want {
+			t.Errorf("IsWord(%q) 应为 %v", text, want)
 		}
 	}
 }

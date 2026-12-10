@@ -234,6 +234,12 @@ export interface CommandTarget {
   source: string;
 }
 
+export interface Compare {
+  words: string[];
+  intro?: string;
+  items: Meaning[];
+}
+
 export interface Config {
   diagnosticLogging: boolean;
   debugLogging: boolean;
@@ -293,6 +299,22 @@ export interface DetachRequest {
   mode?: string;
 }
 
+export interface DictResult {
+  query: string;
+  kind: string;
+  found: boolean;
+  note?: string;
+  entries?: Entry[];
+  hanzi?: Hanzi[];
+  senses?: Sense[];
+  synonyms?: string[];
+  antonyms?: string[];
+  compare?: Compare;
+  roots?: Root[];
+  examples?: Example[];
+  suggest?: Suggest[];
+}
+
 /** DoctorItem 是一项环境检查结果。 */
 export interface DoctorItem {
   title: string;
@@ -316,6 +338,22 @@ export interface EdgeVoiceInfo {
   label: string;
 }
 
+export interface Entry {
+  word: string;
+  phonetic?: string;
+  meanings?: Meaning[];
+  forms?: Form[];
+  tags?: string[];
+  collins?: number;
+  oxford?: boolean;
+  rank?: number;
+}
+
+export interface Example {
+  en: string;
+  zh: string;
+}
+
 export interface ExecEvent {
   kind: string;
   view?: View;
@@ -330,6 +368,11 @@ export interface ExecRequest {
   query?: string;
   args?: Record<string, string>;
   confirmed?: boolean;
+}
+
+export interface Failed {
+  provider: string;
+  error: string;
 }
 
 /** FeatureInputEvent 让已经打开的独立窗口换上新的输入。 */
@@ -439,6 +482,18 @@ export interface FinderKind {
   icon: string;
   /** Exts 是这个类型包含的扩展名（不带点），右键菜单里可以复制。 */
   exts?: string[];
+}
+
+export interface Form {
+  name: string;
+  word: string;
+}
+
+export interface Hanzi {
+  simp: string;
+  trad?: string;
+  pinyin: string;
+  defs: string[];
 }
 
 /** HotkeyRow 是「设置 → 快捷键」总表里的一行。 */
@@ -599,6 +654,11 @@ export interface MacroStep {
   lines?: number;
 }
 
+export interface Meaning {
+  pos?: string;
+  text: string;
+}
+
 export interface Module {
   enabled: boolean;
   prefix: string;
@@ -677,6 +737,11 @@ export interface Permissions {
   files?: boolean;
 }
 
+export interface Phrase {
+  key: string;
+  values: string[];
+}
+
 /** PluginEventData 是一条事件。Plugin 用来让页面只收自己的。 */
 export interface PluginEventData {
   plugin: string;
@@ -750,8 +815,18 @@ export interface Result {
   provider: string;
   phonetic?: string;
   explains?: string[];
+  phrases?: Phrase[];
   speakUrl?: string;
   tSpeakUrl?: string;
+  failed?: Failed[];
+}
+
+export interface Root {
+  root: string;
+  meaning: string;
+  class?: string;
+  origin?: string;
+  words?: string[];
 }
 
 export interface Scope {
@@ -765,6 +840,13 @@ export interface SelectionConfig {
   mode: string;
 }
 
+export interface Sense {
+  pos?: string;
+  gloss: string;
+  examples?: string[];
+  synonyms?: string[];
+}
+
 /** SettingsTarget 是设置窗口要跳转的位置。 */
 export interface SettingsTarget {
   section: string;
@@ -775,6 +857,13 @@ export interface Snippet {
   name: string;
   body: string;
   path: string;
+}
+
+export interface Source {
+  name: string;
+  url: string;
+  size: number;
+  optional?: boolean;
 }
 
 export interface SpeechAPI {
@@ -819,6 +908,23 @@ export interface SpeechStatus {
   keySet: boolean;
 }
 
+export interface Status {
+  id: string;
+  name: string;
+  desc: string;
+  license: string;
+  home: string;
+  sources: Source[];
+  installed: boolean;
+  count?: number;
+  bytes?: number;
+  updatedAt?: number;
+  phase?: string;
+  done?: number;
+  total?: number;
+  error?: string;
+}
+
 export interface StoreExtension {
   id: string;
   name: string;
@@ -859,12 +965,25 @@ export interface StoreResult {
   items: StoreExtension[];
 }
 
+export interface StudyConfig {
+  provider: string;
+  model?: string;
+}
+
+export interface Suggest {
+  word: string;
+  text: string;
+}
+
 export interface TranslateConfig {
   provider: string;
+  services: TranslateService[];
   from: string;
   to: string;
   voice: string;
   autoSpeak: boolean;
+  dictFirst: boolean;
+  study: StudyConfig;
   claude: LLMConfig;
   openai: LLMConfig;
   youdaoAppKey?: string;
@@ -873,10 +992,15 @@ export interface TranslateConfig {
 
 /** TranslateEvent 是翻译过程中推给页面的事件。 */
 export interface TranslateEvent {
-  /** delta | result */
+  /** start（Text 是服务，之前的片段作废）| delta | result */
   kind: string;
   text?: string;
   result?: Result;
+}
+
+export interface TranslateService {
+  id: string;
+  on: boolean;
 }
 
 /** UserAssets 是用户的主题和界面钩子文件内容。 */
@@ -1104,16 +1228,36 @@ export const Translator = {
   keyStatus: bind<[], Record<string, boolean>>("Translator.KeyStatus", () => []),
   /** Languages 返回可选的语言。 */
   languages: bind<[], Language[]>("Translator.Languages", () => []),
+  /** ServiceStatus 返回每个翻译服务有没有填好，以及能不能用 AI 精读（键是 study）。 */
+  serviceStatus: bind<[], Record<string, boolean>>("Translator.ServiceStatus", () => []),
   /** SetKey 保存或清除一个密钥。密钥存在系统的凭据管理器里，不写进配置文件。 */
   setKey: bind<[string, string], void>("Translator.SetKey", (name: string, value: string) => [name, value]),
   /** Speak 用系统语音朗读（网页的语音合成不可用时的后备）。 */
   speak: bind<[string, string], void>("Translator.Speak", (text: string, lang: string) => [text, lang]),
   /** StopSpeaking 停止朗读。 */
   stopSpeaking: bind<[], void>("Translator.StopSpeaking", () => []),
+  /** Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。 */
+  study: bind<[string, Channel<string>], string>("Translator.Study", (text: string, out: Channel<string>) => [text, out]),
   /** Test 用一句话试一下某个翻译服务能否用。 */
   test: bind<[string], string>("Translator.Test", (provider: string) => [provider]),
-  /** Translate 翻译文字；大模型的译文边生成边推送。 */
+  /** Translate 翻译文字；大模型的译文边生成边推送。没有指定服务时按设置里的优先级依次试。 */
   translate: bind<[Request, Channel<TranslateEvent>], void>("Translator.Translate", (req: Request, out: Channel<TranslateEvent>) => [req, out]),
+} as const;
+
+/** Dictionary 是离线词典。 */
+export const Dictionary = {
+  /** Cancel 停下正在进行的安装。 */
+  cancel: bind<[string], void>("Dictionary.Cancel", (id: string) => [id]),
+  /** Import 选择已经下载好的文件来安装。取消选择时什么也不做。 */
+  import: bind<[string], void>("Dictionary.Import", (id: string) => [id]),
+  /** Install 在后台下载并安装一个词库，进度从 DictChanged 事件来。 */
+  install: bind<[string], void>("Dictionary.Install", (id: string) => [id]),
+  /** Lookup 查一个词。只读本机的词库，不联网。 */
+  lookup: bind<[string], DictResult>("Dictionary.Lookup", (text: string) => [text]),
+  /** Remove 删掉一个词库。 */
+  remove: bind<[string], void>("Dictionary.Remove", (id: string) => [id]),
+  /** Status 列出全部词库和它们的状态。 */
+  status: bind<[], Status[]>("Dictionary.Status", () => []),
 } as const;
 
 /** OCR 是文字识别服务。 */
@@ -1405,4 +1549,6 @@ export const events = {
   clipboardChanged: event<{}>("clipboard:changed"),
   /** HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。 */
   hotkeyCaptured: event<string>("hotkey:captured"),
+  /** DictChanged 在离线词库的状态变化时发出（下载进度、装好、删除）。 */
+  dictChanged: event<Status[]>("dict:changed"),
 } as const;

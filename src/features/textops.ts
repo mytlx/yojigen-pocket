@@ -10,7 +10,7 @@ const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1).toLowerCase();
  * 简繁转换用 OpenCC 的词库：先按词组再按字，“头发 / 发财”“皇后 / 后面”这类一对多的字才不会转错。
  * 词库有 1 MB 多，第一次用到时才加载。
  */
-async function convert(s: string, to: "t" | "twp" | "hk" | "cn" | "twp2cn") {
+export async function convert(s: string, to: "t" | "twp" | "hk" | "cn" | "twp2cn") {
   if (to === "cn" || to === "twp2cn") {
     const { Converter } = await import("opencc-js/t2cn");
     return Converter({ from: to === "cn" ? "t" : "twp", to: "cn" })(s);

@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"yojigen-pocket/internal/core"
+	"yojigen-pocket/internal/dict"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/reader"
@@ -58,6 +59,7 @@ type App struct {
 	self     *providers.Self
 	web      *providers.Web
 	library  *reader.Library
+	dict     *dict.Manager
 
 	detachedMu  sync.Mutex
 	detached    map[int]*detachedWindow
@@ -126,6 +128,7 @@ func (a *App) ready() {
 	a.dragOrigin = map[int]mygo.Point{}
 	a.loadState()
 	a.library = reader.Open(filepath.Join(a.paths.Data, "reader"))
+	a.openDict()
 	a.usage = store.NewUsage(a.paths.Data + "/usage.json")
 	a.host = &host{a: a}
 

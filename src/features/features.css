@@ -482,37 +482,291 @@
   box-shadow: none !important;
   font-size: 14px;
 }
-.fx-translation {
-  font-family: var(--font-ui);
-  font-size: 14px;
-  animation: q-fade-up var(--dur) var(--ease-out);
+.fx-tr {
+  grid-template-columns: 2fr 3fr;
 }
-.fx-dst.is-loading .fx-translation {
-  animation: none;
+.fx-dst > section + section {
+  border-top: 0.5px solid var(--line);
+}
+.fx-dst > section {
+  flex: none;
+  padding-bottom: 10px;
+  animation: q-fade-up var(--dur) var(--ease-out);
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* 原文改了、还没重新翻译：旧的译文留着，但看得出已经对不上。 */
+.fx-dst > section.is-stale {
+  opacity: 0.5;
+}
+.fx-tr-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 8px 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fx-tr-head .fx-meta {
+  font-weight: 400;
+}
+.fx-tr-pad {
+  margin: 4px 12px;
+  font-size: 13px;
+}
+.fx-translation {
+  padding: 2px 12px 0;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .fx-phonetic {
-  margin-top: 10px;
+  margin-top: 8px;
   font-size: 12.5px;
   color: var(--text-2);
 }
 .fx-explains {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding-left: 18px;
   font-size: 13px;
   color: var(--text-2);
+  white-space: normal;
 }
 .fx-translate-error {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding: 12px;
+  padding: 4px 12px;
   color: var(--danger);
   font-size: 13px;
 }
 .fx-translate-error p {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fx-tr-failed {
+  margin: 8px 12px 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.fx-tr-empty {
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.fx-tr-empty p {
+  margin: 0 0 8px;
+}
+.fx-tr-more {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 0.5px solid var(--line);
+  font-size: 12px;
+}
+.fx-study {
+  padding: 0 14px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.fx-study h2,
+.fx-study h3,
+.fx-study h4 {
+  margin: 14px 0 4px;
+  font-size: 13.5px;
+}
+.fx-study p,
+.fx-study ul,
+.fx-study ol {
+  margin: 4px 0;
+}
+.fx-study ul,
+.fx-study ol {
+  padding-left: 20px;
+}
+.fx-study blockquote {
+  margin: 6px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--text-2);
+}
+
+/* 离线词典的结果 */
+.dv p,
+.dv ul,
+.dv ol {
+  margin: 0;
+}
+.dv-note {
+  padding: 0 12px 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.dv-entry {
+  padding: 2px 12px 8px;
+}
+.dv-entry + .dv-entry {
+  padding-top: 8px;
+  border-top: 0.5px dashed var(--line);
+}
+.dv-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.dv-head strong {
+  font-size: 20px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dv-trad {
+  font-size: 15px;
+  color: var(--text-2);
+}
+.dv-phonetic {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.dv-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.dv-marks span {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--well);
+  font-size: 11px;
+  color: var(--text-2);
+}
+.dv-meanings {
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.dv-meanings li {
+  display: flex;
+  gap: 8px;
+}
+.dv-meanings em,
+.dv-senses em {
+  flex: none;
+  font-style: normal;
+  color: var(--text-3);
+}
+.dv-forms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.dv-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+.dv-link:hover {
+  text-decoration: underline;
+}
+.dv-block {
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.dv-block h4 {
+  margin: 0 0 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.dv-block ol,
+.dv-compare {
+  padding-left: 18px;
+}
+.dv-defs {
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.dv-root + .dv-root {
+  margin-top: 6px;
+}
+.dv-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.dv-word {
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--well);
+  font: inherit;
+  font-size: 12.5px;
+  color: inherit;
+  cursor: pointer;
+}
+.dv-word:hover {
+  background: var(--sel-fill);
+}
+.dv-examples {
+  padding: 0;
+  list-style: none;
+}
+.dv-examples li + li {
+  margin-top: 5px;
+}
+.dv-examples .ui-btn {
+  height: 18px;
+  margin-left: 2px;
+  vertical-align: -4px;
+}
+.dv-suggest {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -6px;
+}
+.dv-suggest button {
+  display: flex;
+  gap: 10px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dv-suggest button:hover {
+  background: var(--hover);
+}
+.dv-suggest strong {
+  flex: none;
+}
+.dv-suggest span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
 }
 
 /* 文字识别 */

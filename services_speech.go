@@ -11,8 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo"
-
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/tts"
 )
@@ -222,7 +220,7 @@ func (s *Speech) Voices(ctx context.Context) ([]tts.EdgeVoiceInfo, error) {
 func (s *Speech) SetKey(value string) error {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return mygo.Secrets.Delete(tts.KeyOpenAI)
+		return secrets.Delete(tts.KeyOpenAI)
 	}
-	return mygo.Secrets.Set(tts.KeyOpenAI, []byte(value))
+	return secrets.Set(tts.KeyOpenAI, []byte(value))
 }

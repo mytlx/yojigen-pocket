@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -24,6 +25,33 @@ func init() {
 	allowSecondInstance = true
 	providers.ForceFeatures["wintools"] = true // 在 macOS 上也能测 Windows 工具页的搜索
 	bindExtra = func(a *App) { mygo.Bind(&E2E{a: a}) }
+	secrets = &memorySecrets{m: map[string][]byte{}}
+}
+
+// memorySecrets 代替系统的凭据管理器：测试既不能读到用户真实的密钥（会发出收费的请求），也不能改掉它们。
+type memorySecrets struct {
+	mu sync.Mutex
+	m  map[string][]byte
+}
+
+func (s *memorySecrets) Get(name string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m[name], nil
+}
+
+func (s *memorySecrets) Set(name string, value []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.m[name] = value
+	return nil
+}
+
+func (s *memorySecrets) Delete(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, name)
+	return nil
 }
 
 // Summon 像热键唤出一样显示主窗口，text 当作读到的选中文字。
@@ -164,3 +192,17 @@ func (e *E2E) InputLog() []string {
 
 // BackendRunning 报告一个扩展的后端进程是不是开着。
 func (e *E2E) BackendRunning(id string) bool { return e.a.pluginHost.backendRunning(id) }
+
+// ImportDict 从一个目录里安装全部离线词库，代替弹出来的文件选择框。
+func (e *E2E) ImportDict(dir string) error {
+	for _, st := range e.a.dict.Status() {
+		var files []string
+		for _, s := range st.Sources {
+			files = append(files, filepath.Join(dir, s.Name))
+		}
+		if err := e.a.dict.Import(st.ID, files, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}

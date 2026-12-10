@@ -184,7 +184,7 @@ export function CatalogSection(props: SectionProps) {
       return { label: labels[hybrid.sourceTarget] ?? "搜索来源设置", run: () => openSourcesTarget(hybrid.sourceTarget) };
     }
     if (it.id === "features:translate") {
-      return { label: "翻译服务与 API 密钥设置", run: () => navigate("translate") };
+      return { label: "离线词典、翻译服务与 API 密钥设置", run: () => navigate("translate") };
     }
     if (it.id === "features:ocr" || it.id.startsWith("features:ocr-")) {
       return { label: "文字识别引擎与密钥设置", run: () => navigate("ocr") };

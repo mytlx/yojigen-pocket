@@ -45,7 +45,7 @@ uTools 很好用，但有些东西我想自己说了算：数据放在哪、界�
 **随手处理**
 
 - 计算器：单位和进制换算、多行计算、变量、历史
-- 翻译：Claude、兼容 OpenAI 的接口、有道、百度；带发音（单词用词典发音，句子用 Edge 语音）
+- 翻译：离线词典查单词（音标、词根、近义词、例句，词库按需下载），Claude、兼容 OpenAI 的接口、有道、百度翻译句子，几个服务可以排优先级；需要时让 AI 精读；带发音
 - 截图识别文字：系统自带的离线识别，或大模型识别
 - 摸鱼阅读：txt / epub，有个不起眼的小窗模式
 
@@ -170,6 +170,7 @@ bunx mygo build      # 打包
 - [uTools](https://u.tools)、[Raycast](https://www.raycast.com)、[Alfred](https://www.alfredapp.com)：这类工具该是什么样，是它们教的
 - [mygo](https://github.com/egoist/mygo)：让 Go 写桌面应用这件事变得很轻
 - [edge-tts](https://github.com/rany2/edge-tts)：Edge 语音的接口参数和签名算法参照了它的实现
+- [ECDICT](https://github.com/skywind3000/ECDICT)、[WordNet](https://wordnet.princeton.edu/)、[CC-CEDICT](https://cc-cedict.org/)、[Tatoeba](https://tatoeba.org/)：离线词典的数据
 
 ## 许可证
 

@@ -281,12 +281,28 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
 
   // --- 翻译 ---
   {
+    id: "translate:dict",
+    section: "translate",
+    sectionTitle: "翻译",
+    title: "离线词典下载（英汉、汉英、近义词、例句）",
+    focusText: "离线词典",
+    keywords: ["dictionary", "dict", "ecdict", "wordnet", "cedict", "tatoeba", "词库", "音标", "词根", "近义词", "例句", "查词", "单词"],
+  },
+  {
+    id: "translate:study",
+    section: "translate",
+    sectionTitle: "翻译",
+    title: "AI 精读用的大模型",
+    focusText: "AI 精读",
+    keywords: ["study", "精读", "语法", "词源", "大模型", "讲解"],
+  },
+  {
     id: "translate:provider",
     section: "translate",
     sectionTitle: "翻译",
-    title: "翻译服务与 API 密钥（Claude / OpenAI / 有道 / 百度）",
+    title: "翻译服务的优先级与 API 密钥（Claude / OpenAI / 有道 / 百度）",
     focusText: "翻译服务",
-    keywords: ["translate", "claude", "openai", "deepseek", "ollama", "kimi", "qwen", "youdao", "baidu", "apikey", "大模型", "有道智云", "百度翻译", "密钥"],
+    keywords: ["translate", "claude", "openai", "deepseek", "ollama", "kimi", "qwen", "youdao", "baidu", "apikey", "qwen-mt", "大模型", "有道智云", "百度翻译", "密钥", "优先级", "顺序"],
   },
   {
     id: "translate:autospeak",

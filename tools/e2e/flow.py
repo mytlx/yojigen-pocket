@@ -1353,6 +1353,10 @@ js('mygo.call("Launcher.OpenSettings","translate")', panel_id()); wait(1.4)
 st=window_by('settings.html')
 if st:
     check('设置里有独立的翻译分区', '翻译服务' in (js('document.querySelector(".st-content")?.innerText||""', st['id']) or ''))
+    svc=lambda: js('[...document.querySelectorAll(".st-svc")].map(e=>e.dataset.service).join()', st['id'])
+    check('离线词库和翻译服务都列出来', js('document.querySelectorAll(".st-dict").length', st['id'])==4 and svc()=='claude,openai,youdao,baidu', svc())
+    js('document.querySelector("[data-service=youdao] .st-svc-order button").click();1', st['id']); wait(0.4)
+    check('翻译服务可以调整优先级', svc()=='claude,youdao,openai,baidu', svc())
     # 在自己的设置窗口里选中一段文字，用辅助功能接口读回来（只读，不发按键）
     js('(()=>{const i=[...document.querySelectorAll(".st-input.is-mono")].find(x=>x.value);i.focus();i.select();return i.value})()', st['id']); wait(0.5)
     ax=js('mygo.call("E2E.Selection")', st['id']) or {}

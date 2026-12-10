@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -50,7 +51,7 @@ type Request struct {
 	Text     string `json:"text"`
 	From     string `json:"from"`
 	To       string `json:"to"`
-	Provider string `json:"provider,omitempty"` // 留空用设置里的
+	Provider string `json:"provider,omitempty"` // 指定一个服务；留空按设置里的优先级从上往下试
 }
 
 // Result 是翻译结果。
@@ -61,9 +62,34 @@ type Result struct {
 	Provider  string   `json:"provider"`
 	Phonetic  string   `json:"phonetic,omitempty"`  // 单词的音标（有道）
 	Explains  []string `json:"explains,omitempty"`  // 单词释义（有道）
+	Phrases   []Phrase `json:"phrases,omitempty"`   // 网络释义和短语（有道）
 	SpeakURL  string   `json:"speakUrl,omitempty"`  // 原文发音（有道）
 	TSpeakURL string   `json:"tSpeakUrl,omitempty"` // 译文发音（有道）
+	Failed    []Failed `json:"failed,omitempty"`    // 排在前面、但这次没成功的服务
 }
+
+// Phrase 是一个短语和它的几种译法。
+type Phrase struct {
+	Key    string   `json:"key"`
+	Values []string `json:"values"`
+}
+
+// Failed 是一个没成功的服务和原因。
+type Failed struct {
+	Provider string `json:"provider"`
+	Error    string `json:"error"`
+}
+
+// Hooks 是翻译过程中的通知，都可以为空。
+type Hooks struct {
+	// Start 在开始用某个服务时调用。前一个服务失败换下一个时会再调一次，之前收到的片段作废。
+	Start func(provider string)
+	// Delta 收到一段译文（大模型边生成边给）。
+	Delta func(text string)
+}
+
+// Names 是翻译服务的名字，用在提示里。
+var Names = map[string]string{llm.Claude: "Claude", llm.OpenAI: "OpenAI 兼容接口", "youdao": "有道智云", "baidu": "百度翻译"}
 
 // Keys 读取保存在凭据管理器里的密钥。
 type Keys func(name string) string
@@ -102,34 +128,117 @@ func IsMostlyChinese(text string) bool {
 	return letters > 0 && float64(han)/float64(letters) >= 0.3
 }
 
-// Translate 翻译文字。大模型接口会把译文逐段交给 onDelta。
-func Translate(ctx context.Context, cfg store.TranslateConfig, keys Keys, req Request, onDelta func(string)) (Result, error) {
+// Configured 报告某个服务的密钥和必填项填好了没有。
+func Configured(cfg store.TranslateConfig, keys Keys, provider string) bool {
+	switch provider {
+	case llm.Claude:
+		return cfg.Claude.Model != "" && keys(KeyClaude) != ""
+	case llm.OpenAI:
+		return cfg.OpenAI.Model != "" && cfg.OpenAI.BaseURL != "" && keys(KeyOpenAI) != ""
+	case "youdao":
+		return cfg.YoudaoAppKey != "" && keys(KeyYoudaoSecret) != ""
+	case "baidu":
+		return cfg.BaiduAppID != "" && keys(KeyBaidu) != ""
+	}
+	return false
+}
+
+// ErrNoService 表示一个能用的翻译服务都没有。
+var ErrNoService = errors.New("还没有配置翻译服务：请在「设置 → 翻译」里至少填好一个")
+
+// firstWordTimeout 内一个字都没返回，就换下一个服务。
+var firstWordTimeout = 25 * time.Second
+
+// Translate 翻译文字。没有指定服务时按优先级从上往下试：没填密钥的跳过，失败的换下一个。
+func Translate(ctx context.Context, cfg store.TranslateConfig, keys Keys, req Request, hooks Hooks) (Result, error) {
 	text := strings.TrimSpace(req.Text)
 	if text == "" {
 		return Result{}, errors.New("没有要翻译的内容")
 	}
-	provider := req.Provider
-	if provider == "" {
-		provider = cfg.Provider
+	if hooks.Start == nil {
+		hooks.Start = func(string) {}
+	}
+	if hooks.Delta == nil {
+		hooks.Delta = func(string) {}
 	}
 	from := req.From
 	if from == "" {
 		from = "auto"
 	}
-	to := ResolveTarget(text, req.To)
-	res := Result{From: from, To: to, Provider: provider}
+	base := Result{From: from, To: ResolveTarget(text, req.To)}
+	if req.Provider != "" {
+		hooks.Start(req.Provider)
+		return translateWith(ctx, cfg, keys, req.Provider, text, base, hooks.Delta)
+	}
+
+	var order []string
+	for _, s := range cfg.ServiceOrder() {
+		if s.On && Configured(cfg, keys, s.ID) {
+			order = append(order, s.ID)
+		}
+	}
+	if len(order) == 0 {
+		return base, ErrNoService
+	}
+	var failed []Failed
+	for i, id := range order {
+		hooks.Start(id)
+		res, err := tryService(ctx, i < len(order)-1, func(ctx context.Context, delta func(string)) (Result, error) {
+			return translateWith(ctx, cfg, keys, id, text, base, delta)
+		}, hooks.Delta)
+		if err == nil {
+			res.Failed = failed
+			return res, nil
+		}
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		failed = append(failed, Failed{id, err.Error()})
+	}
+	if len(failed) == 1 {
+		return base, errors.New(failed[0].Error)
+	}
+	lines := make([]string, len(failed))
+	for i, f := range failed {
+		lines[i] = Names[f.Provider] + "：" + f.Error
+	}
+	return base, fmt.Errorf("配置好的服务都没有成功。\n%s", strings.Join(lines, "\n"))
+}
+
+// tryService 用一个服务翻译。后面还有别的服务时，等太久没有动静就放弃它。
+func tryService(ctx context.Context, hasNext bool, run func(context.Context, func(string)) (Result, error), delta func(string)) (Result, error) {
+	if !hasNext {
+		return run(ctx, delta)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var late atomic.Bool
+	timer := time.AfterFunc(firstWordTimeout, func() { late.Store(true); cancel() })
+	defer timer.Stop()
+	res, err := run(ctx, func(s string) { timer.Stop(); delta(s) })
+	if err != nil && late.Load() {
+		err = errors.New("等了太久没有回应")
+	}
+	return res, err
+}
+
+func translateWith(ctx context.Context, cfg store.TranslateConfig, keys Keys, provider, text string, res Result, onDelta func(string)) (Result, error) {
+	res.Provider = provider
 	var err error
 	switch provider {
 	case llm.Claude:
-		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.Claude, BaseURL: cfg.Claude.BaseURL, Model: cfg.Claude.Model, APIKey: keys(KeyClaude)}, text, from, to, onDelta)
+		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.Claude, BaseURL: cfg.Claude.BaseURL, Model: cfg.Claude.Model, APIKey: keys(KeyClaude)}, text, res.From, res.To, onDelta)
 	case llm.OpenAI:
-		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.OpenAI, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI)}, text, from, to, onDelta)
+		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.OpenAI, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI)}, text, res.From, res.To, onDelta)
 	case "youdao":
-		err = youdao(ctx, cfg.YoudaoAppKey, keys(KeyYoudaoSecret), text, from, to, &res)
+		err = youdao(ctx, cfg.YoudaoAppKey, keys(KeyYoudaoSecret), text, res.From, res.To, &res)
 	case "baidu":
-		err = baidu(ctx, cfg.BaiduAppID, keys(KeyBaidu), text, from, to, &res)
+		err = baidu(ctx, cfg.BaiduAppID, keys(KeyBaidu), text, res.From, res.To, &res)
 	default:
 		err = fmt.Errorf("不支持的翻译服务：%s", provider)
+	}
+	if err == nil && strings.TrimSpace(res.Text) == "" {
+		err = errors.New("接口没有返回译文")
 	}
 	return res, err
 }
@@ -142,8 +251,27 @@ func translateLLM(ctx context.Context, cfg llm.Config, text, from, to string, on
 	if from != "auto" {
 		hint = "原文是" + languageName(from) + "。"
 	}
-	out, err := llm.Stream(ctx, cfg, llm.Request{System: fmt.Sprintf(llmSystem, languageName(to), hint), Text: text}, onDelta)
+	req := llm.Request{System: fmt.Sprintf(llmSystem, languageName(to), hint), Text: text}
+	if cfg.Provider == llm.OpenAI && isQwenMT(cfg.Model) {
+		req = llm.Request{Text: text, Extra: map[string]any{"translation_options": map[string]string{"source_lang": qwenLang(from), "target_lang": qwenLang(to)}}}
+	}
+	out, err := llm.Stream(ctx, cfg, req, onDelta)
 	return strings.TrimSpace(out), err
+}
+
+// isQwenMT 判断是不是通义的翻译专用模型（qwen-mt-plus、qwen-mt-flash……）。
+// 它不接受 system 消息，语言写在 translation_options 里，用英文名称。
+func isQwenMT(model string) bool {
+	return strings.Contains(strings.ToLower(model), "qwen-mt")
+}
+
+func qwenLang(code string) string {
+	names := map[string]string{"zh": "Chinese", "zh-TW": "Traditional Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "fr": "French",
+		"de": "German", "es": "Spanish", "ru": "Russian", "pt": "Portuguese", "it": "Italian"}
+	if n := names[code]; n != "" {
+		return n
+	}
+	return "auto"
 }
 
 // HTTPClient 是有道和百度接口用的客户端（走系统代理）。测试时可替换。
@@ -220,6 +348,10 @@ func youdao(ctx context.Context, appKey, secret, text, from, to string, res *Res
 			UkPhonetic string   `json:"uk-phonetic"`
 			Explains   []string `json:"explains"`
 		} `json:"basic"`
+		Web []struct {
+			Key   string   `json:"key"`
+			Value []string `json:"value"`
+		} `json:"web"`
 		SpeakURL  string `json:"speakUrl"`
 		TSpeakURL string `json:"tSpeakUrl"`
 	}
@@ -239,6 +371,9 @@ func youdao(ctx context.Context, appKey, secret, text, from, to string, res *Res
 			res.Phonetic = "/" + b.Phonetic + "/"
 		}
 		res.Explains = b.Explains
+	}
+	for _, w := range body.Web {
+		res.Phrases = append(res.Phrases, Phrase{Key: w.Key, Values: w.Value})
 	}
 	return nil
 }

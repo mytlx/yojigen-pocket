@@ -45,8 +45,8 @@ type FeatureCommand struct {
 // FeatureDefs 是全部内置功能页。界面上的实现在 src/features。
 func FeatureDefs() []*FeatureDef {
 	return []*FeatureDef{
-		{ID: "translate", Title: "翻译", Icon: "svg:languages", Category: "效率工具", Desc: "接入大模型、有道或百度翻译，可以发音",
-			Keywords: []string{"fy", "fanyi", "translate", "tr", "翻译"}},
+		{ID: "translate", Title: "翻译", Icon: "svg:languages", Category: "效率工具", Desc: "离线词典查单词，大模型、有道、百度翻译句子，AI 精读细讲",
+			Keywords: []string{"fy", "fanyi", "translate", "tr", "翻译", "词典", "cidian", "dict"}},
 		{ID: "ocr", Title: "图片文字识别", Icon: "svg:scan-text", Category: "效率工具", Desc: "识别截图、剪贴板或图片文件里的文字",
 			Keywords: []string{"ocr", "sbwz", "识别", "图片识别"}},
 		{ID: "reader", Title: "摸鱼阅读", Icon: "svg:book-open", Category: "效率工具", Desc: "导入 txt / epub 小说，可以分离成不起眼的小窗",

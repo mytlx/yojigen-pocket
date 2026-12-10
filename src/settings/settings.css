@@ -975,6 +975,111 @@ button.st-kbd-link:hover {
   color: #d97706;
 }
 
+/* --- 翻译：词库和服务列表 --- */
+.st-dict,
+.st-svc {
+  position: relative;
+  border-bottom: 0.5px solid var(--line);
+}
+.st-dict > .st-row {
+  border-bottom: 0;
+}
+.st-dict .st-row-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-progress {
+  height: 3px;
+  margin: 0 14px 10px;
+  border-radius: 3px;
+  background: var(--well);
+  overflow: hidden;
+}
+.st-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent-fill);
+  transition: width var(--dur) linear;
+}
+.st-progress.is-busy span {
+  width: 30%;
+  animation: st-progress 1.2s ease-in-out infinite alternate;
+}
+@keyframes st-progress {
+  to {
+    transform: translateX(234%);
+  }
+}
+.st-svc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px 9px 8px;
+}
+.st-svc-order {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.st-svc-order button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-2);
+}
+.st-svc-order button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.st-svc-order button:disabled {
+  opacity: 0.25;
+}
+.st-svc-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.st-svc-name strong {
+  font-weight: 500;
+}
+.st-svc-name .st-row-desc {
+  display: block;
+}
+.st-svc-state {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--well);
+  font-size: 11px;
+  color: var(--text-2);
+}
+.st-svc-state.is-ready {
+  color: var(--ok);
+}
+.st-svc.is-off .st-svc-name {
+  opacity: 0.5;
+}
+.st-svc-body {
+  margin-left: 22px;
+  border-top: 0.5px solid var(--line);
+  animation: q-fade-up var(--dur) var(--ease-out);
+}
+.st-svc-body > :last-child {
+  border-bottom: 0;
+}
+
 /* --- 文本片段 --- */
 .st-snippets {
   flex: 1;

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,11 +12,14 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"yojigen-pocket/internal/dict"
 	"yojigen-pocket/internal/ocr"
 	"yojigen-pocket/internal/platform"
+	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/reader"
 	"yojigen-pocket/internal/store"
 	"yojigen-pocket/internal/translate"
+	"yojigen-pocket/internal/tts"
 )
 
 // Windows 管理分离出来的独立窗口。
@@ -112,21 +116,41 @@ type Translator struct{ a *App }
 
 // TranslateEvent 是翻译过程中推给页面的事件。
 type TranslateEvent struct {
-	Kind   string            `json:"kind"` // delta | result
+	Kind   string            `json:"kind"` // start（Text 是服务，之前的片段作废）| delta | result
 	Text   string            `json:"text,omitempty"`
 	Result *translate.Result `json:"result,omitempty"`
 }
 
-// Translate 翻译文字；大模型的译文边生成边推送。
+// Translate 翻译文字；大模型的译文边生成边推送。没有指定服务时按设置里的优先级依次试。
 func (t *Translator) Translate(ctx context.Context, req translate.Request, out *mygo.Channel[TranslateEvent]) error {
 	cfg := t.a.config.Get().Translate
-	res, err := translate.Translate(ctx, cfg, t.a.secret, req, func(s string) {
-		_ = out.Send(TranslateEvent{Kind: "delta", Text: s})
+	res, err := translate.Translate(ctx, cfg, t.a.secret, req, translate.Hooks{
+		Start: func(p string) { _ = out.Send(TranslateEvent{Kind: "start", Text: p}) },
+		Delta: func(s string) { _ = out.Send(TranslateEvent{Kind: "delta", Text: s}) },
 	})
+	for _, f := range res.Failed {
+		logWarn("translate", "%s 没有成功，换了下一个：%s", translate.Names[f.Provider], f.Error)
+	}
 	if err != nil {
 		return err
 	}
 	return out.Send(TranslateEvent{Kind: "result", Result: &res})
+}
+
+// Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。
+func (t *Translator) Study(ctx context.Context, text string, out *mygo.Channel[string]) (string, error) {
+	return translate.Study(ctx, t.a.config.Get().Translate, t.a.secret, text, func(s string) { _ = out.Send(s) })
+}
+
+// ServiceStatus 返回每个翻译服务有没有填好，以及能不能用 AI 精读（键是 study）。
+func (t *Translator) ServiceStatus() map[string]bool {
+	cfg := t.a.config.Get().Translate
+	out := map[string]bool{}
+	for _, s := range cfg.ServiceOrder() {
+		out[s.ID] = translate.Configured(cfg, t.a.secret, s.ID)
+	}
+	out["study"] = len(translate.StudyModels(cfg, t.a.secret)) > 0
+	return out
 }
 
 // Languages 返回可选的语言。
@@ -154,21 +178,83 @@ func (t *Translator) SetKey(name, value string) error {
 	}
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return mygo.Secrets.Delete(name)
+		return secrets.Delete(name)
 	}
-	return mygo.Secrets.Set(name, []byte(value))
+	return secrets.Set(name, []byte(value))
 }
 
 // Test 用一句话试一下某个翻译服务能否用。
 func (t *Translator) Test(ctx context.Context, provider string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	res, err := translate.Translate(ctx, t.a.config.Get().Translate, t.a.secret, translate.Request{Text: "Hello, world", To: "zh", Provider: provider}, nil)
+	res, err := translate.Translate(ctx, t.a.config.Get().Translate, t.a.secret, translate.Request{Text: "Hello, world", To: "zh", Provider: provider}, translate.Hooks{})
 	if err != nil {
 		return "", err
 	}
 	return res.Text, nil
 }
+
+// DictChanged 在离线词库的状态变化时发出（下载进度、装好、删除）。
+var DictChanged = mygo.NewEvent[[]dict.Status]("dict:changed")
+
+// Dictionary 是离线词典。
+type Dictionary struct{ a *App }
+
+func (a *App) openDict() {
+	a.dict = dict.New(filepath.Join(a.paths.Data, "dict"), a.paths.Cache)
+	a.dict.Client = &http.Client{Transport: tts.HTTPClient.Transport}
+	a.dict.Resolve = func(u string) []string {
+		// 下载镜像只用在 GitHub 的地址上，和扩展商店共用一个设置。
+		mirror := ""
+		if strings.HasPrefix(u, "https://raw.githubusercontent.com/") || strings.HasPrefix(u, "https://github.com/") {
+			mirror = a.config.Get().Plugins.MirrorURL
+		}
+		urls, err := providers.ResolveDownloadURLs(u, mirror)
+		if err != nil {
+			return []string{u}
+		}
+		return urls
+	}
+	a.dict.OnChange = func() { DictChanged.Broadcast(a.dict.Status()) }
+}
+
+// Lookup 查一个词。只读本机的词库，不联网。
+func (d *Dictionary) Lookup(text string) (dict.Result, error) { return d.a.dict.Lookup(text) }
+
+// Status 列出全部词库和它们的状态。
+func (d *Dictionary) Status() []dict.Status { return d.a.dict.Status() }
+
+// Install 在后台下载并安装一个词库，进度从 DictChanged 事件来。
+func (d *Dictionary) Install(id string) error {
+	logInfo("dict", "开始下载词库 %s", id)
+	return d.a.dict.Install(id, func(err error) { logDictResult(id, err) })
+}
+
+// Import 选择已经下载好的文件来安装。取消选择时什么也不做。
+func (d *Dictionary) Import(ctx context.Context, id string) error {
+	files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: "选择下载好的词库文件", Multiple: true})
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	return d.a.dict.Import(id, files, func(err error) { logDictResult(id, err) })
+}
+
+func logDictResult(id string, err error) {
+	switch {
+	case err == nil:
+		logInfo("dict", "词库 %s 装好了", id)
+	case errors.Is(err, context.Canceled):
+		logInfo("dict", "词库 %s 取消安装", id)
+	default:
+		logError("dict", "词库 %s 安装失败：%v", id, err)
+	}
+}
+
+// Cancel 停下正在进行的安装。
+func (d *Dictionary) Cancel(id string) { d.a.dict.Cancel(id) }
+
+// Remove 删掉一个词库。
+func (d *Dictionary) Remove(id string) error { return d.a.dict.Remove(id) }
 
 // OCR 是文字识别服务。
 type OCR struct{ a *App }

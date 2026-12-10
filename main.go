@@ -23,6 +23,7 @@ func main() {
 	mygo.Bind(&Settings{a: a})
 	mygo.Bind(&Windows{a: a})
 	mygo.Bind(&Translator{a: a})
+	mygo.Bind(&Dictionary{a: a})
 	mygo.Bind(&OCR{a: a})
 	mygo.Bind(&Library{a: a})
 	mygo.Bind(&DevTools{a: a})
@@ -70,6 +71,9 @@ func main() {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		logInfo("app", "退出")
 		a.flush()
+		if a.dict != nil {
+			a.dict.Close()
+		}
 		if a.pluginHost != nil {
 			a.pluginHost.stopAll() // 扩展的后端进程不能留在后台
 		}

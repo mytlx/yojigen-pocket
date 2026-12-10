@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -39,6 +40,10 @@ type Request struct {
 	System   string
 	Text     string
 	ImagePNG []byte // 有图片时一起发送（截图识别）
+	// Careful 让 Claude 多花些功夫（AI 精读）；默认用低 effort 换更快的响应（翻译、识别）。
+	Careful bool
+	// Extra 是 OpenAI 兼容接口请求体里的额外字段（翻译专用模型的参数）。
+	Extra map[string]any
 }
 
 // ErrNotConfigured 表示还没有填写密钥或模型。
@@ -109,9 +114,16 @@ func streamClaude(ctx context.Context, cfg Config, req Request, onDelta func(str
 	if req.System != "" {
 		params.System = []anthropic.BetaTextBlockParam{{Text: req.System}}
 	}
-	// 翻译和识别是简单任务，用低 effort 换更快的响应。
+	if req.Careful {
+		params.MaxTokens = 32000
+	}
+	// 翻译和识别是简单任务，用低 effort 换更快的响应；精读要讲词源和语法，用中等。
 	if supportsEffort(cfg.Model) {
-		params.OutputConfig = anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortLow}
+		effort := anthropic.BetaOutputConfigEffortLow
+		if req.Careful {
+			effort = anthropic.BetaOutputConfigEffortMedium
+		}
+		params.OutputConfig = anthropic.BetaOutputConfigParam{Effort: effort}
 	}
 	// 服务端兜底：模型拒答时由服务端换一个推荐的模型重答，避免误拒变成不可用。
 	if supportsFallbacks(cfg.Model) {
@@ -179,7 +191,12 @@ func streamOpenAI(ctx context.Context, cfg Config, req Request, onDelta func(str
 		messages = append(messages, map[string]any{"role": "system", "content": req.System})
 	}
 	messages = append(messages, map[string]any{"role": "user", "content": user})
-	body, _ := json.Marshal(map[string]any{"model": cfg.Model, "stream": true, "messages": messages})
+	payload := map[string]any{"model": cfg.Model, "stream": true, "messages": messages}
+	maps.Copy(payload, req.Extra)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
@@ -236,9 +253,14 @@ func streamOpenAI(ctx context.Context, cfg Config, req Request, onDelta func(str
 			return out.String(), errors.New(chunk.Error.Message)
 		}
 		for _, c := range chunk.Choices {
-			if c.Delta.Content != "" {
-				out.WriteString(c.Delta.Content)
-				onDelta(c.Delta.Content)
+			text := c.Delta.Content
+			// 有的翻译专用模型每一段给的是到目前为止的全文，不是新增的部分。
+			if req.Extra != nil && out.Len() > 0 {
+				text = strings.TrimPrefix(text, out.String())
+			}
+			if text != "" {
+				out.WriteString(text)
+				onDelta(text)
 			}
 		}
 	}

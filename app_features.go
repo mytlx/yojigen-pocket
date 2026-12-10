@@ -391,8 +391,17 @@ func (a *App) llmConfig(provider string) llm.Config {
 	}
 }
 
+// secretStore 存放密钥。端到端测试的构建换成内存里的，不碰用户真实的钥匙串。
+type secretStore interface {
+	Get(name string) ([]byte, error)
+	Set(name string, value []byte) error
+	Delete(name string) error
+}
+
+var secrets secretStore = mygo.Secrets
+
 func (a *App) secret(name string) string {
-	v, err := mygo.Secrets.Get(name)
+	v, err := secrets.Get(name)
 	if err != nil {
 		return ""
 	}

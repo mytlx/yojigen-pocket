@@ -25,7 +25,7 @@ import "./features.css";
 
 /** 功能页：组件和它在主窗口里的高度。 */
 export const features: Record<string, { component: FunctionComponent<FeatureProps>; height: number }> = {
-  translate: { component: TranslateTool, height: 440 },
+  translate: { component: TranslateTool, height: 520 },
   ocr: { component: OcrTool, height: 460 },
   reader: { component: ReaderTool, height: 540 },
   calc: { component: CalcTool, height: 440 },
