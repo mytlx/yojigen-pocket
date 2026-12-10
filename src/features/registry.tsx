@@ -20,6 +20,7 @@ import { WinToolsPage } from "./wintools";
 import { ClickerTool } from "./clicker";
 import { MacroTool } from "./macro";
 import { InputTest } from "./inputtest";
+import { HostsTool } from "./hosts";
 
 import "./features.css";
 
@@ -32,6 +33,7 @@ export const features: Record<string, { component: FunctionComponent<FeatureProp
   clipboard: { component: ClipboardTool, height: 480 },
   find: { component: FindTool, height: 540 },
   wintools: { component: WinToolsPage, height: 500 },
+  hosts: { component: HostsTool, height: 520 },
   json: { component: JsonTool, height: 480 },
   codec: { component: CodecTool, height: 420 },
   hash: { component: HashTool, height: 420 },

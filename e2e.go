@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/plugins/automation"
 
 	"yojigen-pocket/internal/core"
+	"yojigen-pocket/internal/hosts"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 )
@@ -26,6 +28,47 @@ func init() {
 	providers.ForceFeatures["wintools"] = true // 在 macOS 上也能测 Windows 工具页的搜索
 	bindExtra = func(a *App) { mygo.Bind(&E2E{a: a}) }
 	secrets = &memorySecrets{m: map[string][]byte{}}
+	hostsSetup = func(a *App, m *hosts.Manager) {
+		m.Path, m.Elevated, m.Flush = filepath.Join(a.paths.Data, "fake-hosts"), fakeAuth, func() {}
+		_ = os.MkdirAll(a.paths.Data, 0o755)
+		_ = os.WriteFile(m.Path, []byte("127.0.0.1 localhost\n10.9.9.9 old.example.com\n"), 0o444)
+	}
+}
+
+// hostsAuth 代替系统的授权框，写的是测试目录里的假 hosts 文件。
+type hostsAuth struct {
+	count  atomic.Int64
+	refuse atomic.Bool
+}
+
+var fakeAuth = &hostsAuth{}
+
+func (h *hostsAuth) Write(path, src, _, _ string) error {
+	h.count.Add(1)
+	if h.refuse.Load() {
+		return hosts.ErrCanceled
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	_ = os.Chmod(path, 0o644)
+	defer os.Chmod(path, 0o444)
+	return os.WriteFile(path, data, 0o644)
+}
+
+func (h *hostsAuth) Grant(path string, allow bool) error {
+	h.count.Add(1)
+	if allow {
+		return os.Chmod(path, 0o644)
+	}
+	return os.Chmod(path, 0o444)
+}
+
+// HostsAuth 设置假授权框接不接受，返回到现在为止弹过几次。
+func (e *E2E) HostsAuth(refuse bool) int64 {
+	fakeAuth.refuse.Store(refuse)
+	return fakeAuth.count.Load()
 }
 
 // memorySecrets 代替系统的凭据管理器：测试既不能读到用户真实的密钥（会发出收费的请求），也不能改掉它们。

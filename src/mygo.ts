@@ -80,6 +80,13 @@ export interface AutoStatus {
   note?: string;
 }
 
+export interface Backup {
+  name: string;
+  time: number;
+  size: number;
+  original?: boolean;
+}
+
 export interface Batch {
   mode: string;
   items: Item[];
@@ -280,6 +287,14 @@ export interface ConfigView {
   hotkeyErrors?: Record<string, string>;
   openAtLogin: boolean;
   systemAccent?: string;
+}
+
+export interface Conflict {
+  host: string;
+  ip: string;
+  scheme: string;
+  other: string;
+  from: string;
 }
 
 /** DetachRequest 描述要分离出来的页面：内置功能页，或网页插件。 */
@@ -489,11 +504,23 @@ export interface Form {
   word: string;
 }
 
+export interface Group {
+  id: string;
+  name: string;
+  single: boolean;
+}
+
 export interface Hanzi {
   simp: string;
   trad?: string;
   pinyin: string;
   defs: string[];
+}
+
+/** HostsPreview 是现在的文件和应用之后的样子。 */
+export interface HostsPreview {
+  current: string;
+  next: string;
 }
 
 /** HotkeyRow 是「设置 → 快捷键」总表里的一行。 */
@@ -829,6 +856,16 @@ export interface Root {
   words?: string[];
 }
 
+export interface Scheme {
+  id: string;
+  name: string;
+  group?: string;
+  content: string;
+  url?: string;
+  on: boolean;
+  fetched?: number;
+}
+
 export interface Scope {
   id: string;
   title: string;
@@ -906,6 +943,17 @@ export interface SpeechStatus {
   /** 找到的外部命令；没有时为空 */
   command: string;
   keySet: boolean;
+}
+
+export interface State {
+  groups: Group[];
+  schemes: Scheme[];
+  path: string;
+  system: string;
+  dirty: boolean;
+  writable: boolean;
+  conflicts: Conflict[];
+  error?: string;
 }
 
 export interface Status {
@@ -1260,6 +1308,42 @@ export const Dictionary = {
   status: bind<[], Status[]>("Dictionary.Status", () => []),
 } as const;
 
+/** Hosts 是 hosts 切换。应用一直以普通身份运行，只在写入 hosts 的那一刻由系统弹框授权。 */
+export const Hosts = {
+  /** Apply 把勾选的方案写进 hosts 文件，没有写权限时由系统弹框授权。 */
+  apply: bind<[], void>("Hosts.Apply", () => []),
+  /** BackupText 返回一份备份的内容。 */
+  backupText: bind<[string], string>("Hosts.BackupText", (name: string) => [name]),
+  /** Backups 列出写入之前留下的备份。 */
+  backups: bind<[], Backup[]>("Hosts.Backups", () => []),
+  /** Fetch 从方案的地址更新内容。 */
+  fetch: bind<[string], void>("Hosts.Fetch", (id: string) => [id]),
+  /** Grant 让当前用户以后写 hosts 不再需要授权，或者收回。 */
+  grant: bind<[boolean], void>("Hosts.Grant", (allow: boolean) => [allow]),
+  /** MoveGroup 把分组往上（-1）或往下（1）挪。 */
+  moveGroup: bind<[string, number], void>("Hosts.MoveGroup", (id: string, by: number) => [id, by]),
+  /** MoveScheme 把方案挪到某个分组里、排在 before 前面；before 为空时排到最后。 */
+  moveScheme: bind<[string, string, string], void>("Hosts.MoveScheme", (id: string, group: string, before: string) => [id, group, before]),
+  /** Preview 返回现在的 hosts 文件，和应用之后的样子。 */
+  preview: bind<[], HostsPreview>("Hosts.Preview", () => []),
+  /** RemoveGroup 删除分组，里面的方案移到分组外面。 */
+  removeGroup: bind<[string], void>("Hosts.RemoveGroup", (id: string) => [id]),
+  /** RemoveScheme 删除一套方案。 */
+  removeScheme: bind<[string], void>("Hosts.RemoveScheme", (id: string) => [id]),
+  /** Restore 把 hosts 文件还原成某一份备份。 */
+  restore: bind<[string], void>("Hosts.Restore", (name: string) => [name]),
+  /** SaveGroup 新建（ID 为空）或修改一个分组，返回 ID。 */
+  saveGroup: bind<[Group], string>("Hosts.SaveGroup", (g: Group) => [g]),
+  /** SaveScheme 新建（ID 为空）或修改一套方案，返回 ID。 */
+  saveScheme: bind<[Scheme], string>("Hosts.SaveScheme", (s: Scheme) => [s]),
+  /** SaveSystem 修改 hosts 文件里不归本应用管的内容。 */
+  saveSystem: bind<[string], void>("Hosts.SaveSystem", (text: string) => [text]),
+  /** State 返回全部方案和 hosts 文件的状态。 */
+  state: bind<[], State>("Hosts.State", () => []),
+  /** Toggle 勾选或取消一套方案；写进文件用 Apply。 */
+  toggle: bind<[string, boolean], void>("Hosts.Toggle", (id: string, on: boolean) => [id, on]),
+} as const;
+
 /** OCR 是文字识别服务。 */
 export const OCR = {
   /**
@@ -1519,6 +1603,8 @@ export const Extensions = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** HostsChanged 在 hosts 的方案、勾选或文件变化时发出。 */
+  hostsChanged: event<State>("hosts:changed"),
   /** AutoChanged 在连点器或宏的运行状态变化时发送。 */
   autoStatus: event<AutoStatus>("auto:status"),
   /** PluginEvent 是宿主发给扩展页面的事件（代码运行的输出、后端程序的消息）。 */

@@ -3,9 +3,12 @@ package main
 
 import (
 	"log"
+	"os"
 	"runtime"
 
 	"github.com/egoist/mygo"
+
+	"yojigen-pocket/internal/hosts"
 )
 
 // bindExtra 由带构建标签的文件设置（端到端测试的钩子）。
@@ -15,6 +18,10 @@ var bindExtra func(a *App)
 var allowSecondInstance bool
 
 func main() {
+	// Windows 上写 hosts 时，以管理员身份再启动一次自己，只做这一件事就退出。
+	if code, ok := hosts.Helper(os.Args[1:]); ok {
+		os.Exit(code)
+	}
 	if !allowSecondInstance && !mygo.App.RequestSingleInstanceLock() {
 		return // 已经在运行的实例会显示自己
 	}
@@ -24,6 +31,7 @@ func main() {
 	mygo.Bind(&Windows{a: a})
 	mygo.Bind(&Translator{a: a})
 	mygo.Bind(&Dictionary{a: a})
+	mygo.Bind(&Hosts{a: a})
 	mygo.Bind(&OCR{a: a})
 	mygo.Bind(&Library{a: a})
 	mygo.Bind(&DevTools{a: a})

@@ -3,7 +3,9 @@ package providers
 import (
 	"context"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
@@ -53,6 +55,8 @@ func FeatureDefs() []*FeatureDef {
 			Keywords: []string{"my", "moyu", "read", "xs", "xiaoshuo", "阅读", "小说"}},
 		{ID: "calc", Title: "计算器", Icon: "svg:calculator", Category: "效率工具", Desc: "多行计算、变量、单位和进制换算，带历史",
 			Keywords: []string{"calc", "jsq", "jisuanqi", "calculator", "计算器", "计算"}},
+		{ID: "hosts", Title: "Hosts 切换", Icon: "svg:network", Category: "开发工具", Desc: "几套 hosts 方案分环境管理，勾选几个就一起生效",
+			Keywords: []string{"hosts", "host", "qh", "qiehuan", "环境切换"}},
 		{ID: "clipboard", Title: "剪贴板历史", Icon: "svg:clipboard", Category: "效率工具", Desc: "翻找复制过的文字、图片和文件，可以固定",
 			Keywords: []string{"cb", "clip", "clipboard", "jtb", "jianqieban", "剪贴板"},
 			Scope:    &core.Scope{ID: "clipboard", Title: "剪贴板历史", Icon: "svg:clipboard", Placeholder: "搜索剪贴板历史…"}},
@@ -118,8 +122,25 @@ type Features struct {
 	// Detach 把功能页直接以独立窗口打开。
 	Detach func(v *core.View) error
 	// Custom 查用户自己定的关键词（设置里可以改）。
-	Custom CustomKeywords
-	kws    keywordSet
+	Custom  CustomKeywords
+	kws     keywordSet
+	dynamic atomic.Pointer[[]*FeatureCommand]
+}
+
+// SetDynamic 换掉会变的那部分命令（例如每套 hosts 方案一条）。
+func (f *Features) SetDynamic(list []*FeatureCommand) {
+	for _, c := range list {
+		c.target = match.Prepare(c.Title)
+	}
+	f.dynamic.Store(&list)
+}
+
+// AllCommands 是固定的和会变的全部命令。
+func (f *Features) AllCommands() []*FeatureCommand {
+	if list := f.dynamic.Load(); list != nil {
+		return append(slices.Clip(f.Commands), *list...)
+	}
+	return f.Commands
 }
 
 // words 返回一个功能页或命令实际生效的关键词。
@@ -221,7 +242,7 @@ func (f *Features) Search(_ context.Context, req *core.Request) []core.Item {
 			out = append(out, it)
 		}
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		if r := match.Best(req.Query, c.target, f.kws.targets(f.words(c.ID, c.Keywords))...); r.OK && r.Score > 0 {
 			it := f.commandItem(c)
 			it.Score, it.Highlights = r.Score, r.Positions
@@ -252,7 +273,7 @@ func (f *Features) Resolve(id string) (core.Item, bool) {
 	if d := f.Def(name); d != nil {
 		return f.item(d, "", nil), true
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		if c.ID == name {
 			return f.commandItem(c), true
 		}
@@ -268,7 +289,7 @@ func (f *Features) CatalogItems() []core.Item {
 		it.SourceLabel = d.Category
 		out = append(out, it)
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		it := f.commandItem(c)
 		it.SourceLabel = c.Category
 		out = append(out, it)
@@ -288,7 +309,7 @@ func (f *Features) DefaultKeywordsOf(id string) []string {
 	if d := f.Def(name); d != nil {
 		return d.Keywords
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		if c.ID == name {
 			return c.Keywords
 		}

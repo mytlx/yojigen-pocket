@@ -19,6 +19,7 @@ import (
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/dict"
+	"yojigen-pocket/internal/hosts"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/reader"
@@ -60,6 +61,7 @@ type App struct {
 	web      *providers.Web
 	library  *reader.Library
 	dict     *dict.Manager
+	hosts    *hosts.Manager
 
 	detachedMu  sync.Mutex
 	detached    map[int]*detachedWindow
@@ -244,6 +246,7 @@ func (a *App) buildEngine(ctx context.Context) {
 	})
 	a.features.PayloadCommands = a.payloadCommands()
 	a.features.Custom = a.customKeywords
+	a.openHosts()
 	windows := &providers.Windows{
 		List: func() []providers.WindowEntry {
 			var out []providers.WindowEntry

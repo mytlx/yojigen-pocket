@@ -302,6 +302,18 @@ js('[...document.querySelectorAll(".fx-chip")].find(b=>b.innerText==="简 → �
 check('文本处理：简转繁按词区分', wait_for('document.querySelectorAll(".pk-feature textarea")[1].value==="頭髮 發財 皇后 後面"'), tv())
 press('Escape'); wait(0.2)
 
+# Hosts 切换：测试构建用的是测试目录里的假 hosts 文件和假授权框，不碰系统的
+open_feature('hosts', 0.9)
+check('Hosts 切换：显示文件里原有的内容', 'old.example.com' in (js('document.querySelector(".hs-code textarea")?.value') or ''))
+js('[...document.querySelectorAll(".hs-start button")].at(-1).click();1'); wait(0.6)
+fill('.hs-code textarea', '10.0.0.1 api.example.com'); wait(1.0)
+js('document.querySelector(".hs-item [aria-label=\'启用 开发\']").click();1'); wait(0.4)
+hs=lambda: js('document.querySelector(".hs-bar")?.innerText||""')
+check('Hosts 切换：勾选后等着应用', '还没写入' in hs(), hs())
+js('document.querySelector(".hs-bar .ui-btn").click();1'); wait(0.6)
+check('Hosts 切换：应用后生效，原有内容还在', '已生效：开发' in hs() and js('mygo.call("Hosts.Preview").then(p=>p.current.includes("10.0.0.1 api.example.com")&&p.current.includes("old.example.com"))'), hs())
+shot('feature-hosts'); press('Escape'); wait(0.2)
+
 # 翻译：没有配置密钥时，提示去设置（翻译接口本身由 Go 单元测试覆盖）
 open_feature('fy hello world', 1.2)
 check('fy + 内容 进入翻译并带上原文', js('document.querySelector(".fx-translate-src")?.value')=='hello world')

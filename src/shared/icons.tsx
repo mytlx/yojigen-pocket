@@ -5,7 +5,7 @@ import {
   RotateCw, Search, Settings, SlidersHorizontal, Terminal, Trash2, Volume2, Wifi, Wrench, Info,
   Languages, ScanText, BookOpen, Braces, Binary, Fingerprint, Clock, Regex, KeyRound, Diff, Dices, Link,
   Send, CaseSensitive, AppWindow, Sparkles, EyeOff, Play, Download, ExternalLink,
-  type LucideIcon, NotebookPen, MousePointerClick, Keyboard as KeyboardIcon, Gamepad2, PawPrint } from "lucide-preact";
+  type LucideIcon, Network, NotebookPen, MousePointerClick, Keyboard as KeyboardIcon, Gamepad2, PawPrint } from "lucide-preact";
 
 /** 口袋：应用自己的标志。 */
 /**
@@ -55,7 +55,7 @@ const svgIcons: Record<string, LucideIcon> = {
   fingerprint: Fingerprint, clock: Clock, regex: Regex, "key-round": KeyRound, diff: Diff, dices: Dices, link: Link,
   "case-sensitive": CaseSensitive, "app-window": AppWindow, sparkles: Sparkles, "eye-off": EyeOff, play: Play,
   notebook: NotebookPen, "mouse-click": MousePointerClick, "keyboard-macro": KeyboardIcon, gamepad: Gamepad2, paw: PawPrint,
-  "layout-grid": LayoutGrid, download: Download, external: ExternalLink,
+  "layout-grid": LayoutGrid, download: Download, external: ExternalLink, network: Network,
 };
 
 /** 统一的图标：svg:名称、text:字符，或者一个图片地址。 */

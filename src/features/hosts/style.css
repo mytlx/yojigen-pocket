@@ -1,0 +1,347 @@
+.hs-main {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  gap: 10px;
+}
+.hs-side:focus-visible {
+  outline: none;
+}
+.hs-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  overflow: auto;
+}
+.hs-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px 0 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hs-item:hover {
+  background: var(--hover);
+}
+.hs-item.is-active {
+  background: var(--sel-fill);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
+}
+.hs-item.is-on .hs-name {
+  font-weight: 600;
+}
+.hs-item.is-drop::before,
+.is-drop-end::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-fill);
+}
+.hs-item.is-drop::before {
+  top: -1px;
+}
+.is-drop-end {
+  position: relative;
+}
+.is-drop-end::after {
+  bottom: -1px;
+}
+.hs-item .ui-toggle {
+  flex: none;
+  zoom: 0.8;
+}
+.hs-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-remote {
+  flex: none;
+  color: var(--text-3);
+}
+.hs-rename {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  outline: 1.5px solid var(--accent);
+  background: var(--card-solid);
+  font: inherit;
+  color: inherit;
+}
+.hs-group {
+  margin-top: 8px;
+}
+.hs-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 2px 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hs-tag {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--well);
+  font-size: 11px;
+  font-weight: 400;
+}
+.hs-new,
+.hs-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.hs-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 0.5px solid var(--line);
+  font-size: 13px;
+}
+.hs-head strong {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-url {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  font: 12px var(--font-mono);
+}
+.hs-start {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 0.5px solid var(--line);
+  font-size: 13px;
+}
+.hs-start > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.hs-start > div {
+  flex: 1;
+}
+.hs-start p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* 编辑框：着色的一层垫在下面，输入框的字是透明的。两层的字体、行高、边距必须一样。 */
+.hs-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  overflow: auto;
+  font: 12.5px/20px var(--font-mono);
+}
+.hs-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  min-height: 100%;
+  height: max-content;
+  padding: 8px 0;
+  background: var(--card-solid);
+}
+.hs-gutter button {
+  display: block;
+  width: 100%;
+  min-width: 36px;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  text-align: right;
+  color: var(--text-3);
+}
+.hs-gutter button:hover {
+  color: var(--text);
+}
+.hs-gutter .is-bad {
+  color: var(--danger);
+  font-weight: 700;
+}
+.hs-code {
+  position: relative;
+  flex: 1 0 auto;
+  min-height: 100%;
+  height: max-content;
+}
+.hs-code pre,
+.hs-code textarea {
+  margin: 0;
+  padding: 8px 12px 8px 4px;
+  border: 0;
+  font: inherit;
+  letter-spacing: 0;
+  white-space: pre;
+  tab-size: 8;
+}
+.hs-code pre {
+  min-height: 100%;
+  pointer-events: none;
+}
+.hs-code pre > div {
+  height: 20px;
+}
+.hs-code textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  outline: none;
+  overflow: hidden;
+  background: none;
+  color: transparent;
+  caret-color: var(--text);
+}
+.hs-code textarea::placeholder {
+  color: var(--text-3);
+}
+.hs-editor.is-plain {
+  overflow: hidden;
+}
+.hs-editor.is-plain .hs-code {
+  height: 100%;
+}
+.hs-editor.is-plain textarea {
+  overflow: auto;
+  color: var(--text);
+}
+.hs-ip {
+  color: var(--accent);
+}
+.hs-comment {
+  color: var(--text-3);
+}
+.hs-code .is-bad {
+  text-decoration: underline wavy var(--danger);
+  text-underline-offset: 3px;
+}
+
+.hs-backups {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 190px 1fr;
+}
+.hs-backups > :first-child {
+  padding: 6px;
+  overflow: auto;
+  border-right: 0.5px solid var(--line);
+}
+.hs-backups button {
+  font-family: inherit;
+}
+.hs-backups > :first-child button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font-size: 12px;
+  color: inherit;
+}
+.hs-backups > :first-child button:hover {
+  background: var(--hover);
+}
+.hs-backups > :first-child button.is-active {
+  background: var(--sel-fill);
+}
+
+.hs-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.hs-bar.is-dirty {
+  color: var(--text);
+}
+.hs-status {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 2px;
+}
+.hs-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-ok svg {
+  vertical-align: -2px;
+  color: var(--ok);
+}
+.hs-conflict {
+  font-size: 12px;
+  color: var(--danger);
+}
+.hs-bar.is-grant {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  animation: q-fade-up var(--dur) var(--ease-out);
+}
+.hs-bar.is-grant > svg {
+  flex: none;
+}
+.hs-bar.is-grant p {
+  flex: 1;
+  margin: 0;
+  line-height: 1.5;
+}
+.hs-bar.is-grant strong {
+  display: block;
+  color: var(--text);
+}
