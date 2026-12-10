@@ -4,6 +4,8 @@ package main
 
 // 只有带 -tags e2e 构建时才启用自动化接口和下面的测试钩子，用于端到端测试，不进入正式版本。
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,6 +21,8 @@ import (
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 )
+
+var lastShot atomic.Pointer[Shot]
 
 // E2E 是测试钩子：模拟「带着选中的文字唤出」等只能靠真实按键触发的流程。
 type E2E struct{ a *App }
@@ -132,6 +136,12 @@ func (e *E2E) Summon(text string) {
 	e.a.showPanel("")
 }
 
+// SummonFiles 像在文件管理器里选中文件后唤出一样，带着这些文件显示主窗口。
+func (e *E2E) SummonFiles(paths []string) {
+	e.a.pendingPayload.Store(e.a.payloads.put(core.Payload{Kind: core.PayloadFiles, Files: paths, Source: "selection"}))
+	e.a.showPanel("")
+}
+
 // Hotkey 像按下某个命令的直达热键一样执行它。
 func (e *E2E) Hotkey(id string) { e.a.runByHotkey(id) }
 
@@ -168,6 +178,66 @@ func (e *E2E) ShowOCR(args map[string]string) { e.a.showOCR(args) }
 func (e *E2E) PanelPosition() []int {
 	x, y := e.a.panel.Position()
 	return []int{x, y}
+}
+
+// FakeScreen 让截图用一张画好的画面，不读真实的屏幕（测试构建没有「屏幕录制」权限也能测）。
+func (e *E2E) FakeScreen() {
+	e.a.shooter.grab = func(id int64) (*platform.Frame, error) {
+		for _, d := range mygo.Screen.Displays() {
+			if d.ID != id {
+				continue
+			}
+			w, h := int(float64(d.Bounds.Width)*d.ScaleFactor), int(float64(d.Bounds.Height)*d.ScaleFactor)
+			f := &platform.Frame{Width: w, Height: h, Pix: make([]byte, w*h*4)}
+			for y := range h {
+				for x := range w {
+					// 每个像素的颜色由位置决定，截下来的图能核对是不是选的那一块。
+					copy(f.Pix[(y*w+x)*4:], []byte{byte(x/8 + y/8), byte(y / 4), byte(x / 8), 255})
+				}
+			}
+			return f, nil
+		}
+		return nil, errors.New("没有这个显示器")
+	}
+}
+
+// Shoot 开始截图，完成后照常处理。跳过权限检查：画面是假的，不需要「屏幕录制」。
+func (e *E2E) Shoot(action string) {
+	go func() {
+		shot, err := e.a.captureScreen(context.Background(), action)
+		lastShot.Store(&shot)
+		if err == nil && shot.Path != "" {
+			e.a.useShot(shot)
+		}
+	}()
+}
+
+// LastShot 返回上一次截图的用法和文件，取出后清掉。
+func (e *E2E) LastShot() []string {
+	s := lastShot.Swap(nil)
+	if s == nil {
+		return nil
+	}
+	return []string{s.Action, s.Path}
+}
+
+// Displays 返回每个显示器的位置和大小。
+func (e *E2E) Displays() [][]int {
+	var out [][]int
+	for _, d := range mygo.Screen.Displays() {
+		out = append(out, []int{d.Bounds.X, d.Bounds.Y, d.Bounds.Width, d.Bounds.Height})
+	}
+	return out
+}
+
+// Bounds 返回一个窗口的位置和大小。
+func (e *E2E) Bounds(id int) []int {
+	w := mygo.WindowByID(id)
+	if w == nil {
+		return nil
+	}
+	b := w.Bounds()
+	return []int{b.X, b.Y, b.Width, b.Height}
 }
 
 // TimeSummon 走一遍真实的唤出路径并计时（毫秒）：读取选中文字用辅助功能接口，只读，不发按键。
