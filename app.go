@@ -441,7 +441,7 @@ func (a *App) createPanel(cfg *store.Config) {
 	} else {
 		opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
 	}
-	a.panel = mygo.NewWindow(opts)
+	a.panel = newWindow(opts)
 	// 手动打开时直接显示主窗口，让人知道它已经在运行了；开机启动时安静地待在后台。
 	if !mygo.App.WasOpenedAtLogin() && os.Getenv("POCKET_HIDDEN") == "" {
 		a.panel.OnReadyToShow(func() {
@@ -651,7 +651,7 @@ func (a *App) openSettings(section, arg string) {
 	} else {
 		opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
 	}
-	win := mygo.NewWindow(opts)
+	win := newWindow(opts)
 	a.settings = win
 	win.OnReadyToShow(func() {
 		a.registerHotkeyCapture(win)
@@ -725,6 +725,17 @@ func (a *App) suspendHotkeys(suspend bool) {
 	if changed {
 		a.applyHotkeys(a.config.Get())
 	}
+}
+
+// newWindow 创建窗口，并关掉 WebView 和系统自带的菜单：
+//   - 右键菜单由页面自己画（src/shared/contextmenu.js 和各功能的菜单）。在这里拦，嵌在页面里的
+//     PDF、扩展和脚本的页面也都管得到。
+//   - Windows 上单按 Alt 不再把焦点交给窗口的系统菜单，Alt 加数字这类快捷键松手后能接着打字。
+func newWindow(opts mygo.WindowOptions) *mygo.Window {
+	win := mygo.NewWindow(opts)
+	win.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
+	win.OnReadyToShow(func() { platform.KeepAltInPage(win.NativeHandle()) })
+	return win
 }
 
 func (a *App) registerHotkeyCapture(win *mygo.Window) {

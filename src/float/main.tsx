@@ -2,9 +2,11 @@ import { render } from "preact";
 import { Launcher, events } from "../mygo";
 import { PluginFrame } from "../shared/pluginframe";
 import { applyAppearance } from "../shared/theme";
+import { installContextMenu } from "../shared/nativemenu";
 import { reportPageErrors } from "../shared/errors";
 
 reportPageErrors("float");
+installContextMenu();
 
 // 扩展的悬浮窗：一个透明的窗口，里面只有扩展的页面。关闭、挪动都由扩展自己通过 pocket.window 来做。
 const params = new URLSearchParams(location.search);

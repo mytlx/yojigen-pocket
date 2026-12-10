@@ -581,7 +581,7 @@ func (h *pluginHost) openFloat(plugin, tool string) error {
 	}
 	wa := mygo.Screen.PrimaryDisplay().WorkArea
 	q := url.Values{"p": {plugin}, "t": {t.ID}, "u": {view.URL}}
-	win := mygo.NewWindow(mygo.WindowOptions{
+	win := newWindow(mygo.WindowOptions{
 		Title: t.Title, URL: "/float.html?" + q.Encode(), Width: w, Height: hgt,
 		X: max(wa.X, wa.X+wa.Width-w-60), Y: max(wa.Y, wa.Y+wa.Height-hgt-10),
 		Hidden: true, Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true, DisableShadow: true,

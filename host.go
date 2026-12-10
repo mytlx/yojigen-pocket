@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha1"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -226,6 +227,11 @@ func (a *App) fileIcon(p string) ([]byte, error) {
 	return data, nil
 }
 
+// contextMenuJS 换掉浏览器自带的右键菜单，和应用自己的页面用同一份（见文件开头的说明）。
+//
+//go:embed src/shared/contextmenu.js
+var contextMenuJS string
+
 // pluginRuntime 是扩展页面里的 window.pocket。扩展跑在 iframe 里，只能用这里列出的能力：
 // 请求经由宿主页面转发给后端，后端按清单里声明的权限放行。
 const pluginRuntime = `(() => {
@@ -432,7 +438,7 @@ func (a *App) servePlugin(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/__pocket.js" {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(pluginRuntime))
+		_, _ = w.Write([]byte(pluginRuntime + "\n" + contextMenuJS))
 		return
 	}
 	root, err := os.OpenRoot(dir) // os.Root 保证路径逃不出插件目录，符号链接也不行

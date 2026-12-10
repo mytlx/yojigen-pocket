@@ -21,3 +21,14 @@ func TestFormatAltSpaceAccelerator(t *testing.T) {
 		}
 	}
 }
+
+func TestSwallowKeyMenu(t *testing.T) {
+	for _, c := range []struct {
+		key             uintptr
+		recording, want bool
+	}{{0, false, true}, {'1', false, true}, {' ', false, false}, {' ', true, true}, {0, true, true}} {
+		if got := swallowKeyMenu(c.key, c.recording); got != c.want {
+			t.Errorf("key=%q recording=%v：%v", rune(c.key), c.recording, got)
+		}
+	}
+}

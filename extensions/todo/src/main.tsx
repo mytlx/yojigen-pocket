@@ -12,7 +12,7 @@ import { App } from "./app";
 
 installTooltips();
 installZoom();
-// 没有自己菜单的地方也不弹浏览器的；输入框里保留系统的（拼写、粘贴）。
+// 没有自己菜单的地方也不弹浏览器的；输入框里由主程序给出剪切、复制、粘贴。
 window.addEventListener("contextmenu", (e) => {
   if (!(e.target as HTMLElement).closest("input, textarea")) e.preventDefault();
 });

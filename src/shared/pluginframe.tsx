@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Launcher, events, type AppInfo } from "../mygo";
+import contextMenu from "./contextmenu.js?raw";
 
 /** 扩展页面需要宿主帮忙做的几件界面上的事。没给的就退化成最简单的做法。 */
 export interface PluginHostHooks {
@@ -45,6 +46,8 @@ function parseDetachKey(accel?: string) {
 }
 
 const escapeBridge = `<script>addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();parent.postMessage({__pocket:true,method:"back"},"*")}})</script>`;
+
+const menuScript = `<script>${contextMenu}</script>`;
 
 /**
  * 扩展（和 panel 模式脚本）的页面：跑在 iframe 里，和宿主隔离。
@@ -169,7 +172,7 @@ export function PluginFrame(props: PluginFrameProps) {
       class={props.class ?? "pk-frame"}
       style={props.style}
       src={props.html ? undefined : props.url}
-      srcDoc={props.html ? (props.detached ? props.html : escapeBridge + props.html) : undefined}
+      srcDoc={props.html ? menuScript + (props.detached ? "" : escapeBridge) + props.html : undefined}
       sandbox={props.plugin ? "allow-scripts allow-forms allow-same-origin allow-modals allow-popups allow-downloads" : "allow-scripts allow-forms"}
       allow="clipboard-read; clipboard-write"
       title={props.title}

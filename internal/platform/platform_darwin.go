@@ -413,5 +413,8 @@ func CaptureRegion(ctx context.Context, path string) (bool, error) {
 	return false, nil
 }
 
+// KeepAltInPage 只有 Windows 需要：那里单按 Alt 会激活窗口的系统菜单。
+func KeepAltInPage(uintptr) {}
+
 // RegisterHotkeyCapture macOS 无需拦截 Windows 系统窗口菜单。
 func RegisterHotkeyCapture(uintptr, *atomic.Bool, func(string)) {}

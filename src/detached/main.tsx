@@ -14,12 +14,14 @@ import type { FeatureCtx } from "../features/types";
 import { featureIcons as icons, featureTitles as titles } from "../features/meta";
 import { installTooltips } from "../shared/tooltip";
 import { installZoom } from "../shared/zoom";
+import { installContextMenu } from "../shared/nativemenu";
 import { reportPageErrors } from "../shared/errors";
 
 reportPageErrors("detached");
 
 installTooltips();
 installZoom();
+installContextMenu();
 
 const params = new URLSearchParams(location.search);
 const initial: ActiveView = {

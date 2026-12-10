@@ -172,7 +172,7 @@ func (a *App) detach(req DetachRequest) (int, error) {
 			opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
 		}
 	}
-	win := mygo.NewWindow(opts)
+	win := newWindow(opts)
 	if req.Plugin != "" {
 		a.pluginHost.bindPeerWindow(req.Plugin, win)
 	}

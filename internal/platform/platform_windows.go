@@ -384,23 +384,31 @@ func RequestScreenCapture() {}
 func CaptureRegion(context.Context, string) (bool, error) { return false, ErrUnsupported }
 
 type hotkeyHookEntry struct {
-	active        *atomic.Bool
-	onAccel       func(string)
-	suppressUntil atomic.Int64
+	active  *atomic.Bool
+	onAccel func(string)
 }
 
 var (
 	hotkeyHooksMu       sync.Mutex
-	hotkeyHooks         = map[uintptr]*hotkeyHookEntry{}
+	hotkeyHooks         = map[uintptr]*hotkeyHookEntry{} // 装了子类过程的窗口；不录快捷键的窗口值为 nil
 	sysMenuSubclassOnce sync.Once
 	sysMenuSubclassProc uintptr
 )
 
-// RegisterHotkeyCapture 在录制快捷键期间拦截窗口的系统菜单触发（SC_KEYMENU），
-// 防止 Alt+Space / 单按 Alt 弹出原生窗口菜单，并在拦截到 Alt+Space 时回调通知前端。
+// KeepAltInPage 让单按 Alt（或 F10）不再激活窗口的系统菜单：那会把键盘焦点从页面里抢走，
+// 接着打的字都没有反应。Alt+空格照常打开系统菜单。必须在拥有 hwnd 的 UI 线程上调用。
+func KeepAltInPage(hwnd uintptr) { hookSysMenu(hwnd, nil) }
+
+// RegisterHotkeyCapture 在录制快捷键期间连 Alt+空格也拦下来，回调通知前端。
 // 必须在拥有 hwnd 的 UI 线程上调用。
 func RegisterHotkeyCapture(hwnd uintptr, active *atomic.Bool, onAccel func(string)) {
-	if hwnd == 0 || active == nil {
+	if active != nil {
+		hookSysMenu(hwnd, &hotkeyHookEntry{active: active, onAccel: onAccel})
+	}
+}
+
+func hookSysMenu(hwnd uintptr, entry *hotkeyHookEntry) {
+	if hwnd == 0 {
 		return
 	}
 	sysMenuSubclassOnce.Do(func() {
@@ -408,7 +416,9 @@ func RegisterHotkeyCapture(hwnd uintptr, active *atomic.Bool, onAccel func(strin
 	})
 	hotkeyHooksMu.Lock()
 	_, exists := hotkeyHooks[hwnd]
-	hotkeyHooks[hwnd] = &hotkeyHookEntry{active: active, onAccel: onAccel}
+	if entry != nil || !exists {
+		hotkeyHooks[hwnd] = entry
+	}
 	hotkeyHooksMu.Unlock()
 	if !exists {
 		procSetWindowSubclass.Call(hwnd, sysMenuSubclassProc, 1, 0)
@@ -423,28 +433,27 @@ func sysMenuSubclassCallback(hwnd, msg, wp, lp, id, _ uintptr) uintptr {
 		hotkeyHooksMu.Unlock()
 		procRemoveWindowSubclass.Call(hwnd, sysMenuSubclassProc, id)
 	case wmSysCommand:
-		if wp&0xFFF0 == scKeyMenu {
-			hotkeyHooksMu.Lock()
-			entry := hotkeyHooks[hwnd]
-			hotkeyHooksMu.Unlock()
-			if entry != nil {
-				if entry.active != nil && entry.active.Load() {
-					if lp == ' ' && entry.onAccel != nil {
-						entry.suppressUntil.Store(time.Now().Add(400 * time.Millisecond).UnixMilli())
-						entry.onAccel(altSpaceAccelerator())
-					}
-					return 0
-				}
-				// 录完 Alt+Space 后用户才松开 Alt：吞掉紧随其后的无参 SC_KEYMENU，避免菜单延迟弹出。
-				if lp == 0 && time.Now().UnixMilli() < entry.suppressUntil.Load() {
-					return 0
-				}
-			}
+		if wp&0xFFF0 != scKeyMenu {
+			break
+		}
+		hotkeyHooksMu.Lock()
+		entry := hotkeyHooks[hwnd]
+		hotkeyHooksMu.Unlock()
+		recording := entry != nil && entry.active.Load()
+		if recording && lp == ' ' && entry.onAccel != nil {
+			entry.onAccel(altSpaceAccelerator())
+		}
+		if swallowKeyMenu(lp, recording) {
+			return 0
 		}
 	}
 	r, _, _ := procDefSubclassProc.Call(hwnd, msg, wp, lp)
 	return r
 }
+
+// swallowKeyMenu 决定要不要吞掉 SC_KEYMENU。key 是和 Alt 一起按的字符，单按 Alt 或 F10 时是 0。
+// 这些窗口没有菜单栏，除了 Alt+空格（系统菜单），别的都只会抢走焦点或者响一声。
+func swallowKeyMenu(key uintptr, recording bool) bool { return recording || key != ' ' }
 
 func isVKDown(vk uintptr) bool {
 	r, _, _ := procGetKeyState.Call(vk)
