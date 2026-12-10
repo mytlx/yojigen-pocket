@@ -743,6 +743,26 @@ info=js('mygo.call("Extensions.Install",%s)' % json.dumps(edzip)) if os.path.exi
 check('安装“写作与代码”扩展包（三个工具）', (info or {}).get('tools')==['Markdown 笔记','代码草稿','文本对比'], info or edzip)
 show(); typed('diff'); wait(0.4); r=rows(); check('主程序里已经没有这三个工具，装了扩展才有', r[:1]==['文本对比'], r[:3])
 
+# --- 待办清单扩展
+tdinfo=js('mygo.call("Extensions.Install",%s)' % json.dumps(os.path.join(EXT,'todo-1.0.0.zip')))
+check('安装“待办清单”扩展包', (tdinfo or {}).get('tools')==['待办清单'], tdinfo)
+check('todo 打开待办清单', open_tool('todo', '!!document.querySelector("[data-quick]")'))
+tdfile=os.path.join(HOME,'data','plugins','todo-files','todo.json')
+def td_add(text):
+    efill('[data-quick]', text); wait(0.2)
+    ejs('document.querySelector("[data-quick]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));1'); wait(0.5)
+td_add('明天下午3点开会 !高 #工作')
+td=json.load(open(tdfile))['tasks'][0]
+check('一句话添加：日期、时间、优先级、标签都认出来', (td['title'],td['time'],td['priority'],td['tags'])==('开会','15:00',3,['工作']), td)
+check('提醒登记到主程序', len(json.load(open(os.path.join(HOME,'data','plugins','todo-reminders.json'))))==1)
+td_add('买牛奶'); shot('feature-todo')
+ejs('document.querySelector("[data-row] .td-box").click();1'); wait(0.5)
+check('勾选就完成', any(t.get('done') for t in json.load(open(tdfile))['tasks']))
+typed(''); open(tdfile,'w').write('{坏的')
+check('数据读不懂时停下来说明', open_tool('todo', 'document.body.innerText.includes("数据没有读出来")'))
+check('数据读不懂时不会盖掉原文件', open(tdfile).read()=='{坏的')
+typed('')
+
 # --- Markdown 笔记
 import datetime
 today=datetime.date.today().isoformat()
@@ -1370,6 +1390,7 @@ if st:
     js('document.querySelector("[data-service=youdao] .st-svc-order button").click();1', st['id']); wait(0.4)
     check('翻译服务可以调整优先级', svc()=='claude,youdao,openai,baidu', svc())
     # 在自己的设置窗口里选中一段文字，用辅助功能接口读回来（只读，不发按键）
+    js('(()=>{const b=document.querySelector("[data-service=claude] .st-svc-name");if(b.getAttribute("aria-expanded")!=="true")b.click();return 1})()', st['id']); wait(0.4)
     js('(()=>{const i=[...document.querySelectorAll(".st-input.is-mono")].find(x=>x.value);i.focus();i.select();return i.value})()', st['id']); wait(0.5)
     ax=js('mygo.call("E2E.Selection")', st['id']) or {}
     if ax.get('trusted'):
@@ -1390,7 +1411,6 @@ if st:
     goto('ocr')
     check('文字识别独立分区（无二级 Tab）', active()==['文字识别'] and '截图识别文字' in content() and not has('.st-section-tabs'), (active(), content()[:60]))
     goto('speech')
-    js('(()=>{const b=document.querySelector("[data-service=claude] .st-svc-name");if(b.getAttribute("aria-expanded")!=="true")b.click();return 1})()', st['id']); wait(0.4)
     check('语音朗读独立分区（兼容 speech 深链）', active()==['语音朗读'] and '朗读用什么声音' in content() and not has('.st-section-tabs'), (active(), content()[:60]))
     # --- 左上角设置搜索：按叶级关键词定位并高亮具体设置行
     fill('.st-sidebar-search input', 'kokoro', sid); wait(0.3)

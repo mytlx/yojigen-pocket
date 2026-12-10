@@ -1,0 +1,23 @@
+{
+  "id": "todo",
+  "name": "待办清单",
+  "version": "1.0.0",
+  "api": 3,
+  "description": "清单、分组、标签、优先级、日期提醒、重复、子任务，带日历、看板和四象限。一句话就能添加：明天下午3点开会",
+  "icon": "svg:todo",
+  "tools": [
+    {
+      "id": "todo",
+      "title": "待办清单",
+      "description": "今天要做什么：一句话添加，到点提醒",
+      "icon": "svg:todo",
+      "category": "效率工具",
+      "keywords": ["todo", "task", "db", "daiban", "待办", "任务", "清单", "提醒"],
+      "entry": "index.html",
+      "width": 1040,
+      "height": 580,
+      "matches": [{ "type": "text", "min": 1, "max": 500, "label": "添加到待办清单" }]
+    }
+  ],
+  "permissions": { "files": true, "reminders": true }
+}

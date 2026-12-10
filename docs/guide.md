@@ -462,7 +462,7 @@ internal/runner      运行和格式化代码（扩展的 runner 接口）
 auto.go              连点器和键盘宏的执行引擎
 plugins_app.go       扩展的宿主接口、悬浮窗、安装和卸载
 plugins_backend.go   扩展自带的外部进程：启动、通信、空闲回收
-extensions/          官方扩展包的源码：editors（笔记、草稿、对比）、pet（桌面宠物）、sdk（接口类型）
+extensions/          官方扩展包的源码：editors（笔记、草稿、对比）、pet（桌面宠物）、todo（待办清单）、sdk（接口类型）
 internal/tts         发音：词典单词音频、Edge 语音（含签名算法）、OpenAI 兼容接口
 services_tools.go    高级搜索、文件预览、计算器、剪贴板页、Windows 工具的服务，本地媒体服务
 services_speech.go   发音服务

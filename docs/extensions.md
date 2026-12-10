@@ -9,7 +9,34 @@
 | 桌面宠物（`pet`） | 一只可以养的 3D 小狸猫 | `pet` `宠物` |
 | 口袋直传（`peer`，API 2） | IPv6 点对点文件传输 | `peer` `直传` `传输` |
 | 超级马力欧兄弟 3（`mario3`） | NES 游戏运行窗口（商店包不含 ROM；[从游戏源码构建本地版](mario3.md)） | `mario3` `smb3` `马力欧` |
+| 待办清单（`todo`，API 3） | 清单与分组、今天 / 最近 7 天 / 日历 / 看板 / 四象限、子任务、标签、优先级、重复；一句话添加，到点提醒。见[待办清单](#待办清单) | `todo` `db` `待办` `任务` |
 | SQL 助手（`sql-toolkit`） | 四库方言 IN 拼接（保序/反查缺失）、集合比对与表格转 SQL、MyBatis 日志还原、DDL 转实体、变量收藏夹与运维速查；`.sql` / `.log` / `.csv` 等文本文件拖进窗口按内容自动分到对应页签，`⌘/Ctrl+1…5` 切页签，`⌘/Ctrl+Enter` 复制结果 | `sql` `sqlin` `mybatis` `ddl` `数据库` |
+
+### 待办清单
+
+输入 `todo` 打开；`todo 明天下午3点开会` 会把后面的话直接带进添加框，回车就加好。选中一段文字唤出主窗口，也能「添加到待办清单」。
+
+**一句话添加。** 下面这些会边输入边认出来，列在输入框下方，认错了点叉就不认：
+
+| 写法 | 例子 |
+| --- | --- |
+| 日期和时间 | `明天下午3点`、`周五`、`下周三`、`12月25日`、`月底`、`三天后`、`半小时后`、`今晚` |
+| 重复 | `每天早上8点`、`每个工作日`、`每周一、三、五`、`每月15号`、`每年3月8日`、`每隔一天` |
+| 提前提醒 | `提前10分钟提醒`、`提前一天` |
+| 优先级 | `!高` `!中` `!低`，或 `!!!` `!!` `!` |
+| 标签、清单 | `#工作`、`~清单名`（输入 `#` `~` `!` 会列出可选的） |
+
+粘贴几行文字，就是一次加几个任务。
+
+**查看：** 今天（含已过期）、最近 7 天、收集箱、全部、已完成；日历里拖动就是改期，点某一天就在那天添加；四象限按优先级分四格；每个清单可以分组，并切换成看板。清单能放进分组、换颜色、归档。
+
+**任务：** 子任务、备注、标签、四档优先级、置顶、放弃。完成重复任务时，这一次留一条记录，任务挪到下一次；拖了几天才完成，会跳过已经过去的几次。删除的任务在垃圾桶里留 30 天。
+
+**键盘：** `⌘N` / `Ctrl+N` 添加，`⌘F` / `Ctrl+F` 搜索，`↑` `↓` 选择（按住 `Shift` 多选），空格完成，回车编辑，`Alt+0…3` 改优先级，`Delete` 删除，`⌘K` / `Ctrl+K` 打开菜单，`⌘Z` / `Ctrl+Z` 撤销。
+
+**提醒**由主程序负责，待办清单没开着也会通知；点通知直接打开那个任务，可以选择 10 分钟、1 小时或明天再提醒。主程序退出期间不会通知，下次启动时补上。
+
+数据只在本机（`data/plugins/todo-files/todo.json`），不联网同步。每天第一次打开时自动备份，保留最近七份；左下角可以导出和恢复。
 
 ## 安装、停用、卸载
 
@@ -28,6 +55,7 @@
 | `plugins/<id>/` | 扩展本身 |
 | `data/plugins/<id>.json` | `storage` 存的键值 |
 | `data/plugins/<id>-files/` | 扩展的私有文件目录 |
+| `data/plugins/<id>-reminders.json` | 登记了、还没到点的定时提醒 |
 | `notes/`、`scratches/` 等 | 扩展在清单里声明的用户目录（卸载时不会删） |
 
 ## 写一个扩展
@@ -55,7 +83,6 @@ plugins/hello/
 它和内置的「颜色转换」重复，已经不再预装；目录里还有的话可以直接卸载。）
 
 要用构建工具（TypeScript、Preact、打包依赖），参考仓库里的 `extensions/`：每个子目录是一个扩展，
-| `data/plugins/<id>-reminders.json` | 登记了、还没到点的定时提醒 |
 `bun run build:ext` 会逐个构建并打成 `build/extensions/<id>-<版本>.zip`（加参数可单独打某个，如 `bun tools/build-extensions.ts editors`）。
 `extensions/sdk/pocket.ts` 是宿主接口的类型定义。
 
@@ -126,6 +153,7 @@ plugins/hello/
 | `pocket.fetch(url, options)` | 由宿主代发请求，不受跨域限制，只能访问 `permissions.fetch` 里的主机 |
 | `pocket.runner.languages / format / run / stop` | 代码草稿用的那一套运行环境 |
 | `pocket.window.*` | 悬浮窗专用：`info move ground resize dragStart dragMove setAlwaysOnTop close` |
+| `pocket.reminders.set(list)`、`pocket.reminders.list()` | 定时提醒（API 3）。`set` 每次给出全部提醒 `[{ id, at, title, body }]`（`at` 是毫秒时间戳），换掉之前登记的；已经过去的不收。宿主负责保管和到点通知，页面关着、应用重启、电脑睡眠之后都会补上（错过超过三天的不再补）。点通知会打开登记它的工具，`args.reminder` 是那条的 id |
 | `pocket.backend.call(method, ...params)`、`pocket.backend.on(fn)` | 调用扩展自带的外部进程、接收它推过来的事件 |
 | `copyText readClipboard pasteText openExternal notify hide getStorage setStorage` | 第一版的扁平接口，仍然可用 |
 
@@ -153,7 +181,6 @@ plugins/hello/
 
 协议是标准输入输出上的 JSON，一行一条：
 
-| `pocket.reminders.set(list)`、`pocket.reminders.list()` | 定时提醒（API 3）。`set` 每次给出全部提醒 `[{ id, at, title, body }]`（`at` 是毫秒时间戳），换掉之前登记的；已经过去的不收。宿主负责保管和到点通知，页面关着、应用重启、电脑睡眠之后都会补上（错过超过三天的不再补）。点通知会打开登记它的工具，`args.reminder` 是那条的 id |
 ```
 → {"id":1,"method":"sum","params":[1,2]}
 ← {"id":1,"result":3}

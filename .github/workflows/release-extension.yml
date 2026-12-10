@@ -19,6 +19,7 @@ on:
           - peer
           - pet
           - sql-toolkit
+          - todo
           - all
       changelog:
         description: "更新说明（留空则自动从 extensions/<id>/ 的 Git 提交历史提取；选 all 时请留空）"
