@@ -255,6 +255,99 @@ export function sortTreeNodes<T extends TreeNode>(nodes: T[]): T[] {
     });
 }
 
+/** 文件栏的排序：按什么排、倒过来没有、文件夹是不是放在前面。 */
+export type SortKey = "name" | "modified" | "created" | "size" | "type";
+export interface SortSpec {
+  key: SortKey;
+  /** 倒序：名称、类型是 Z→A；时间是新的在前；大小是大的在前。 */
+  desc: boolean;
+  foldersFirst: boolean;
+}
+export const DEFAULT_SORT: SortSpec = { key: "name", desc: false, foldersFirst: true };
+export const SORT_KEYS: { key: SortKey; label: string }[] = [
+  { key: "name", label: "名称" },
+  { key: "modified", label: "修改时间" },
+  { key: "created", label: "创建时间" },
+  { key: "size", label: "大小" },
+  { key: "type", label: "类型" },
+];
+
+/** 换一种排法时的默认方向：时间和大小一般想看新的、大的，名称和类型从 A 开始。 */
+export const defaultDesc = (key: SortKey) => key === "modified" || key === "created" || key === "size";
+
+/** 两个方向在菜单里怎么说。 */
+export function sortDirectionLabels(key: SortKey): { asc: string; desc: string } {
+  if (key === "modified" || key === "created") return { asc: "旧的在前", desc: "新的在前" };
+  if (key === "size") return { asc: "小的在前", desc: "大的在前" };
+  return { asc: "A → Z", desc: "Z → A" };
+}
+
+export function normalizeSort(v: unknown): SortSpec {
+  const o = (v && typeof v === "object" ? v : {}) as Partial<SortSpec>;
+  const key = SORT_KEYS.some((k) => k.key === o.key) ? (o.key as SortKey) : DEFAULT_SORT.key;
+  return { key, desc: typeof o.desc === "boolean" ? o.desc : defaultDesc(key), foldersFirst: o.foldersFirst !== false };
+}
+
+interface SortableNode extends TreeNode {
+  size?: number;
+  modified?: number;
+  created?: number;
+  children?: SortableNode[];
+}
+
+/**
+ * 按 spec 排整棵树（每一层都排）。文件夹的修改时间取它里面最新的那个（改了里面的笔记，
+ * 文件夹跟着往前），大小是里面全部文件加起来，创建时间是它自己的。比不出先后的按名称排。
+ */
+export function sortTree<T extends SortableNode>(nodes: T[], spec: SortSpec): T[] {
+  const latest = new Map<string, number>();
+  const total = new Map<string, number>();
+  const measure = (n: SortableNode): [number, number] => {
+    if (!n.isDir) return [n.modified ?? 0, n.size ?? 0];
+    let m = n.modified ?? 0;
+    let sz = 0;
+    for (const c of n.children ?? []) {
+      const [cm, cs] = measure(c);
+      m = Math.max(m, cm);
+      sz += cs;
+    }
+    latest.set(n.path, m);
+    total.set(n.path, sz);
+    return [m, sz];
+  };
+  nodes.forEach(measure);
+  const value = (n: SortableNode): number => {
+    switch (spec.key) {
+      case "modified":
+        return n.isDir ? (latest.get(n.path) ?? 0) : (n.modified ?? 0);
+      case "created":
+        return n.created ?? n.modified ?? 0;
+      case "size":
+        return n.isDir ? (total.get(n.path) ?? 0) : (n.size ?? 0);
+      default:
+        return 0;
+    }
+  };
+  const byName = (a: SortableNode, b: SortableNode) => {
+    if (a.isDir || b.isDir) return naturalCompare(a.name, b.name);
+    const [sa, ea] = splitExt(a.name);
+    const [sb, eb] = splitExt(b.name);
+    return naturalCompare(sa, sb) || naturalCompare(ea, eb);
+  };
+  const dir = spec.desc ? -1 : 1;
+  const compare = (a: SortableNode, b: SortableNode): number => {
+    if (spec.foldersFirst && a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    let c = 0;
+    if (spec.key === "name") c = byName(a, b);
+    else if (spec.key === "type") c = naturalCompare(a.isDir ? "" : splitExt(a.name)[1].toLowerCase(), b.isDir ? "" : splitExt(b.name)[1].toLowerCase());
+    else c = value(a) - value(b);
+    return c * dir || byName(a, b);
+  };
+  const walk = (list: T[]): T[] =>
+    [...list].map((n) => (n.isDir && n.children ? { ...n, children: walk(n.children as T[]) } : n)).sort(compare);
+  return walk(nodes);
+}
+
 /** 收集目标文件夹及其全部嵌套子文件夹路径。 */
 export function collectNestedDirs(tree: TreeNode[], roots: string[]): string[] {
   const rootSet = new Set(roots);

@@ -26,6 +26,11 @@ import {
   normalizePanelBounds,
   selectRange,
   sortTreeNodes,
+  sortTree,
+  DEFAULT_SORT,
+  normalizeSort,
+  defaultDesc,
+  sortDirectionLabels,
   visibleTreePaths,
 } from "../../extensions/editors/src/notes/sidebar";
 import { highlightJSON } from "../../src/features/ui";
@@ -537,5 +542,43 @@ describe("notes v6: multi-line source paragraph/fence mutual conversion & toggle
     // Inside fenced code block -> convert to math block
     const codeToMath = applySourceParagraph(asCode.insert, 6, 6, "math", { toggle: true });
     expect(codeToMath.insert).toBe("$$\nline 1\nline 2\nline 3\n$$");
+  });
+});
+
+describe("notes sidebar sorting", () => {
+  const f = (path: string, modified: number, size: number, created?: number) => ({ path, name: path.split("/").pop()!, isDir: false, modified, size, created });
+  const tree = [
+    f("b.md", 300, 10, 100),
+    f("a10.md", 100, 30, 300),
+    f("a2.txt", 200, 20, 200),
+    { path: "dir", name: "dir", isDir: true, modified: 50, size: 0, children: [f("dir/x.md", 900, 5), f("dir/y.md", 10, 50)] },
+  ];
+  const names = (list: { name: string }[]) => list.map((n) => n.name);
+
+  test("名称：文件夹在前，数字按大小排；倒序；文件夹不在前", () => {
+    expect(names(sortTree(tree, DEFAULT_SORT))).toEqual(["dir", "a2.txt", "a10.md", "b.md"]);
+    expect(names(sortTree(tree, { key: "name", desc: true, foldersFirst: true }))).toEqual(["dir", "b.md", "a10.md", "a2.txt"]);
+    expect(names(sortTree(tree, { key: "name", desc: false, foldersFirst: false }))).toEqual(["a2.txt", "a10.md", "b.md", "dir"]);
+  });
+
+  test("修改时间：文件夹取里面最新的；子文件夹里面也排", () => {
+    const out = sortTree(tree, { key: "modified", desc: true, foldersFirst: false });
+    expect(names(out)).toEqual(["dir", "b.md", "a2.txt", "a10.md"]);
+    expect(names(out[0]!.children!)).toEqual(["x.md", "y.md"]);
+    expect(names(sortTree(tree, { key: "modified", desc: false, foldersFirst: true }))).toEqual(["dir", "a10.md", "a2.txt", "b.md"]);
+  });
+
+  test("创建时间、大小、类型", () => {
+    expect(names(sortTree(tree, { key: "created", desc: true, foldersFirst: true }))).toEqual(["dir", "a10.md", "a2.txt", "b.md"]);
+    expect(names(sortTree(tree, { key: "size", desc: true, foldersFirst: false }))).toEqual(["dir", "a10.md", "a2.txt", "b.md"]);
+    expect(names(sortTree(tree, { key: "type", desc: false, foldersFirst: true }))).toEqual(["dir", "a10.md", "b.md", "a2.txt"]);
+  });
+
+  test("读回保存的设置", () => {
+    expect(normalizeSort(undefined)).toEqual(DEFAULT_SORT);
+    expect(normalizeSort({ key: "modified" })).toEqual({ key: "modified", desc: true, foldersFirst: true });
+    expect(normalizeSort({ key: "bogus", desc: true, foldersFirst: false })).toEqual({ key: "name", desc: true, foldersFirst: false });
+    expect(defaultDesc("size")).toBe(true);
+    expect(sortDirectionLabels("created")).toEqual({ asc: "旧的在前", desc: "新的在前" });
   });
 });

@@ -26,6 +26,8 @@ export interface FileNode {
   isDir: boolean;
   size: number;
   modified: number;
+  /** 创建时间（毫秒）。文件系统不记的时候没有。 */
+  created?: number;
   children?: FileNode[];
 }
 
