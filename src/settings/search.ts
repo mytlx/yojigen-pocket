@@ -31,6 +31,14 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["disable hotkeys", "pause", "game", "游戏", "屏蔽快捷键", "关闭快捷键", "暂停快捷键", "冲突", "jyqbkjj"],
   },
   {
+    id: "hotkeys:block-apps",
+    section: "hotkeys",
+    sectionTitle: "快捷键",
+    title: "屏蔽的程序",
+    focusText: "屏蔽的程序",
+    keywords: ["block apps", "process", "exclude", "game", "进程屏蔽", "屏蔽进程", "游戏", "远程桌面", "虚拟机", "不响应", "pbdcx", "jcpb"],
+  },
+  {
     id: "general:login",
     section: "general",
     sectionTitle: "通用",

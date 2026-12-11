@@ -1580,6 +1580,27 @@ if st:
     check('在设置里关掉：快捷键注册回来，托盘的勾也去掉', tray_off() is False and 'Ctrl+Alt+Shift+F12' in keys_now(), (tray_off(), keys_now()))
     goto('hotkeys')
     check('快捷键页顶上也有这个开关', '禁用全部快捷键' in content(), content()[:80])
+    # --- 屏蔽的程序：名单上的程序在前台时注销全部全局快捷键，离开前台再注册回来
+    goto('hotkeys')
+    def keys_now(): return js('mygo.call("E2E.Hotkeys")', sid) or []
+    def block_cfg(): return js('mygo.call("Settings.Get").then(v=>v.config.blockApps||[])', sid)
+    check('快捷键页有「屏蔽的程序」', '屏蔽的程序' in content(), content()[:100])
+    click_text('.st-content .st-button', '从正在运行的程序里选', sid); wait(1.0)
+    picked=js('document.querySelectorAll(".st-block-pick .st-found").length', sid) or 0
+    soft('列出正在运行的程序', picked>0, picked)
+    fill('.st-block-list .st-input', 'TestGame.exe', sid); wait(0.2)
+    js('document.querySelector(".st-block-list .st-input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter",bubbles:true,cancelable:true}));1', sid); wait(1.0)
+    check('写名字回车加进名单', block_cfg()==['TestGame.exe'] and texts('.st-block-item', sid)==['TestGame.exe'], (block_cfg(), texts('.st-block-item', sid)))
+    js('mygo.call("E2E.FakeFront","testgame.exe")', sid)
+    gone=wait_for('mygo.call("E2E.Hotkeys").then(k=>(k||[]).length===0)', 3.0, sid)
+    check('名单上的程序到了前台：快捷键全部注销（不分大小写）', gone, keys_now())
+    js('mygo.call("E2E.FakeFront","Finder")', sid)
+    back=wait_for('mygo.call("E2E.Hotkeys").then(k=>(k||[]).includes("Ctrl+Alt+Shift+F12"))', 3.0, sid)
+    check('它离开前台：快捷键注册回来', back, keys_now())
+    js('document.getAnimations().forEach(a=>a.finish());1', sid); shot('settings-block-apps', sid)
+    js('mygo.call("E2E.FakeFront","")', sid)
+    click('.st-block-item button', sid); wait(1.0)
+    check('点 × 移出名单', block_cfg()==[] and texts('.st-block-item', sid)==[], block_cfg())
     # --- 脚本命令与日志：均各自独立直达；旧的「指令与插件」跳到脚本命令
     goto('commands')
     check('旧的「指令与插件」跳到脚本命令独立分区，不再有网页插件和快捷键表', active()==['脚本命令'] and '网页插件' not in content() and '直达快捷键' not in content(), active())

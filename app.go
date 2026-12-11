@@ -106,7 +106,11 @@ type App struct {
 	registered   []string
 	// hotkeysSuspended 为真时不注册任何全局热键：设置里正在录快捷键，按下的组合要交给页面，而不是触发它。
 	hotkeysSuspended bool
-	hotkeyCapture    atomic.Bool
+	// blockedBy 是现在在前台的、屏蔽名单上的程序；不为空时不注册任何全局快捷键。
+	blockedBy     string
+	blockWatch    sync.Once
+	frontHook     atomic.Pointer[platform.App] // 端到端测试里假装前台是某个程序
+	hotkeyCapture atomic.Bool
 
 	urlMu      sync.Mutex
 	pendingURL string
@@ -723,10 +727,54 @@ func (a *App) configApplied() {
 		a.panel.SetVibrancy(material(cfg))
 	}
 	a.applyHotkeys(cfg)
+	if len(cfg.BlockApps) > 0 {
+		a.blockWatch.Do(func() { go a.watchBlockedApps() })
+	}
 	if a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff {
 		a.refreshTray(a.windowList()) // 托盘菜单里「禁用全部快捷键」的勾跟着变
 	}
 	ConfigChanged.Broadcast(a.configView())
+}
+
+// blockedApp 返回在前台的、屏蔽名单上的那一项，没有就是空。
+func (a *App) blockedApp(cfg *store.Config) string {
+	if len(cfg.BlockApps) == 0 {
+		return ""
+	}
+	var front platform.App
+	if fake := a.frontHook.Load(); fake != nil {
+		front = *fake
+	} else {
+		front = platform.FrontAppQuick()
+	}
+	for _, n := range cfg.BlockApps {
+		if platform.AppMatches(n, front) {
+			return n
+		}
+	}
+	return ""
+}
+
+// watchBlockedApps 每半秒看一眼前台是谁：屏蔽名单上的程序到了前台，就把全局快捷键全部注销，
+// 按键原样交给它（只是不响应的话，按键还是被 Pocket 吞了）；它离开前台再注册回来。
+// 名单是空的时候不去读前台。
+func (a *App) watchBlockedApps() {
+	for range time.Tick(500 * time.Millisecond) {
+		name := a.blockedApp(a.config.Get())
+		a.hotkeyMu.Lock()
+		changed := a.blockedBy != name
+		a.blockedBy = name
+		a.hotkeyMu.Unlock()
+		if !changed {
+			continue
+		}
+		if name != "" {
+			logInfo("hotkey", "%s 在前台，暂停快捷键", name)
+		} else {
+			logInfo("hotkey", "屏蔽的程序离开前台，恢复快捷键")
+		}
+		a.applyHotkeys(a.config.Get())
+	}
 }
 
 // setHotkeysOff 打开或关掉「禁用全部快捷键」：托盘菜单和设置里的开关都走这里。
@@ -783,6 +831,10 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 		logDebug("hotkey", "全部快捷键已禁用")
 		return
 	}
+	if a.blockedBy != "" {
+		logDebug("hotkey", "%s 在前台，快捷键先注销", a.blockedBy)
+		return
+	}
 	errs := map[string]string{}
 	owner := map[string]string{} // 已注册的组合键（统一写法）→ 用着它的那一项
 
@@ -796,7 +848,13 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 			errs[id] = "和「" + a.hotkeyOwnerName(first) + "」用了同一个快捷键"
 			return false
 		}
-		if err := mygo.GlobalShortcut.Register(accel, fn); err != nil {
+		if err := mygo.GlobalShortcut.Register(accel, func() {
+			// 前台刚换成屏蔽的程序、还没来得及注销的那一下：不响应。
+			if a.blockedApp(a.config.Get()) != "" {
+				return
+			}
+			fn()
+		}); err != nil {
 			errs[id] = err.Error()
 			return false
 		}

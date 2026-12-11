@@ -952,6 +952,51 @@ button.st-kbd-link:hover {
 .st-found:hover {
   background: var(--hover);
 }
+.st-found:disabled {
+  opacity: 0.5;
+}
+.st-found img {
+  flex: none;
+  object-fit: contain;
+}
+.st-block-pick {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.st-block-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.st-block-list .st-input {
+  width: 200px;
+}
+.st-block-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border-radius: 13px;
+  background: var(--well);
+  font-size: 12.5px;
+}
+.st-block-item button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+}
+.st-block-item button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 .st-found em {
   flex: 1;
   min-width: 0;

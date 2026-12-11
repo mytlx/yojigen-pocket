@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Catalog, Settings, events, type CommandTarget, type HotkeyRow } from "../mygo";
+import { X } from "lucide-preact";
+import { Catalog, Settings, events, type CommandTarget, type HotkeyRow, type RunningApp } from "../mygo";
 import { hotkeyInputOptions, normalizeHotkeyInputMode, supportsHotkeyInput } from "../shared/hotkey";
 import { Icon } from "../shared/icons";
 import { formatAccelerator } from "../shared/theme";
@@ -19,6 +20,87 @@ export function HotkeysOffRow({ config, update }: Pick<SectionProps, "config" | 
     >
       <Toggle label="禁用全部快捷键" checked={!!config.hotkeysOff} onChange={(v) => update((c) => (c.hotkeysOff = v))} />
     </Row>
+  );
+}
+
+/**
+ * 屏蔽的程序：它们在前台时 Pocket 不注册任何全局快捷键，按键原样交给它们。
+ * 可以从正在运行的程序里挑，也可以直接写名字（macOS 写程序名，Windows 写进程名）。
+ */
+function BlockApps({ config, update, info }: Pick<SectionProps, "config" | "update" | "info">) {
+  const [picking, setPicking] = useState(false);
+  const [running, setRunning] = useState<RunningApp[]>([]);
+  const [name, setName] = useState("");
+  const list = config.blockApps ?? [];
+  const has = (n: string) => list.some((x) => x.toLowerCase() === n.trim().toLowerCase());
+  const add = (n: string) => {
+    n = n.trim();
+    if (n && !has(n)) update((c) => (c.blockApps = [...(c.blockApps ?? []), n]));
+  };
+  const remove = (n: string) => update((c) => (c.blockApps = (c.blockApps ?? []).filter((x) => x !== n)));
+  const win = info.platform === "windows";
+  return (
+    <Section
+      title="屏蔽的程序"
+      description="这些程序在前台时，Pocket 不响应唤出和任何快捷键，按键原样交给它们。适合游戏、远程桌面、虚拟机，或者快捷键和 Pocket 冲突的软件。"
+      actions={
+        <Button
+          primary={picking}
+          onClick={() => {
+            if (!picking) void Settings.runningApps().then((r) => setRunning(r ?? []));
+            setPicking(!picking);
+          }}
+        >
+          {picking ? "收起" : "从正在运行的程序里选"}
+        </Button>
+      }
+    >
+      {picking && (
+        <div class="st-add st-block-pick">
+          {running.length === 0 && <div class="st-empty">没有读到正在运行的程序，可以在下面直接写名字。</div>}
+          {running.map((a) => (
+            <button class="st-found" key={a.path} disabled={has(a.name)} onClick={() => add(a.name)}>
+              <img src={a.icon} width={20} height={20} alt="" />
+              <span>{a.name}</span>
+              <em>{has(a.name) ? "已加入" : a.path}</em>
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="st-block-list">
+        {list.map((n) => (
+          <span class="st-block-item" key={n}>
+            {n}
+            <button type="button" aria-label={`不再屏蔽${n}`} title="移除" onClick={() => remove(n)}>
+              <X size={12} strokeWidth={2.2} />
+            </button>
+          </span>
+        ))}
+        <input
+          class="st-input"
+          value={name}
+          placeholder={win ? "进程名，例如 game.exe" : "程序名，例如 Steam"}
+          spellcheck={false}
+          autocomplete="off"
+          onInput={(e) => setName((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.isComposing) {
+              add(name);
+              setName("");
+            }
+          }}
+        />
+        <Button
+          onClick={() => {
+            add(name);
+            setName("");
+          }}
+          disabled={!name.trim() || has(name)}
+        >
+          添加
+        </Button>
+      </div>
+    </Section>
   );
 }
 
@@ -235,6 +317,8 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
           <div class="st-empty">还没有绑定直达快捷键。点右上角「添加」，或在主窗口选中一项后按动作面板里的「设置快捷键…」。</div>
         )}
       </Section>
+
+      <BlockApps config={config} update={update} info={info} />
 
       <Section title="窗口内按键" description="只在 Pocket 自己的窗口里有用，不占全局快捷键。">
         <Row label="分离成独立窗口" description="在功能页里按下，把它拆成一个独立窗口（会出现在任务栏 / 程序坞里）">

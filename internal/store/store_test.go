@@ -253,3 +253,13 @@ func TestWebPresetsForOldConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockAppsNormalize(t *testing.T) {
+	c, err := ParseConfig([]byte(`{"blockApps":[" Steam ","steam","","game.exe"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(c.BlockApps, []string{"Steam", "game.exe"}) {
+		t.Errorf("去掉空白和重复（不分大小写）：%q", c.BlockApps)
+	}
+}

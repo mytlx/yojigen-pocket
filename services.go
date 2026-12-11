@@ -281,6 +281,26 @@ func (s *Settings) Reset() (ConfigView, error) {
 	return s.Save(*store.DefaultConfig())
 }
 
+// RunningApp 是一个正在运行的程序，设置里挑屏蔽的程序时列出来。
+type RunningApp struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Icon string `json:"icon"`
+}
+
+// RunningApps 列出正在运行的程序（有窗口的那些），不含 Pocket 自己。
+func (s *Settings) RunningApps() []RunningApp {
+	self, _ := os.Executable()
+	out := []RunningApp{}
+	for _, app := range platform.RunningApps() {
+		if self != "" && app.Path != "" && strings.HasPrefix(self, app.Path) {
+			continue // Windows 上是同一个 exe，macOS 上 exe 在这个 .app 里面
+		}
+		out = append(out, RunningApp{Name: app.Name, Path: app.Path, Icon: iconURL("file", app.Path)})
+	}
+	return out
+}
+
 // SetOpenAtLogin 设置开机启动。
 func (s *Settings) SetOpenAtLogin(open bool) error { return mygo.App.SetOpenAtLogin(open) }
 

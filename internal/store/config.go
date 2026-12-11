@@ -307,7 +307,10 @@ type Config struct {
 	DebugLogging      bool   `json:"debugLogging"`      // 额外记录调试信息
 	Hotkey            string `json:"hotkey"`
 	// HotkeysOff 为真时一个全局快捷键都不注册（唤出、直达、老板键……），从托盘图标打开。
-	HotkeysOff      bool              `json:"hotkeysOff,omitempty"`
+	HotkeysOff bool `json:"hotkeysOff,omitempty"`
+	// BlockApps 是屏蔽的程序：它们在前台时不注册任何全局快捷键，按键原样交给它们。
+	// 写程序名（Steam）或进程名（game.exe）。
+	BlockApps       []string          `json:"blockApps,omitempty"`
 	HideOnBlur      bool              `json:"hideOnBlur"`
 	RememberSeconds int               `json:"rememberSeconds"` // 再次唤出时保留上次输入的秒数
 	AutoFillSeconds int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
@@ -524,6 +527,14 @@ func (c *Config) Normalize() {
 	if c.Interpreters == nil {
 		c.Interpreters = map[string]string{}
 	}
+	var blocks []string
+	for _, n := range c.BlockApps {
+		n = strings.TrimSpace(n)
+		if n != "" && !slices.ContainsFunc(blocks, func(x string) bool { return strings.EqualFold(x, n) }) {
+			blocks = append(blocks, n)
+		}
+	}
+	c.BlockApps = blocks
 	if c.URIAllowlist == nil {
 		c.URIAllowlist = []string{}
 	}

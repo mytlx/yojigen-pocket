@@ -273,6 +273,7 @@ export interface Config {
   debugLogging: boolean;
   hotkey: string;
   hotkeysOff?: boolean;
+  blockApps?: string[];
   hideOnBlur: boolean;
   rememberSeconds: number;
   autoFillSeconds: number;
@@ -937,6 +938,13 @@ export interface Root {
   words?: string[];
 }
 
+/** RunningApp 是一个正在运行的程序，设置里挑屏蔽的程序时列出来。 */
+export interface RunningApp {
+  name: string;
+  path: string;
+  icon: string;
+}
+
 export interface Scheme {
   id: string;
   name: string;
@@ -1369,6 +1377,8 @@ export const Settings = {
   resolveCommands: bind<[string[]], CommandTarget[]>("Settings.ResolveCommands", (ids: string[]) => [ids]),
   /** Reveal 在文件管理器中显示。 */
   reveal: bind<[string], void>("Settings.Reveal", (path: string) => [path]),
+  /** RunningApps 列出正在运行的程序（有窗口的那些），不含 Pocket 自己。 */
+  runningApps: bind<[], RunningApp[]>("Settings.RunningApps", () => []),
   /** Save 保存配置并立即生效。 */
   save: bind<[Config], ConfigView>("Settings.Save", (cfg: Config) => [cfg]),
   /** SaveSnippet 新建或更新文本片段。 */

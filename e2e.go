@@ -365,6 +365,15 @@ func (e *E2E) ClickTray(label string) bool {
 	return true
 }
 
+// FakeFront 让屏蔽名单当作前台是这个程序；空字符串恢复成读真的前台。
+func (e *E2E) FakeFront(name string) {
+	if name == "" {
+		e.a.frontHook.Store(nil)
+		return
+	}
+	e.a.frontHook.Store(&platform.App{Name: name})
+}
+
 // Hotkeys 返回现在注册着的全局快捷键。
 func (e *E2E) Hotkeys() []string {
 	e.a.hotkeyMu.Lock()
