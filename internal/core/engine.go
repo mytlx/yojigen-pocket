@@ -479,7 +479,7 @@ const homeSize = 16
 func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
 	var out []Item
-	add := func(en store.Entry, pinned bool) {
+	add := func(en store.Entry, pinned, used bool) {
 		if seen[en.ID] || len(out) >= homeSize || e.off(cfg, en.ID) {
 			return
 		}
@@ -489,21 +489,41 @@ func (e *Engine) home(cfg *store.Config) []Item {
 		}
 		seen[en.ID] = true
 		it.Pinned = pinned
-		out = append(out, e.decorate(cfg, it))
+		it = e.decorate(cfg, it)
+		if used {
+			it.Actions = withForget(it.Actions, en.ID)
+		}
+		out = append(out, it)
 	}
 	for _, en := range e.usage.Pins() {
-		add(en, true)
+		add(en, true, false)
 	}
 	for _, en := range e.usage.Top(homeSize*2, cfg.HalfLifeDays) {
-		add(en, false)
+		add(en, false, true)
 	}
 	// 第一次使用时给一组常用入口，不至于空荡荡。
 	if len(out) < 8 {
 		for _, id := range []string{"scope:clipboard", "self:settings", "self:new-command", "self:open-home", "scope:snippets"} {
-			add(store.Entry{ID: id}, false)
+			add(store.Entry{ID: id}, false, false)
 		}
 	}
 	return out
+}
+
+// withForget 给首页上「常用」的那几项加一个「从常用中移除」，放在「固定到首页」后面：
+// 删掉它的使用记录，首页上就不再出现，搜索时也不再因为用得多而排前面。再用到它会重新记。
+func withForget(actions []Action, id string) []Action {
+	forget := Action{Type: ActionFunc, Title: "从常用中移除", KeepOpen: true, Fn: func(_ context.Context, r *Run) error {
+		r.Engine.usage.Forget(id)
+		r.Toast("已从常用中移除")
+		r.Refresh()
+		return nil
+	}}
+	at := slices.IndexFunc(actions, func(a Action) bool { return a.Title == "固定到首页" })
+	if at < 0 {
+		return append(actions, forget)
+	}
+	return slices.Insert(slices.Clone(actions), at+1, forget)
 }
 
 // resolve 按 ID 找回结果项：先查注册表，再问数据源。

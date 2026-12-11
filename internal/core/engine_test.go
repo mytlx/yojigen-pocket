@@ -402,3 +402,46 @@ func TestMultiplePrefixes(t *testing.T) {
 		t.Errorf("字母前缀后面没有空格时不算前缀：%v", got)
 	}
 }
+
+// 首页上常用的那几项可以「从常用中移除」：删掉使用记录，首页上就没有了；固定的和默认入口没有这一项。
+func TestHomeForget(t *testing.T) {
+	apps := &fakeProvider{id: "apps", items: []string{"Calculator", "Chrome"}}
+	e, _, _ := newEngine(t, apps)
+	ctx := context.Background()
+	for _, id := range []string{"apps:Calculator", "apps:Chrome"} {
+		titles(e, t, QueryRequest{Text: "c"})
+		if err := e.Execute(ctx, ExecRequest{Item: id, Query: "c"}, func(ExecEvent) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.usage.TogglePin(store.Entry{ID: "apps:Chrome", Title: "Chrome"})
+	home := func() []Item {
+		var last Batch
+		if err := e.Query(ctx, QueryRequest{}, func(b Batch) error { last = b; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return last.Items
+	}
+	forgetAt := func(it Item) int {
+		return slices.IndexFunc(it.Actions, func(a Action) bool { return a.Title == "从常用中移除" })
+	}
+	items := home()
+	calc := slices.IndexFunc(items, func(it Item) bool { return it.ID == "apps:Calculator" })
+	chrome := slices.IndexFunc(items, func(it Item) bool { return it.ID == "apps:Chrome" })
+	if calc < 0 || chrome < 0 {
+		t.Fatalf("首页应有这两项：%v", items)
+	}
+	if forgetAt(items[chrome]) >= 0 {
+		t.Error("固定的不该有「从常用中移除」")
+	}
+	i := forgetAt(items[calc])
+	if i < 0 || items[calc].Actions[i-1].Title != "固定到首页" {
+		t.Fatalf("常用的应有「从常用中移除」，跟在「固定到首页」后面：%+v", items[calc].Actions)
+	}
+	if err := e.Execute(ctx, ExecRequest{Item: "apps:Calculator", Action: i}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(home(), func(it Item) bool { return it.ID == "apps:Calculator" }) {
+		t.Error("移除后首页上不该再有它")
+	}
+}
