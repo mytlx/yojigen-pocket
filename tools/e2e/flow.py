@@ -515,6 +515,54 @@ js('mygo.call("E2E.PickMenu",%s)' % json.dumps(m[0]['label'] if m else '')); rcl
 check('在菜单里选第一项：和回车一样打开', js('!!document.querySelector(".pk-feature")'), m[:1])
 press('Escape'); wait(0.3); typed('')
 
+# --- 首页固定的图标可以拖动排序（合成的鼠标事件，不动真实的鼠标）
+def pin_first(q, w=0.6):
+    typed(q); wait(w); press('p', metaKey=True, shiftKey=True); wait(0.4)
+pinned_tiles=lambda: js('[...document.querySelectorAll(".pk-tile")].filter(t=>t.querySelector(".pk-tile-pin")).map(t=>t.querySelector(".pk-tile-title").innerText)') or []
+all_tiles=lambda: texts('.pk-tile-title')
+def drag_begin(i, j):
+    """按住第 i 个图标拖到第 j 个上面，先不松手。返回是否进入了拖动状态。"""
+    return js('''(async()=>{const ts=[...document.querySelectorAll(".pk-tile")];const a=ts[%d].getBoundingClientRect(),b=ts[%d].getBoundingClientRect();
+const ev=(t,type,x,y)=>t.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y}));
+const x0=a.left+a.width/2,y0=a.top+a.height/2,x1=b.left+b.width/2,y1=b.top+b.height/2;window.__drop=[x1,y1];
+ev(ts[%d],"mousedown",x0,y0);
+for(let k=1;k<=8;k++){const x=x0+(x1-x0)*k/8,y=y0+(y1-y0)*k/8;ev(document.elementFromPoint(x,y)||document.body,"mousemove",x,y);await new Promise(r=>setTimeout(r,20));}
+return !!document.querySelector(".pk-home.is-dragging")})()''' % (i, j, i))
+def drag_end(click=True):
+    js('''(async()=>{const [x,y]=window.__drop;const t=document.elementFromPoint(x,y)||document.body;
+const ev=(type)=>t.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y}));
+ev("mouseup");if(%s)ev("click");await new Promise(r=>setTimeout(r,350));return 1})()''' % ('true' if click else 'false'))
+typed(''); wait(0.3)
+before_pins=pinned_tiles()
+pin_first('uuid'); pin_first('json', 1.5); typed(''); wait(0.4)
+pins=pinned_tiles(); size0=js('[innerWidth,innerHeight]')
+check('固定了三个图标，排在首页最前面', len(pins)==3 and all_tiles()[:3]==pins and js('document.querySelectorAll(".pk-tile.is-movable").length')==3, (pins, all_tiles()[:5]))
+if len(pins)==3:
+    lifted=drag_begin(2, 0); wait(0.2); shot('home-drag')
+    check('拖动中：拿起来的图标浮在上面，别的让开位置', lifted and text_of('.pk-tile.is-dragged .pk-tile-title')==pins[2] and pinned_tiles()==[pins[2],pins[0],pins[1]], (lifted, pinned_tiles()))
+    drag_end()
+    want=[pins[2],pins[0],pins[1]]
+    check('松手后换好位置，选中拖的那个，没有打开它', pinned_tiles()==want and text_of('.pk-tile.is-selected .pk-tile-title')==pins[2] and js('!document.querySelector(".pk-feature")') and visible(), (pinned_tiles(), text_of('.pk-tile.is-selected .pk-tile-title')))
+    check('拖动时窗口大小不变', js('[innerWidth,innerHeight]')==size0, (size0, js('[innerWidth,innerHeight]')))
+    typed('a'); wait(0.3); typed(''); wait(0.4)
+    check('重新打开首页还是新的顺序', pinned_tiles()==want, pinned_tiles())
+    wait(1.0); saved=[p['title'] for p in json.load(open(os.path.join(HOME,'data','usage.json'))).get('pins',[])]
+    check('顺序存进了使用记录', [t for t in saved if t in want]==want, saved)
+    # Esc 取消
+    drag_begin(0, 2); js('(()=>{const t=document.activeElement&&document.activeElement!==document.body?document.activeElement:document.querySelector(".pk-panel");t.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true,cancelable:true}));return 1})()')
+    check('拖动时按 Esc 取消，主窗口不收起', pinned_tiles()==want and visible() and js('!document.querySelector(".pk-home.is-dragging")'), (pinned_tiles(), visible()))
+    drag_end(); check('取消后再松手，也不会打开图标', pinned_tiles()==want and js('!document.querySelector(".pk-feature")'), (pinned_tiles(), text_of('.pk-view-title')))
+    # 没固定的拖不动
+    order=all_tiles()
+    if len(order)>4:
+        moved=drag_begin(4, 0); drag_end(click=False)
+        check('没固定的图标拖不动', not moved and all_tiles()==order, (moved, all_tiles()[:6]))
+        # 拖到常用的上面：放到最后一个固定的位置
+        drag_begin(0, len(order)-1); drag_end()
+        check('拖到常用的图标上面：放在固定的最后', pinned_tiles()==[pins[0],pins[1],pins[2]] and all_tiles()[3:]==order[3:], (pinned_tiles(), all_tiles()[:6]))
+pin_first('uuid'); pin_first('json', 1.5); typed(''); wait(0.4)
+check('取消固定后恢复原样', pinned_tiles()==before_pins, (before_pins, pinned_tiles()))
+
 # --- 排序和中文应用名
 if os.path.exists('/Applications/WeChat.app'):
     typed('weixin'); wait(0.5); r=rows(); check('weixin 第一个是微信', r[:1] in (['微信'],['WeChat']), r[:4])

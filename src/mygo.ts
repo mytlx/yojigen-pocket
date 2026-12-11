@@ -1283,6 +1283,8 @@ export const Launcher = {
   popupMenu: bind<[MenuEntry[], number, number], number>("Launcher.PopupMenu", (entries: MenuEntry[], x: number, y: number) => [entries, x, y]),
   /** Query 执行一次查询，结果分批推送。新查询会取消上一次。 */
   query: bind<[QueryRequest, Channel<Batch>], void>("Launcher.Query", (req: QueryRequest, out: Channel<Batch>) => [req, out]),
+  /** ReorderPins 按首页上拖好的顺序保存固定的几项。 */
+  reorderPins: bind<[string[]], void>("Launcher.ReorderPins", (ids: string[]) => [ids]),
   /** Resize 让主窗口跟随页面内容的大小。 */
   resize: bind<[number, number], void>("Launcher.Resize", (width: number, height: number) => [width, height]),
   /** SetInTool 记录主窗口当前是否停留在工具页面或命令作用域中（隐藏后不自动重置）。 */

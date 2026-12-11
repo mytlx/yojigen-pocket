@@ -174,6 +174,36 @@ func (u *Usage) TogglePin(snapshot Entry) bool {
 	return true
 }
 
+// ReorderPins 按 ids 的顺序重排这几项置顶：它们换着坐原来那几个位置，
+// 不在 ids 里的（比如停用了、首页上看不到的）留在原处。不认识的 ID 忽略。
+func (u *Usage) ReorderPins(ids []string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	byID := map[string]*Entry{}
+	for _, p := range u.data.Pins {
+		byID[p.ID] = p
+	}
+	var order []*Entry
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if p := byID[id]; p != nil && !seen[id] {
+			seen[id] = true
+			order = append(order, p)
+		}
+	}
+	if len(order) < 2 {
+		return
+	}
+	next := 0
+	for i, p := range u.data.Pins {
+		if seen[p.ID] {
+			u.data.Pins[i] = order[next]
+			next++
+		}
+	}
+	u.scheduleSave()
+}
+
 // Forget 删除一项的使用记录（不影响置顶）。
 func (u *Usage) Forget(id string) {
 	u.mu.Lock()

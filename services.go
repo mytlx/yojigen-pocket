@@ -209,6 +209,9 @@ func (l *Launcher) PopupMenu(ctx context.Context, entries []MenuEntry, x, y int)
 	return l.a.popupMenu(mygo.CallerWindow(ctx), entries, x, y)
 }
 
+// ReorderPins 按首页上拖好的顺序保存固定的几项。
+func (l *Launcher) ReorderPins(ids []string) { l.a.usage.ReorderPins(ids) }
+
 // Resize 让主窗口跟随页面内容的大小。
 func (l *Launcher) Resize(width, height int) { l.a.resizePanel(width, height) }
 

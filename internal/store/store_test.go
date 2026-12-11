@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -142,5 +143,40 @@ func TestOldBossKey(t *testing.T) {
 	cfg.Reader.BossKey = ""
 	if cfg.Normalize(); cfg.Reader.BossKey != "" {
 		t.Errorf("清掉的老板键又回来了：%q", cfg.Reader.BossKey)
+	}
+}
+
+func TestUsageReorderPins(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "usage.json")
+	u := NewUsage(p)
+	for _, id := range []string{"a", "b", "c", "d"} {
+		u.TogglePin(Entry{ID: id})
+	}
+	ids := func(u *Usage) string {
+		var out []string
+		for _, e := range u.Pins() {
+			out = append(out, e.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	u.ReorderPins([]string{"c", "a", "b", "d"})
+	if got := ids(u); got != "c,a,b,d" {
+		t.Errorf("整体重排：%s", got)
+	}
+	// b 停用了，首页上看不到：只排看得到的三项，b 留在原来的位置。
+	u.ReorderPins([]string{"d", "c", "a"})
+	if got := ids(u); got != "d,c,b,a" {
+		t.Errorf("看不到的留在原处：%s", got)
+	}
+	u.ReorderPins([]string{"x", "a", "a"})
+	u.ReorderPins(nil)
+	if got := ids(u); got != "d,c,b,a" {
+		t.Errorf("不认识的 ID 和只有一项时不动：%s", got)
+	}
+	if err := u.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(NewUsage(p)); got != "d,c,b,a" {
+		t.Errorf("重启后保留顺序：%s", got)
 	}
 }

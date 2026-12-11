@@ -335,6 +335,17 @@ export function App() {
     userMoved.current = true;
   }, [batch.items]);
 
+  // 首页拖动了固定的图标：先在页面上换好，再存下来。选中的跟着拖的那个走。
+  const reorderPins = useCallback(
+    (list: Item[], index: number) => {
+      setBatch((prev) => ({ ...prev, items: list }));
+      setSelected(index);
+      selectedId.current = list[index]?.id ?? null;
+      Launcher.reorderPins(list.filter((it) => it.pinned).map((it) => it.id)).catch((err) => showToast(errorText(err), true));
+    },
+    [showToast],
+  );
+
   // 右键弹系统菜单：它可以伸到窗口外面，主窗口不用为了放下菜单变高。
   // ⌘K 的动作面板带筛选，仍画在窗口里。
   const popupActions = useCallback(
@@ -786,6 +797,7 @@ export function App() {
             onSelect={select}
             onRun={(i) => execute(items[i]!.id, 0)}
             onActions={popupActions}
+            onReorder={reorderPins}
             modHeld={modHeld}
             indexLabel={keys.index}
           />
