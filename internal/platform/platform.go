@@ -18,6 +18,7 @@ var ErrUnsupported = errors.New("当前系统不支持")
 type App struct {
 	Name  string
 	Title string
+	Path  string // 程序的位置（macOS 是 .app，Windows 是 .exe），用来显示它的图标
 }
 
 // LookFirst 返回第一个能找到的可执行文件。

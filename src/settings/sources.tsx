@@ -201,7 +201,7 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
             onChange={(v) => update((x) => (x.clipboard.ignoreApps = v.split(/[,，]/).map((s) => s.trim()).filter(Boolean)))}
           />
         </Row>
-          <Row label="清空历史" description="固定的内容会保留">
+          <Row label="清空历史" description="置顶的内容会保留">
             <Button danger onClick={() => void Settings.clearClipboard()}>清空</Button>
           </Row>
         </Section>

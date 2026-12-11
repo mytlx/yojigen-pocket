@@ -362,12 +362,19 @@ func (c *Calc) Clear() { c.a.calcHistory.clear() }
 // Clips 是剪贴板页的服务。
 type Clips struct{ a *App }
 
-// List 列出历史。kind：空 | text | image | files。
+// List 列出历史。kind：空 | pinned | text | image | files。
 func (c *Clips) List(query, kind string) []providers.ClipView {
 	list := c.a.clipboard.Entries(query, kind, 500)
 	for i := range list {
-		if list[i].Image != "" {
-			list[i].Image = c.a.engine.NormalizeIcon("image:" + list[i].Image)
+		if p := list[i].Image; p != "" {
+			list[i].Image = iconURL("image", p)
+			list[i].Thumb = iconURL("thumb", p)
+		}
+		if list[i].AppPath != "" {
+			list[i].AppIcon = iconURL("file", list[i].AppPath)
+		}
+		for _, f := range list[i].Files[:min(len(list[i].Files), 3)] {
+			list[i].FileIcons = append(list[i].FileIcons, iconURL("file", f))
 		}
 	}
 	return list
@@ -413,14 +420,51 @@ func (c *Clips) Text(id string) string {
 	return e.Text
 }
 
-// TogglePin 固定或取消固定。
+// TogglePin 置顶或取消置顶。
 func (c *Clips) TogglePin(id string) { c.a.clipboard.TogglePin(id) }
 
 // Remove 删除一条。
 func (c *Clips) Remove(id string) { c.a.clipboard.Remove(id) }
 
-// Clear 清空历史（固定的保留）。
+// Clear 清空历史（置顶的保留）。
 func (c *Clips) Clear() { c.a.clipboard.Clear() }
+
+// ImageFile 返回一张图片存在哪里（交给文字识别）。
+func (c *Clips) ImageFile(id string) string {
+	e, _ := c.a.clipboard.Entry(id)
+	return e.Image
+}
+
+// Reveal 在文件夹里显示这一条的文件（文件取第一个）。
+func (c *Clips) Reveal(id string) {
+	if e, ok := c.a.clipboard.Entry(id); ok && len(e.Files) > 0 {
+		c.a.host.HidePanel()
+		mygo.Shell.ShowItemInFolder(e.Files[0])
+	}
+}
+
+// SaveImage 把一张图片另存到别处。返回存到了哪里，取消时是空字符串。
+func (c *Clips) SaveImage(ctx context.Context, id string) (string, error) {
+	e, ok := c.a.clipboard.Entry(id)
+	if !ok || e.Image == "" {
+		return "", errors.New("这条记录已经不在了")
+	}
+	c.a.blurPaused.Store(true)
+	defer c.a.blurPaused.Store(false)
+	dir, _ := mygo.App.Path(mygo.PathPictures)
+	dst, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent: mygo.CallerWindow(ctx), Title: "保存图片", DefaultPath: filepath.Join(dir, "图片 "+e.Time.Format("2006-01-02 15.04.05")+".png"),
+		Filters: []mygo.FileFilter{{Name: "PNG 图片", Extensions: []string{"png"}}},
+	})
+	if err != nil || dst == "" {
+		return "", err
+	}
+	data, err := os.ReadFile(e.Image)
+	if err != nil {
+		return "", err
+	}
+	return dst, store.WriteFileAtomic(dst, data)
+}
 
 // --- Windows 工具 ---
 

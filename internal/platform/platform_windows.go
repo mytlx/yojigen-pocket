@@ -157,7 +157,8 @@ func FrontApp() App {
 		if h != 0 {
 			size := uint32(len(buf))
 			if ok, _, _ := procQueryFullProcessImageNameW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); ok != 0 {
-				app.Name = filepath.Base(syscall.UTF16ToString(buf[:size]))
+				app.Path = syscall.UTF16ToString(buf[:size])
+				app.Name = filepath.Base(app.Path)
 			}
 			procCloseHandle.Call(h)
 		}

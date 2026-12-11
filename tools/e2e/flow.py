@@ -559,9 +559,9 @@ open_feature('calc'); check('输入 calc 打开计算器页', js('!!document.que
 # --- 剪贴板页
 typed('剪贴板'); r=rows(); check('剪贴板历史只有一条入口', r.count('剪贴板历史')==1 and r[0]=='剪贴板历史', r[:4])
 press('Enter'); wait(0.7)
-check('回车打开剪贴板页面', js('!!document.querySelector(".fx-clip")') and len(texts('.fx-clip-row'))>0, texts('.fx-clip-label')[:3])
-fill('.fx-clip .fx-search-input', '42'); wait(0.5)
-check('剪贴板页里搜索', '42' in texts('.fx-clip-label'), texts('.fx-clip-label')[:4])
+check('回车打开剪贴板页面', js('!!document.querySelector(".cb")') and len(texts('.cb-card'))>0, texts('.cb-body')[:3])
+fill('.cb .fx-search-input', '42'); wait(0.5)
+check('剪贴板页里搜索', '42' in texts('.cb-body'), texts('.cb-body')[:4])
 shot('feature-clipboard'); press('Escape'); wait(0.2)
 
 # --- Windows 工具（测试构建里在 macOS 上也显示）
@@ -645,7 +645,7 @@ typed('')
 js('mygo.call("Catalog.Detach","module:clipboard")'); wait(1.6)
 w=window_by('f=clipboard'); check('剪贴板历史可以开成独立窗口', w is not None)
 if w:
-    check('独立窗口里是剪贴板页', wait_for('!!document.querySelector(".fx-clip")', 4, w['id']))
+    check('独立窗口里是剪贴板页', wait_for('!!document.querySelector(".cb")', 4, w['id']))
     close_window(w)
 js('mygo.call("Catalog.Detach","module:files")'); wait(1.6)
 w=window_by('f=find'); check('文件搜索可以开成独立窗口', w is not None)
@@ -700,7 +700,7 @@ st_=js('(()=>{const l=document.querySelector(".fx-tool-list");const s=getCompute
 check('Windows 工具的列表可以滚动', st_ and st_['o']=='auto' and st_['more'], st_)
 press('Escape'); wait(0.2)
 typed('剪贴板'); press('Enter'); wait(0.6)
-check('剪贴板的列表可以滚动', js('getComputedStyle(document.querySelector(".fx-clip-list")).overflowY')=='auto')
+check('剪贴板的列表可以滚动', js('getComputedStyle(document.querySelector(".cb-scroll")).overflowY')=='auto')
 press('Escape'); wait(0.2)
 
 # --- 命令行打开全局搜索后，也不能压在应用前面

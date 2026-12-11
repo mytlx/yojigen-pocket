@@ -219,10 +219,16 @@ export interface ClipView {
   label: string;
   text?: string;
   image?: string;
+  thumb?: string;
+  w?: number;
+  h?: number;
   files?: string[];
+  fileIcons?: string[];
   size?: string;
   chars?: number;
+  lines?: number;
   app?: string;
+  appIcon?: string;
   time: number;
   when: string;
   pinned?: boolean;
@@ -1647,19 +1653,25 @@ export const Calc = {
 
 /** Clips 是剪贴板页的服务。 */
 export const Clips = {
-  /** Clear 清空历史（固定的保留）。 */
+  /** Clear 清空历史（置顶的保留）。 */
   clear: bind<[], void>("Clips.Clear", () => []),
   /** Copy 把一条放回剪贴板。 */
   copy: bind<[string], void>("Clips.Copy", (id: string) => [id]),
-  /** List 列出历史。kind：空 | text | image | files。 */
+  /** ImageFile 返回一张图片存在哪里（交给文字识别）。 */
+  imageFile: bind<[string], string>("Clips.ImageFile", (id: string) => [id]),
+  /** List 列出历史。kind：空 | pinned | text | image | files。 */
   list: bind<[string, string], ClipView[]>("Clips.List", (query: string, kind: string) => [query, kind]),
   /** Paste 把一条粘贴到之前的窗口：主窗口里会先收起自己；独立窗口里只是复制（它不知道该贴到哪）。 */
   paste: bind<[string], boolean>("Clips.Paste", (id: string) => [id]),
   /** Remove 删除一条。 */
   remove: bind<[string], void>("Clips.Remove", (id: string) => [id]),
+  /** Reveal 在文件夹里显示这一条的文件（文件取第一个）。 */
+  reveal: bind<[string], void>("Clips.Reveal", (id: string) => [id]),
+  /** SaveImage 把一张图片另存到别处。返回存到了哪里，取消时是空字符串。 */
+  saveImage: bind<[string], string>("Clips.SaveImage", (id: string) => [id]),
   /** Text 返回一条文字记录的完整内容。 */
   text: bind<[string], string>("Clips.Text", (id: string) => [id]),
-  /** TogglePin 固定或取消固定。 */
+  /** TogglePin 置顶或取消置顶。 */
   togglePin: bind<[string], void>("Clips.TogglePin", (id: string) => [id]),
 } as const;
 
