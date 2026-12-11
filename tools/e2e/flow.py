@@ -429,7 +429,8 @@ press('Enter'); wait(0.6)
 check('进入功能后，带入的文字自动填进去', js('document.querySelector(".pk-feature textarea")?.value')=='report-final.pdf')
 press('Escape'); wait(0.3); check('返回后块还在', chip()=='report-final.pdf')
 typed('md5'); r=rows(); check('块后面输入 md5：直接算出结果，其次是哈希面板', len(r)>=2 and len(r[0])==32 and r[1]=='哈希计算', r[:3])
-typed('gh'); r=rows(); check('块后面输入搜索引擎关键词', any('GitHub' in x and 'report-final.pdf' in x for x in r), r[:3])
+# 默认开着的只有搜索引擎（GitHub 这些要在设置里打开），用百度试。
+typed('bd'); r=rows(); check('块后面输入搜索引擎关键词', any('百度' in x and 'report-final.pdf' in x for x in r), r[:3])
 typed(''); wait(0.3); press('Backspace'); wait(0.5)
 check('退格把块变回可以编辑的文字', chip()=='' and js('document.querySelector(".pk-input").value')=='report-final.pdf', (chip(), js('document.querySelector(".pk-input").value')))
 # 带入的文字照常参与识别：是应用名时能直接找到应用
