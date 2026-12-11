@@ -10,6 +10,9 @@ import (
 
 func nativeSearch(context.Context, string, *store.Config, int) ([]string, bool) { return nil, false }
 
+// EverythingCandidates 只在 Windows 上有意义。
+func EverythingCandidates() []string { return nil }
+
 // EverythingStatus 只在 Windows 上有意义。
 func EverythingStatus(*store.Config) (string, bool) { return "", false }
 

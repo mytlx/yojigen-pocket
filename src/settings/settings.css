@@ -1216,3 +1216,111 @@ button.st-kbd-link:hover {
 :root[data-theme="dark"] .st-warn-text {
   color: #ffc56b;
 }
+
+/* --- 路径框：能写、能从找到的程序里选、能浏览 --- */
+.st-card:has(.st-combo.is-open) {
+  overflow: visible;
+}
+.st-combo {
+  position: relative;
+  flex: none;
+}
+.st-combo-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.st-combo-field .st-input {
+  flex: 1;
+  min-width: 0;
+}
+.st-combo-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+}
+.st-combo-btn:hover,
+.st-combo.is-open .st-combo-btn:first-of-type {
+  background: var(--hover);
+  color: var(--text);
+}
+.st-combo-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  width: max(100%, 420px);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  background: #ffffff; /* 不透明，免得下面的设置透上来；和右键菜单一样的底色 */
+  box-shadow: 0 0 0 0.5px var(--line), 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+:root[data-theme="dark"] .st-combo-menu {
+  background: #2d3038;
+}
+.st-combo.is-up .st-combo-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.st-combo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  cursor: default;
+}
+.st-combo-item.is-active {
+  background: var(--hover);
+}
+.st-combo-item.is-current {
+  background: var(--sel-fill);
+}
+.st-combo-item img {
+  flex: none;
+  object-fit: contain;
+}
+.st-combo-name {
+  flex: none;
+}
+.st-combo-item em {
+  flex: 1;
+  min-width: 0;
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-combo-item.is-clear {
+  color: var(--text-2);
+  border-top: 0.5px solid var(--line);
+  border-radius: 0 0 7px 7px;
+}
+.st-combo-dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--well);
+}
+.st-combo-empty {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}

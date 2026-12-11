@@ -796,6 +796,13 @@ export interface PanelShownEvent {
   resume?: boolean;
 }
 
+/** PathOption 是路径下拉框里的一项：在这台电脑上找到的程序。 */
+export interface PathOption {
+  name: string;
+  path: string;
+  icon: string;
+}
+
 export interface Paths {
   home: string;
   config: string;
@@ -1317,6 +1324,10 @@ export const Settings = {
   createCommand: bind<[string, string], string>("Settings.CreateCommand", (language: string, name: string) => [language, name]),
   /** DeleteSnippet 删除文本片段。 */
   deleteSnippet: bind<[string], void>("Settings.DeleteSnippet", (name: string) => [name]),
+  /** DetectEditors 找这台电脑上装了的编辑器，列在「默认外部编辑器」的下拉框里。 */
+  detectEditors: bind<[], PathOption[]>("Settings.DetectEditors", () => []),
+  /** DetectEverything 找 es.exe（只有 Windows 有），列在「es.exe 路径」的下拉框里。 */
+  detectEverything: bind<[], PathOption[]>("Settings.DetectEverything", () => []),
   /** Doctor 检查运行环境：解释器、辅助功能权限、文件搜索、热键。 */
   doctor: bind<[], DoctorItem[]>("Settings.Doctor", () => []),
   /** EditFile 用编辑器打开文件。只能打开用户目录里的文件。 */
@@ -1358,6 +1369,8 @@ export const Settings = {
   openScreenCapture: bind<[], void>("Settings.OpenScreenCapture", () => []),
   /** Permissions 报告系统权限的状态。disk 是“完全磁盘访问”，adhoc 表示应用没有固定的签名（更新后要重新授权）。 */
   permissions: bind<[], Record<string, boolean>>("Settings.Permissions", () => []),
+  /** PickProgram 打开选择框选一个程序（macOS 上可以直接选 .app），选了的位置填进路径框。 */
+  pickProgram: bind<[string], string>("Settings.PickProgram", (title: string) => [title]),
   /** PreviewPanel 显示或收起主窗口，方便在调整外观时看效果。预览期间点回设置窗口不会把它隐藏。 */
   previewPanel: bind<[boolean], void>("Settings.PreviewPanel", (show: boolean) => [show]),
   /** Relaunch 重启应用（授予系统权限后需要重启才生效）。 */

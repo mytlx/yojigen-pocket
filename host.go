@@ -108,13 +108,73 @@ func (h *host) Notify(title, body string) {
 }
 
 func (h *host) EditFile(p string) error {
-	if editor := h.a.config.Get().Editor; editor != "" {
-		parts := strings.Fields(editor)
-		cmd := platform.DetachedCommand(parts[0], append(parts[1:], p)...)
+	if name, args := editorCommand(h.a.config.Get().Editor, p); name != "" {
+		cmd := platform.DetachedCommand(name, args...)
 		cmd.Dir = platform.WorkDir(p)
 		return cmd.Start()
 	}
 	return platform.OpenInEditor(p)
+}
+
+// editorCommand 把设置里的编辑器变成要执行的命令。可以是：
+//   - 程序的完整位置，带空格也行（下拉框里选的、浏览选的就是这样）；macOS 上的 .app 用 open -a 打开；
+//   - 命令加参数，比如 code -n、subl -w；程序位置带空格又要加参数时，用双引号把位置括起来。
+//
+// 留空返回空，用系统默认的编辑器。
+func editorCommand(editor, file string) (string, []string) {
+	editor = strings.TrimSpace(editor)
+	if editor == "" {
+		return "", nil
+	}
+	if st, err := os.Stat(editor); err == nil {
+		if runtime.GOOS == "darwin" && st.IsDir() && strings.HasSuffix(editor, ".app") {
+			return "open", []string{"-a", editor, file}
+		}
+		return editor, []string{file}
+	}
+	parts := splitCommandLine(editor)
+	if len(parts) == 0 {
+		return "", nil
+	}
+	if runtime.GOOS == "darwin" && strings.HasSuffix(parts[0], ".app") {
+		return "open", append([]string{"-a", parts[0], file}, prependArgs(parts[1:])...)
+	}
+	return parts[0], append(parts[1:], file)
+}
+
+// prependArgs 是 open -a 后面要传给程序本身的参数：open 要求写在 --args 后面。
+func prependArgs(args []string) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	return append([]string{"--args"}, args...)
+}
+
+// splitCommandLine 按空白拆开命令行，双引号括起来的算一段（引号本身去掉）。
+func splitCommandLine(s string) []string {
+	var out []string
+	var cur strings.Builder
+	quoted, has := false, false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			quoted = !quoted
+			has = true
+		case (r == ' ' || r == '\t') && !quoted:
+			if has {
+				out = append(out, cur.String())
+				cur.Reset()
+				has = false
+			}
+		default:
+			cur.WriteRune(r)
+			has = true
+		}
+	}
+	if has {
+		out = append(out, cur.String())
+	}
+	return out
 }
 
 // clipSource 从系统剪贴板读取内容。

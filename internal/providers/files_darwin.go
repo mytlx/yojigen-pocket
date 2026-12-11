@@ -79,5 +79,8 @@ func nativeSearch(ctx context.Context, text string, _ *store.Config, limit int) 
 	return lines, true
 }
 
+// EverythingCandidates 只在 Windows 上有意义。
+func EverythingCandidates() []string { return nil }
+
 // EverythingStatus 只在 Windows 上有意义。
 func EverythingStatus(*store.Config) (string, bool) { return "", false }

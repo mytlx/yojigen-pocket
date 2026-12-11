@@ -3,6 +3,7 @@ import { Settings, events, type CommandInfo } from "../mygo";
 import { Icon } from "../shared/icons";
 import { formatAccelerator } from "../shared/theme";
 import type { SectionProps } from "./app";
+import { EditorPath } from "./pathcombo";
 import { Button, Row, Section, Text } from "./ui";
 
 const languages = [
@@ -98,8 +99,8 @@ export function Scripts({ info, config, update, arg, navigate }: SectionProps) {
     </Section>
 
     <Section title="编辑器">
-      <Row label="外部编辑器" description="点击「编辑」或新建脚本后打开文件所用的命令，例如 code 或 subl；留空用系统默认">
-        <Text value={config.editor ?? ""} width={200} placeholder="系统默认" mono onChange={(v) => update((c) => (c.editor = v))} />
+      <Row label="外部编辑器" description="点击「编辑」或新建脚本后用它打开文件。可以从找到的编辑器里选、浏览选一个程序，也可以写命令（例如 code -n）；留空用系统默认">
+        <EditorPath config={config} update={update} />
       </Row>
     </Section>
     </>

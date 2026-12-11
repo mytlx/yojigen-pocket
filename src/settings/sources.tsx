@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Catalog, Settings, type KeywordConflict, type ModuleInfo } from "../mygo";
 import { Icon } from "../shared/icons";
 import type { SectionProps } from "./app";
+import { EverythingPath } from "./pathcombo";
 import { Button, NumberInput, Row, Section, Slider, Text, Toggle } from "./ui";
 
 const weights = [
@@ -217,8 +218,8 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
         }
       >
         {info.platform === "windows" && (
-          <Row label="es.exe 路径" description="留空自动查找">
-            <Text width={280} mono value={config.files.everythingPath ?? ""} placeholder="自动" onChange={(v) => update((x) => (x.files.everythingPath = v))} />
+          <Row label="es.exe 路径" description="留空自动查找。可以从找到的 es.exe 里选，也可以浏览或直接写">
+            <EverythingPath config={config} update={update} />
           </Row>
         )}
           <Row label={info.platform === "windows" ? "备用搜索目录" : "Spotlight 不可用时搜索的目录"} description="逗号分隔">

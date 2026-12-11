@@ -281,6 +281,56 @@ func (s *Settings) Reset() (ConfigView, error) {
 	return s.Save(*store.DefaultConfig())
 }
 
+// PathOption 是路径下拉框里的一项：在这台电脑上找到的程序。
+type PathOption struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Icon string `json:"icon"`
+}
+
+// DetectEditors 找这台电脑上装了的编辑器，列在「默认外部编辑器」的下拉框里。
+func (s *Settings) DetectEditors() []PathOption {
+	out := []PathOption{}
+	for _, p := range platform.FindEditors() {
+		out = append(out, PathOption{Name: p.Name, Path: p.Path, Icon: iconURL("file", p.Path)})
+	}
+	return out
+}
+
+// DetectEverything 找 es.exe（只有 Windows 有），列在「es.exe 路径」的下拉框里。
+func (s *Settings) DetectEverything() []PathOption {
+	out := []PathOption{}
+	for _, p := range providers.EverythingCandidates() {
+		name := "Everything"
+		switch low := strings.ToLower(p); {
+		case strings.Contains(low, `\scoop\`):
+			name = "Scoop"
+		case strings.Contains(low, `\chocolatey\`):
+			name = "Chocolatey"
+		case strings.Contains(low, `\winget\`):
+			name = "winget"
+		}
+		out = append(out, PathOption{Name: name, Path: p, Icon: iconURL("file", p)})
+	}
+	return out
+}
+
+// PickProgram 打开选择框选一个程序（macOS 上可以直接选 .app），选了的位置填进路径框。
+func (s *Settings) PickProgram(ctx context.Context, title string) (string, error) {
+	opts := mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: title, ButtonLabel: "选择"}
+	switch runtime.GOOS {
+	case "darwin":
+		opts.DefaultPath = "/Applications"
+	case "windows":
+		opts.Filters = []mygo.FileFilter{{Name: "程序", Extensions: []string{"exe", "cmd", "bat"}}, {Name: "所有文件", Extensions: []string{"*"}}}
+	}
+	files, err := mygo.Dialog.Open(opts)
+	if err != nil || len(files) == 0 {
+		return "", err
+	}
+	return files[0], nil
+}
+
 // RunningApp 是一个正在运行的程序，设置里挑屏蔽的程序时列出来。
 type RunningApp struct {
 	Name string `json:"name"`

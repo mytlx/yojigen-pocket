@@ -1601,6 +1601,29 @@ if st:
     js('mygo.call("E2E.FakeFront","")', sid)
     click('.st-block-item button', sid); wait(1.0)
     check('点 × 移出名单', block_cfg()==[] and texts('.st-block-item', sid)==[], block_cfg())
+    # --- 编辑器路径：能直接写、能从找到的编辑器里选、能浏览（浏览会弹系统的选择框，这里不点）
+    goto('general')
+    def editor_cfg(): return js('mygo.call("Settings.Get").then(v=>v.config.editor||"")', sid)
+    def combo_items(): return js('[...document.querySelectorAll(".st-combo-menu .st-combo-item")].map(b=>b.querySelector(".st-combo-name")?.innerText||b.innerText)', sid) or []
+    click('.st-combo-btn[aria-label="展开找到的程序"]', sid)
+    wait_for('document.querySelectorAll(".st-combo-menu .st-combo-item").length>0', 4.0, sid)
+    names=combo_items()
+    if sys.platform=='darwin':
+        check('编辑器下拉框列出找到的编辑器（系统自带的文本编辑）', 'TextEdit' in names, names)
+        js('document.getAnimations().forEach(a=>a.finish());1', sid); shot('settings-editor-combo', sid)
+        click_text('.st-combo-menu .st-combo-name', 'TextEdit', sid); wait(1.0)
+        check('点一项：填进它的位置', editor_cfg()=='/System/Applications/TextEdit.app' and not js('!!document.querySelector(".st-combo-menu")', sid), editor_cfg())
+    else:
+        soft('编辑器下拉框列出找到的编辑器', len(names)>0, names)
+    fill('.st-combo .st-input', 'code -n', sid); wait(1.0)
+    click('.st-combo-btn[aria-label="展开找到的程序"]', sid)
+    wait_for('document.querySelectorAll(".st-combo-menu .st-combo-item").length>0', 4.0, sid)
+    first=js('(()=>{const b=document.querySelector(".st-combo-menu .st-combo-item");return b&&[b.querySelector(".st-combo-name").innerText,b.querySelector("em").innerText]})()', sid)
+    check('手写的命令：存下来，下拉框里排第一、标「自定义」', editor_cfg()=='code -n' and first==['自定义','code -n'], (editor_cfg(), first))
+    click('.st-combo-menu .st-combo-item.is-clear', sid); wait(1.0)
+    check('「清空，用系统默认」', editor_cfg()=='' and js('document.querySelector(".st-combo .st-input").value', sid)=='', editor_cfg())
+    goto('commands')
+    check('脚本命令页的外部编辑器也是同一个路径框', has('.st-combo') and has('.st-combo-btn[aria-label="浏览"]'))
     # --- 脚本命令与日志：均各自独立直达；旧的「指令与插件」跳到脚本命令
     goto('commands')
     check('旧的「指令与插件」跳到脚本命令独立分区，不再有网页插件和快捷键表', active()==['脚本命令'] and '网页插件' not in content() and '直达快捷键' not in content(), active())

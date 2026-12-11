@@ -1,8 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { Settings } from "../mygo";
 import type { SectionProps } from "./app";
+import { EditorPath } from "./pathcombo";
 import { HotkeysOffRow } from "./hotkeys";
-import { Button, Hotkey, Row, Section, Segmented, Slider, Text, Toggle } from "./ui";
+import { Button, Hotkey, Row, Section, Segmented, Slider, Toggle } from "./ui";
 
 export function General({ view, info, config, update, flash, navigate }: SectionProps) {
   const [openAtLogin, setOpenAtLogin] = useState(view.openAtLogin);
@@ -124,8 +125,8 @@ export function General({ view, info, config, update, flash, navigate }: Section
       </Section>
 
       <Section title="编辑器">
-        <Row label="默认外部编辑器" description="编辑脚本命令、自定义主题样式与配置文件时使用，例如 code 或 subl；留空用系统默认">
-          <Text value={config.editor ?? ""} width={200} placeholder="系统默认" mono onChange={(v) => update((c) => (c.editor = v))} />
+        <Row label="默认外部编辑器" description="编辑脚本命令、自定义主题样式与配置文件时使用。可以从找到的编辑器里选、浏览选一个程序，也可以写命令（例如 code -n）；留空用系统默认">
+          <EditorPath config={config} update={update} />
         </Row>
       </Section>
     </>
