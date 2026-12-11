@@ -882,6 +882,7 @@ func (s *Settings) Doctor() []DoctorItem {
 			item.Action = "disk"
 		}
 		out = append(out, item)
+		out = append(out, automationItem())
 		if platform.AdHocSigned() {
 			out = append(out, DoctorItem{Title: "应用签名", OK: true, Detail: "这个版本没有固定的开发者签名。每次更新后，系统会把它当成一个新应用：上面的权限要点“重置”后重新授权"})
 		}
@@ -892,6 +893,11 @@ func (s *Settings) Doctor() []DoctorItem {
 		} else {
 			out = append(out, DoctorItem{Title: "Everything", Detail: "未找到 es.exe，文件搜索只查指定目录。安装 Everything 和 ES 命令行工具后可搜全盘"})
 		}
+		admin := DoctorItem{Title: "管理员身份", OK: true, Detail: "以普通身份运行（推荐）。改 hosts、系统环境变量这些要管理员权限的事，用到时会单独弹出用户账户控制的确认框。以管理员身份运行的窗口里不能自动粘贴，回车只会复制"}
+		if platform.IsAdmin() {
+			admin.Detail = "本应用正以管理员身份运行。平时不需要这样：要管理员权限的事，用到时会单独弹出确认框"
+		}
+		out = append(out, admin)
 		check("PowerShell", "pwsh.exe", "powershell.exe")
 		check("Python", "python.exe", "python3.exe", "py.exe")
 		check("Git Bash", "bash.exe")
@@ -915,6 +921,23 @@ func (s *Settings) Doctor() []DoctorItem {
 // ResetPanelPosition 让主窗口回到屏幕中间，忘掉拖动过的位置。
 func (s *Settings) ResetPanelPosition() { s.a.resetPanelPosition() }
 
+// automationItem 是「自动化」这项权限：重启、关机、清空废纸篓这些系统命令要控制 System Events 和访达。
+// 只是查，不会弹框；System Events 没在运行时查不到它，就看访达的。
+func automationItem() DoctorItem {
+	finder, events := platform.Automation("com.apple.finder"), platform.Automation("com.apple.systemevents")
+	item := DoctorItem{Title: "自动化权限", OK: true}
+	switch {
+	case finder == platform.AutomationDenied || events == platform.AutomationDenied:
+		item.OK, item.Action = false, "automation"
+		item.Detail = "被拒绝了：重启、关机、退出登录、清空废纸篓、切换深色模式这些系统命令用不了。点「去授权」，在 Yojigen Pocket 下面打开「System Events」和「访达」。" + staleGrantHint
+	case finder == platform.AutomationAllowed && events != platform.AutomationNotAsked:
+		item.Detail = "已授权，重启、关机、清空废纸篓这些系统命令可以用"
+	default:
+		item.Detail = "还没问过：第一次用重启、关机、清空废纸篓这些系统命令时，系统会问一次，点「好」就行。锁屏不需要这项权限"
+	}
+	return item
+}
+
 // staleGrantHint 解释 macOS 上最让人困惑的一种情况：系统设置里的开关开着，应用却没有权限。
 const staleGrantHint = "系统设置里已经打开了还是这样？更新或重装之后，系统认的是旧版本的授权：点“重置”清掉旧记录，再重新打开开关"
 
@@ -928,7 +951,8 @@ func (s *Settings) Permissions() map[string]bool {
 	}
 }
 
-// ResetPermission 清掉系统里旧的授权记录，再把授权流程重新走一遍（kind：accessibility | screen）。
+// ResetPermission 清掉系统里旧的授权记录，再把授权流程重新走一遍（kind：accessibility | screen | automation）。
+// 自动化清掉之后不用做别的：下次用系统命令时，系统会重新问。
 // 用来处理“系统设置里明明开着、应用却说没有权限”：更新或重装之后系统认的是旧版本。
 func (s *Settings) ResetPermission(kind string) error {
 	if err := platform.ResetPermission(kind); err != nil {
@@ -943,6 +967,9 @@ func (s *Settings) ResetPermission(kind string) error {
 	}
 	return nil
 }
+
+// OpenAutomation 打开系统设置里的「自动化」。
+func (s *Settings) OpenAutomation() { platform.OpenAutomationSettings() }
 
 // OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。
 func (s *Settings) OpenFullDisk() { platform.OpenFullDiskAccessSettings() }

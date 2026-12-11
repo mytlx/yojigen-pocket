@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"errors"
+	"os"
 	"runtime"
 	"strings"
 
@@ -13,13 +14,15 @@ import (
 
 // WinTool 是一个 Windows 自带的工具：控制面板项（.cpl）、管理单元（.msc）或系统程序。
 type WinTool struct {
-	Name     string  `json:"name"`     // 原名，例如 services.msc
-	Title    string  `json:"title"`    // 中文名
-	Desc     string  `json:"desc"`     // 说明
-	Category string  `json:"category"` // 控制面板 | 管理工具 | 系统程序
-	Run      string  `json:"-"`        // 实际执行的命令；空表示就是 Name
-	Admin    bool    `json:"admin,omitempty"`
-	Score    float64 `json:"-"`
+	Name     string `json:"name"`     // 原名，例如 services.msc
+	Title    string `json:"title"`    // 中文名
+	Desc     string `json:"desc"`     // 说明
+	Category string `json:"category"` // 控制面板 | 管理工具 | 系统程序
+	Run      string `json:"-"`        // 实际执行的命令；空表示就是 Name
+	// Admin 表示主要用途要管理员权限，默认以管理员身份打开（会弹出用户账户控制的确认框）。
+	// 比如环境变量：普通身份打开时只能改用户变量，系统变量是灰的。
+	Admin bool    `json:"admin,omitempty"`
+	Score float64 `json:"-"`
 
 	name, title, desc *match.Target
 }
@@ -49,7 +52,7 @@ func winTools() []*WinTool {
 		{Name: "control folders", Title: "文件夹选项", Desc: "显示隐藏文件、扩展名", Category: cpl, Run: "control.exe folders"},
 		{Name: "control keyboard", Title: "键盘属性", Desc: "重复延迟、光标闪烁", Category: cpl, Run: "control.exe keyboard"},
 		{Name: "control userpasswords2", Title: "高级用户账户", Desc: "用户、密码、凭据", Category: cpl, Run: "control.exe userpasswords2"},
-		{Name: "环境变量", Title: "环境变量", Desc: "PATH 等用户和系统环境变量（sysdm.cpl,EditEnvironmentVariables）", Category: cpl, Run: "rundll32.exe sysdm.cpl,EditEnvironmentVariables"},
+		{Name: "环境变量", Title: "环境变量", Desc: "PATH 等用户和系统环境变量（sysdm.cpl,EditEnvironmentVariables）", Category: cpl, Run: "rundll32.exe sysdm.cpl,EditEnvironmentVariables", Admin: true},
 		{Name: "SystemPropertiesAdvanced", Title: "高级系统设置", Desc: "性能、用户配置文件、启动和故障恢复", Category: cpl, Run: "SystemPropertiesAdvanced.exe"},
 		{Name: "SystemPropertiesPerformance", Title: "性能选项", Desc: "视觉效果、虚拟内存", Category: cpl, Run: "SystemPropertiesPerformance.exe"},
 		{Name: "optionalfeatures", Title: "Windows 功能", Desc: "启用或关闭 Windows 功能（Hyper-V、WSL 等）", Category: cpl, Run: "optionalfeatures.exe"},
@@ -105,7 +108,7 @@ func winTools() []*WinTool {
 		{Name: "perfmon /rel", Title: "可靠性监视器", Desc: "系统稳定性历史", Category: exe, Run: "perfmon.exe /rel"},
 		{Name: "shell:startup", Title: "启动文件夹", Desc: "开机自动运行的快捷方式", Category: exe, Run: "explorer.exe shell:startup"},
 		{Name: "shell:sendto", Title: "发送到文件夹", Desc: "右键“发送到”菜单里的项目", Category: exe, Run: "explorer.exe shell:sendto"},
-		{Name: "hosts", Title: "hosts 文件", Desc: "用记事本打开 hosts（保存需要管理员权限）", Category: exe, Run: `notepad.exe %SystemRoot%\System32\drivers\etc\hosts`},
+		{Name: "hosts", Title: "hosts 文件", Desc: "用记事本打开 hosts，以管理员身份打开才能保存", Category: exe, Run: `notepad.exe %SystemRoot%\System32\drivers\etc\hosts`, Admin: true},
 	}
 }
 
@@ -164,6 +167,13 @@ func (w *WinTools) Find(query string) []WinTool {
 	return out
 }
 
+func openTitle(t WinTool) string {
+	if t.Admin {
+		return "以管理员身份打开"
+	}
+	return "打开"
+}
+
 func sortByScore(list []WinTool) {
 	for i := 1; i < len(list); i++ {
 		for j := i; j > 0 && list[j].Score > list[j-1].Score; j-- {
@@ -172,8 +182,18 @@ func sortByScore(list []WinTool) {
 	}
 }
 
-// Launch 运行一个工具。
+// Launch 按默认的方式运行一个工具：标了 Admin 的以管理员身份，其余以普通身份。
 func (w *WinTools) Launch(name string) error {
+	for _, t := range w.list {
+		if t.Name == name {
+			return w.LaunchAs(name, t.Admin)
+		}
+	}
+	return errors.New("没有这个工具：" + name)
+}
+
+// LaunchAs 运行一个工具，admin 为 true 时以管理员身份（Windows 会弹出确认框）。
+func (w *WinTools) LaunchAs(name string, admin bool) error {
 	for _, t := range w.list {
 		if t.Name != name {
 			continue
@@ -181,15 +201,63 @@ func (w *WinTools) Launch(name string) error {
 		if !w.Available() {
 			return errors.New("这些工具只在 Windows 上可用")
 		}
-		line := t.Run
-		if line == "" {
-			line = t.Name
+		fields := strings.Fields(expandPercent(t.command()))
+		if admin {
+			return platform.StartAsAdmin(fields[0], fields[1:]...)
 		}
 		// start 会按文件关联打开 .cpl 和 .msc，也认 PATH 里的程序。
-		args := append([]string{"/c", "start", ""}, strings.Fields(line)...)
+		args := append([]string{"/c", "start", ""}, fields...)
 		return platform.DetachedCommand("cmd", args...).Start()
 	}
 	return errors.New("没有这个工具：" + name)
+}
+
+func (t *WinTool) command() string {
+	if t.Run != "" {
+		return t.Run
+	}
+	return t.Name
+}
+
+// expandPercent 展开命令里 %SystemRoot% 这样的环境变量（以管理员身份打开时不经过 cmd，要自己展开）。
+// 没有这个变量的原样留着。
+func expandPercent(s string) string {
+	var b strings.Builder
+	for {
+		i := strings.IndexByte(s, '%')
+		if i < 0 {
+			break
+		}
+		j := strings.IndexByte(s[i+1:], '%')
+		if j < 0 {
+			break
+		}
+		name := s[i+1 : i+1+j]
+		if v, ok := os.LookupEnv(name); ok && name != "" {
+			b.WriteString(s[:i])
+			b.WriteString(v)
+		} else {
+			b.WriteString(s[:i+2+j])
+		}
+		s = s[i+2+j:]
+	}
+	b.WriteString(s)
+	return b.String()
+}
+
+// adminAction 是第二个打开方式：默认以管理员身份的给“以普通身份打开”，其余给“以管理员身份打开”。
+func (t WinTool) adminAction(w *WinTools) core.Action {
+	name, admin, title := t.Name, !t.Admin, "以管理员身份打开"
+	if t.Admin {
+		title = "以普通身份打开"
+		if t.Name == "环境变量" {
+			title = "以普通身份打开（只改自己的用户变量）"
+		}
+	}
+	return core.Action{Type: core.ActionFunc, Title: title, Fn: func(_ context.Context, r *core.Run) error {
+		r.Hide()
+		return w.LaunchAs(name, admin)
+	}}
 }
 
 // Search 实现 core.Provider：在搜索框里也能直接搜到（只在 Windows 上）。
@@ -213,10 +281,11 @@ func (w *WinTools) item(t WinTool) core.Item {
 		ID: "wintools:" + t.Name, Title: t.Title, Subtitle: t.Name + " · " + t.Desc, Icon: "svg:wrench",
 		Source: "wintools", SourceLabel: t.Category, Score: t.Score * 0.96,
 		Actions: []core.Action{
-			{Type: core.ActionFunc, Title: "打开", Fn: func(_ context.Context, r *core.Run) error {
+			{Type: core.ActionFunc, Title: openTitle(t), Fn: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				return w.Launch(name)
 			}},
+			t.adminAction(w),
 			{Type: core.ActionCopy, Title: "复制名称", Text: t.Name, KeepOpen: true},
 		},
 	}

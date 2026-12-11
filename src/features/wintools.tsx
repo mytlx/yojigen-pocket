@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Copy, Play, Search } from "lucide-preact";
+import { Copy, Play, Search, ShieldCheck } from "lucide-preact";
 import { WinTools, type WinTool } from "../mygo";
 import { Btn, Empty, Seg, keepVisible, useDebounced } from "./ui";
 import type { FeatureProps } from "./types";
@@ -39,10 +39,12 @@ export function WinToolsPage({ input, ctx }: FeatureProps) {
   }, [debounced]);
 
   const shown = category === "全部" ? tools : tools.filter((t) => t.category === category);
-  const run = (t?: WinTool) => {
+  /** other 为 true 时换一种身份打开：默认以管理员身份的改成普通身份，反过来也一样。 */
+  const run = (t?: WinTool, other = false) => {
     if (!t) return;
-    void WinTools.run(t.name).then(
-      () => ctx.toast(`已打开 ${t.title}`),
+    const admin = !!t.admin !== other;
+    void WinTools.runAs(t.name, admin).then(
+      () => ctx.toast(admin ? `已以管理员身份打开 ${t.title}` : `已打开 ${t.title}`),
       (e: Error) => ctx.toast(e.message, true),
     );
   };
@@ -72,7 +74,7 @@ export function WinToolsPage({ input, ctx }: FeatureProps) {
                 setSelected((s) => Math.max(s - 1, 0));
               } else if (e.key === "Enter") {
                 e.preventDefault();
-                run(shown[selected]);
+                run(shown[selected], e.shiftKey);
               }
             }}
           />
@@ -95,6 +97,11 @@ export function WinToolsPage({ input, ctx }: FeatureProps) {
                 <div class="fx-tool-title">
                   <b>{t.title}</b>
                   <code>{t.name}</code>
+                  {t.admin && (
+                    <span class="fx-tool-admin" title="默认以管理员身份打开，会弹出用户账户控制的确认框">
+                      <ShieldCheck size={11} /> 管理员
+                    </span>
+                  )}
                 </div>
                 <div class="fx-tool-desc">{t.desc}</div>
               </div>
@@ -102,14 +109,17 @@ export function WinToolsPage({ input, ctx }: FeatureProps) {
               <Btn small ghost icon title="复制名称" onClick={() => void ctx.copy(t.name)}>
                 <Copy size={13} />
               </Btn>
-              <Btn small icon title="打开" disabled={!available} onClick={() => run(t)}>
-                <Play size={13} />
+              <Btn small ghost icon title={t.admin ? "以普通身份打开（Shift+回车）" : "以管理员身份打开（Shift+回车）"} disabled={!available} onClick={() => run(t, true)}>
+                {t.admin ? <Play size={13} /> : <ShieldCheck size={13} />}
+              </Btn>
+              <Btn small icon title={t.admin ? "以管理员身份打开" : "打开"} disabled={!available} onClick={() => run(t)}>
+                {t.admin ? <ShieldCheck size={13} /> : <Play size={13} />}
               </Btn>
             </div>
           ))}
         </div>
       )}
-      <div class="fx-meta">共 {shown.length} 项 · ↑↓ 选择 · 回车打开 · 在搜索框里直接输入名字也能找到它们</div>
+      <div class="fx-meta">共 {shown.length} 项 · ↑↓ 选择 · 回车打开 · Shift+回车换一种身份（管理员 / 普通）打开 · 在搜索框里直接输入名字也能找到它们</div>
     </div>
   );
 }

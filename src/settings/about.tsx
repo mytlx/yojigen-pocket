@@ -51,6 +51,12 @@ export function About({ info, update }: SectionProps) {
                 <Button onClick={() => void Settings.relaunch()}>重启应用</Button>
               </span>
             )}
+            {d.action === "automation" && (
+              <span class="st-inline">
+                <Button onClick={() => void Settings.openAutomation()}>去授权</Button>
+                <Button title="清掉系统里旧的授权记录，下次用系统命令时系统会重新问" onClick={() => reset("automation")}>重置</Button>
+              </span>
+            )}
             {d.action === "disk" && (
               <span class="st-inline">
                 <Button onClick={() => void Settings.openFullDisk()}>去授权</Button>

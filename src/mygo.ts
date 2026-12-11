@@ -1359,6 +1359,8 @@ export const Settings = {
   moveHotkey: bind<[string, string], void>("Settings.MoveHotkey", (from: string, to: string) => [from, to]),
   /** OpenAccessibility 打开系统的辅助功能设置页。 */
   openAccessibility: bind<[], void>("Settings.OpenAccessibility", () => []),
+  /** OpenAutomation 打开系统设置里的「自动化」。 */
+  openAutomation: bind<[], void>("Settings.OpenAutomation", () => []),
   /** OpenCatalog 打开设置窗口的道具库分区。 */
   openCatalog: bind<[], void>("Settings.OpenCatalog", () => []),
   /** OpenFolder 打开用户目录下的某个位置。 */
@@ -1382,7 +1384,8 @@ export const Settings = {
   /** ResetPanelPosition 让主窗口回到屏幕中间，忘掉拖动过的位置。 */
   resetPanelPosition: bind<[], void>("Settings.ResetPanelPosition", () => []),
   /**
-   * ResetPermission 清掉系统里旧的授权记录，再把授权流程重新走一遍（kind：accessibility | screen）。
+   * ResetPermission 清掉系统里旧的授权记录，再把授权流程重新走一遍（kind：accessibility | screen | automation）。
+   * 自动化清掉之后不用做别的：下次用系统命令时，系统会重新问。
    * 用来处理“系统设置里明明开着、应用却说没有权限”：更新或重装之后系统认的是旧版本。
    */
   resetPermission: bind<[string], void>("Settings.ResetPermission", (kind: string) => [kind]),
@@ -1715,6 +1718,8 @@ export const WinTools = {
   info: bind<[], WinToolsInfo>("WinTools.Info", () => []),
   /** Run 打开一个工具。 */
   run: bind<[string], void>("WinTools.Run", (name: string) => [name]),
+  /** RunAs 运行一个工具，admin 为 true 时以管理员身份（Windows 会弹出用户账户控制的确认框）。 */
+  runAs: bind<[string, boolean], void>("WinTools.RunAs", (name: string, admin: boolean) => [name, admin]),
   /** Search 按原名、中文名或说明模糊搜索。 */
   search: bind<[string], WinTool[]>("WinTools.Search", (query: string) => [query]),
 } as const;

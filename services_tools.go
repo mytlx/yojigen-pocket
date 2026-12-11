@@ -495,3 +495,6 @@ func (w *WinTools) Search(query string) []providers.WinTool { return w.a.wintool
 
 // Run 打开一个工具。
 func (w *WinTools) Run(name string) error { return w.a.wintools.Launch(name) }
+
+// RunAs 运行一个工具，admin 为 true 时以管理员身份（Windows 会弹出用户账户控制的确认框）。
+func (w *WinTools) RunAs(name string, admin bool) error { return w.a.wintools.LaunchAs(name, admin) }

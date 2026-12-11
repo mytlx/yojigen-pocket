@@ -7,12 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
-	"strings"
 	"syscall"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"yojigen-pocket/internal/platform"
 )
 
 // helperFlag 是提权后的自己收到的第一个参数。
@@ -36,67 +35,17 @@ func systemPath() string { return filepath.Join(systemDir(), "drivers", "etc", "
 
 type systemElevated struct{}
 
-type shellExecuteInfo struct {
-	size       uint32
-	mask       uint32
-	hwnd       uintptr
-	verb       *uint16
-	file       *uint16
-	parameters *uint16
-	directory  *uint16
-	show       int32
-	instApp    uintptr
-	idList     uintptr
-	class      *uint16
-	keyClass   uintptr
-	hotKey     uint32
-	icon       uintptr
-	process    windows.Handle
-}
-
-var procShellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
-
 // asAdmin 以管理员身份再启动一次自己，只做一件事就退出。系统会弹出用户账户控制的确认框。
 func asAdmin(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	quoted := make([]string, 0, len(args)+1)
-	for _, a := range append([]string{helperFlag}, args...) {
-		quoted = append(quoted, syscall.EscapeArg(a))
+	code, err := platform.RunAsAdminHidden(exe, append([]string{helperFlag}, args...), systemDir())
+	if errors.Is(err, platform.ErrAdminCanceled) {
+		return ErrCanceled
 	}
-	verb, _ := windows.UTF16PtrFromString("runas")
-	file, err := windows.UTF16PtrFromString(exe)
 	if err != nil {
-		return err
-	}
-	params, err := windows.UTF16PtrFromString(strings.Join(quoted, " "))
-	if err != nil {
-		return err
-	}
-	dir, _ := windows.UTF16PtrFromString(systemDir())
-	const noCloseProcess, noAsync, noUI = 0x40, 0x100, 0x400
-	info := shellExecuteInfo{mask: noCloseProcess | noAsync | noUI, verb: verb, file: file, parameters: params, directory: dir}
-	info.size = uint32(unsafe.Sizeof(info))
-
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	if windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE) == nil {
-		defer windows.CoUninitialize()
-	}
-	if ok, _, err := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
-		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return ErrCanceled
-		}
-		return fmt.Errorf("没有拿到管理员权限：%w", err)
-	}
-	defer windows.CloseHandle(info.process)
-	if _, err := windows.WaitForSingleObject(info.process, windows.INFINITE); err != nil {
-		return err
-	}
-	var code uint32
-	if err := windows.GetExitCodeProcess(info.process, &code); err != nil {
 		return err
 	}
 	switch code {

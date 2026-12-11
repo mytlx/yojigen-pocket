@@ -755,6 +755,10 @@ func (e *Engine) perform(ctx context.Context, r *Run) error {
 		r.Hide()
 		go func() {
 			if out, err := cmd.CombinedOutput(); err != nil {
+				if d := platform.ExplainDenied(string(out) + err.Error()); d != nil {
+					h.Notify("命令执行失败", d.Hint)
+					return
+				}
 				h.Notify("命令执行失败", firstLine(string(out), err.Error()))
 			}
 		}()

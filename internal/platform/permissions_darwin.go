@@ -85,9 +85,9 @@ func AdHocSigned() bool {
 	return adhoc
 }
 
-var tccServices = map[string]string{"accessibility": "Accessibility", "screen": "ScreenCapture"}
+var tccServices = map[string]string{"accessibility": "Accessibility", "screen": "ScreenCapture", "automation": "AppleEvents"}
 
-// ResetPermission 清掉系统里这个应用的某项授权记录（kind：accessibility | screen），
+// ResetPermission 清掉系统里这个应用的某项授权记录（kind：accessibility | screen | automation），
 // 用来处理“系统设置里明明开着、应用却说没有权限”的情况。清掉之后要重新授权。
 func ResetPermission(kind string) error {
 	service, ok := tccServices[kind]

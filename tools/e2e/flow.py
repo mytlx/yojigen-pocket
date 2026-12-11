@@ -619,6 +619,7 @@ fill('.fx-wintools .fx-search-input', 'services'); wait(0.4)
 check('按原名搜索', texts('.fx-tool-title code')[:1]==['services.msc'] and n_all>60, texts('.fx-tool-title code')[:3])
 fill('.fx-wintools .fx-search-input', '环境变量'); wait(0.4)
 check('按说明搜索', texts('.fx-tool-title b')[:1]==['环境变量'], texts('.fx-tool-title b')[:3])
+check('环境变量标着「管理员」，两个打开按钮：管理员身份（默认）和普通身份', js('(()=>{const r=document.querySelector(".fx-tool");return r.querySelector(".fx-tool-admin")?.innerText.trim()==="管理员"&&[...r.querySelectorAll(".ui-btn")].map(b=>b.getAttribute("title")||b.getAttribute("data-tip")).join("|")==="复制名称|以普通身份打开（Shift+回车）|以管理员身份打开"})()'))
 fill('.fx-wintools .fx-search-input', 'cpgl'); wait(0.4)
 check('拼音首字母搜索（磁盘管理）', '磁盘管理' in texts('.fx-tool-title b')[:2], texts('.fx-tool-title b')[:3])
 shot('feature-wintools'); press('Escape'); wait(0.2)
@@ -1282,6 +1283,8 @@ if sys.platform=='darwin':
     doc={d['title']:d for d in (js('mygo.call("Settings.Doctor")') or [])}
     disk=doc.get('完全磁盘访问权限（可选）')
     check('环境检查列出完全磁盘访问权限', disk is not None and (disk['ok'] or disk.get('action')=='disk'), list(doc))
+    auto=doc.get('自动化权限')
+    check('环境检查列出自动化权限（查的时候不弹框）', auto is not None and (auto['ok'] or auto.get('action')=='automation'), auto)
     check('没有固定签名时说明更新后要重新授权', ('应用签名' in doc)==bool(perms.get('adhoc')), (perms.get('adhoc'), list(doc)))
     r=js('mygo.call("Finder.Search",{query:"pocket-e2e-nothing-matches-this",kind:"all",scope:"home",limit:5})') or {}
     check('搜索结果在缺少磁盘权限时带提示', r.get('engine')=='spotlight' and (r.get('hint')=='disk')==(not perms.get('disk')), (r.get('engine'), r.get('hint'), perms.get('disk')))

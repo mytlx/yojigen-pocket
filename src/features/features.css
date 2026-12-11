@@ -1451,6 +1451,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.fx-tool-admin {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
 .fx-tool-cat {
   flex: none;
   padding: 2px 7px;
