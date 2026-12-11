@@ -31,7 +31,7 @@ export const features: Record<string, { component: FunctionComponent<FeatureProp
   ocr: { component: OcrTool, height: 460 },
   reader: { component: ReaderTool, height: 540 },
   calc: { component: CalcTool, height: 440 },
-  clipboard: { component: ClipboardTool, height: 480 },
+  clipboard: { component: ClipboardTool, height: 500 },
   find: { component: FindTool, height: 540 },
   filetype: { component: FileTypeTool, height: 540 },
   wintools: { component: WinToolsPage, height: 500 },

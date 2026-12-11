@@ -2,18 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Item } from "../mygo";
 import { formatShortcut } from "./user";
 
-/** 动作面板：列出这一项能做的所有事。 */
+/** 动作面板（⌘K）：列出这一项能做的所有事，可以筛选。右键弹的是系统菜单（app.tsx 的 popupActions）。 */
 export function ActionPanel({
   item,
   mac,
-  at,
   onRun,
   onClose,
 }: {
   item: Item;
   mac: boolean;
-  /** 右键时鼠标的位置（窗口坐标）；没有就停在右下角。 */
-  at?: { x: number; y: number } | null;
   onRun: (index: number) => void;
   onClose: () => void;
 }) {
@@ -21,26 +18,6 @@ export function ActionPanel({
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const root = useRef<HTMLDivElement>(null);
-
-  // 在鼠标处弹出，并留在面板范围内。面板会为菜单长高，所以跟着它的尺寸重新摆放。
-  useLayoutEffect(() => {
-    const el = root.current;
-    const box = el?.offsetParent as HTMLElement | null;
-    if (!el || !box || !at) return;
-    const place = () => {
-      const r = box.getBoundingClientRect();
-      const left = Math.max(6, Math.min(at.x - r.left + 2, r.width - el.offsetWidth - 6));
-      const top = Math.max(6, Math.min(at.y - r.top + 2, r.height - el.offsetHeight - 6));
-      el.style.left = `${left}px`;
-      el.style.top = `${top}px`;
-      el.style.right = el.style.bottom = "auto";
-    };
-    place();
-    const ro = new ResizeObserver(place);
-    ro.observe(box);
-    return () => ro.disconnect();
-  }, [at?.x, at?.y]);
 
   const actions = (item.actions ?? [])
     .map((action, index) => ({ action, index }))
@@ -70,7 +47,7 @@ export function ActionPanel({
           onClose();
         }}
       />
-      <div class="pk-actions" ref={root} onClick={(e) => e.stopPropagation()}>
+      <div class="pk-actions" onClick={(e) => e.stopPropagation()}>
         <div class="pk-actions-title">{item.title}</div>
         <div class="pk-actions-list" ref={list}>
           {actions.map(({ action, index }, i) => (

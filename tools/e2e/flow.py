@@ -249,7 +249,7 @@ def open_json():
     return wait_for('!!document.querySelector(".jx-work:not([hidden]) .cm-content")')
 def fill_json(value):
     js('(()=>{const v=document.querySelector(".jx-work:not([hidden]) .cm-content").cmTile.root.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:%s}});return true})()'%json.dumps(value))
-open_feature('json'); fill_json('{"b":1,"a":[true,null]}')
+open_json(); fill_json('{"b":1,"a":[true,null]}')  # 第一次打开要加载编辑器，等它挂好再填
 check('JSON 节点树', wait_for('document.querySelectorAll(".jx-row").length===2'))
 click_text('.jx-modes button','格式化')
 check('JSON 格式化', wait_for('document.querySelector(".jx-result")?.textContent.includes(\"\\\"a\\\": [\")'))
@@ -494,21 +494,74 @@ js('mygo.call("E2E.SetSelection","")')
 ax=js('mygo.call("E2E.Selection")'); print('    辅助功能读取（只读，结果取决于当前前台应用和授权）:', {k:(v if k!='text' else len(v)) for k,v in (ax or {}).items()})
 
 # ================= 第四轮：右键菜单、排序、新页面、预览、发音 =================
-# --- 右键菜单：打开后鼠标划过别的图标，菜单不变
+# --- 右键菜单：弹系统的菜单（可以伸到窗口外面），主窗口的大小不变
 js('mygo.call("E2E.Resume")'); wait(0.3); show(); typed(''); wait(0.4)
 tiles=texts('.pk-tile-title')
+rclick=lambda sel,i=0: js('(()=>{const t=document.querySelectorAll(%s)[%d];const r=t.getBoundingClientRect();t.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:r.left+20,clientY:r.top+20}));return 1})()' % (json.dumps(sel), i))
+menu=lambda: js('mygo.call("E2E.LastMenu")') or []
 if len(tiles)>=3:
-    js('(()=>{const t=document.querySelectorAll(".pk-tile")[0];const r=t.getBoundingClientRect();t.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+20}));return 1})()'); wait(0.4)
-    check('右键打开动作菜单', text_of('.pk-actions-title')==tiles[0], text_of('.pk-actions-title'))
-    js('(()=>{const t=document.querySelectorAll(".pk-tile")[2];for(const x of [300,320,340]) t.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,screenX:x,screenY:200,clientX:x,clientY:60}));return 1})()'); wait(0.3)
-    check('鼠标划过别的图标，菜单还是原来那一项的', text_of('.pk-actions-title')==tiles[0], text_of('.pk-actions-title'))
-    box=js('(()=>{const m=document.querySelector(".pk-actions").getBoundingClientRect(),t=document.querySelectorAll(".pk-tile")[0].getBoundingClientRect(),b=document.querySelector(".pk-body").getBoundingClientRect();return {near:Math.abs(m.left-(t.left+22))<60, inside:m.left>=b.left&&m.right<=b.right+1&&m.bottom<=b.bottom+1&&m.top>=b.top-1}})()')
-    check('菜单在鼠标旁边弹出，并且没有超出窗口', box and box['near'] and box['inside'], box)
-    shot('context-menu')
-    js('document.querySelector(".pk-actions-backdrop").dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));1'); wait(0.3)
-    check('点菜单外面只关闭菜单', js('!document.querySelector(".pk-actions")') and visible())
+    size0=js('[innerWidth,innerHeight]')
+    js('mygo.call("E2E.PickMenu","")'); rclick('.pk-tile',1); wait(0.4)
+    m=menu()
+    check('右键首页的图标：弹出它的系统菜单，第一项是回车', len(m)>=2 and m[0].get('shortcut')=='enter' and m[1].get('shortcut')=='mod+enter', m)
+    check('右键的那一项被选中，窗口大小没变，也没有画在页面里的菜单', text_of('.pk-tile.is-selected .pk-tile-title')==tiles[1] and js('[innerWidth,innerHeight]')==size0 and js('!document.querySelector(".pk-actions, .pk-ctx")'), (text_of('.pk-tile.is-selected .pk-tile-title'), size0, js('[innerWidth,innerHeight]')))
+    check('什么都没选，主窗口还在', visible())
 else:
     check('首页有足够的图标来测右键菜单', False, tiles)
+typed('json'); wait(1.5); size0=js('[innerWidth,innerHeight]') # 文件搜索的结果晚一点才到齐
+js('mygo.call("E2E.PickMenu","")'); rclick('.pk-row'); wait(0.4); m=menu()
+check('右键搜索结果：窗口大小没变', m and js('[innerWidth,innerHeight]')==size0, (m, size0, js('[innerWidth,innerHeight]')))
+js('mygo.call("E2E.PickMenu",%s)' % json.dumps(m[0]['label'] if m else '')); rclick('.pk-row'); wait(0.8)
+check('在菜单里选第一项：和回车一样打开', js('!!document.querySelector(".pk-feature")'), m[:1])
+press('Escape'); wait(0.3); typed('')
+
+# --- 首页固定的图标可以拖动排序（合成的鼠标事件，不动真实的鼠标）
+def pin_first(q, w=0.6):
+    typed(q); wait(w); press('p', metaKey=True, shiftKey=True); wait(0.4)
+pinned_tiles=lambda: js('[...document.querySelectorAll(".pk-tile")].filter(t=>t.querySelector(".pk-tile-pin")).map(t=>t.querySelector(".pk-tile-title").innerText)') or []
+all_tiles=lambda: texts('.pk-tile-title')
+def drag_begin(i, j):
+    """按住第 i 个图标拖到第 j 个上面，先不松手。返回是否进入了拖动状态。"""
+    return js('''(async()=>{const ts=[...document.querySelectorAll(".pk-tile")];const a=ts[%d].getBoundingClientRect(),b=ts[%d].getBoundingClientRect();
+const ev=(t,type,x,y)=>t.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y}));
+const x0=a.left+a.width/2,y0=a.top+a.height/2,x1=b.left+b.width/2,y1=b.top+b.height/2;window.__drop=[x1,y1];
+ev(ts[%d],"mousedown",x0,y0);
+for(let k=1;k<=8;k++){const x=x0+(x1-x0)*k/8,y=y0+(y1-y0)*k/8;ev(document.elementFromPoint(x,y)||document.body,"mousemove",x,y);await new Promise(r=>setTimeout(r,20));}
+return !!document.querySelector(".pk-home.is-dragging")})()''' % (i, j, i))
+def drag_end(click=True):
+    js('''(async()=>{const [x,y]=window.__drop;const t=document.elementFromPoint(x,y)||document.body;
+const ev=(type)=>t.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y}));
+ev("mouseup");if(%s)ev("click");await new Promise(r=>setTimeout(r,350));return 1})()''' % ('true' if click else 'false'))
+typed(''); wait(0.3)
+before_pins=pinned_tiles()
+pin_first('uuid'); pin_first('json', 1.5); typed(''); wait(0.4)
+pins=pinned_tiles(); size0=js('[innerWidth,innerHeight]')
+check('固定了三个图标，排在首页最前面', len(pins)==3 and all_tiles()[:3]==pins and js('document.querySelectorAll(".pk-tile.is-movable").length')==3, (pins, all_tiles()[:5]))
+if len(pins)==3:
+    lifted=drag_begin(2, 0); wait(0.2); shot('home-drag')
+    check('拖动中：拿起来的图标浮在上面，别的让开位置', lifted and text_of('.pk-tile.is-dragged .pk-tile-title')==pins[2] and pinned_tiles()==[pins[2],pins[0],pins[1]], (lifted, pinned_tiles()))
+    drag_end()
+    want=[pins[2],pins[0],pins[1]]
+    check('松手后换好位置，选中拖的那个，没有打开它', pinned_tiles()==want and text_of('.pk-tile.is-selected .pk-tile-title')==pins[2] and js('!document.querySelector(".pk-feature")') and visible(), (pinned_tiles(), text_of('.pk-tile.is-selected .pk-tile-title')))
+    check('拖动时窗口大小不变', js('[innerWidth,innerHeight]')==size0, (size0, js('[innerWidth,innerHeight]')))
+    typed('a'); wait(0.3); typed(''); wait(0.4)
+    check('重新打开首页还是新的顺序', pinned_tiles()==want, pinned_tiles())
+    wait(1.0); saved=[p['title'] for p in json.load(open(os.path.join(HOME,'data','usage.json'))).get('pins',[])]
+    check('顺序存进了使用记录', [t for t in saved if t in want]==want, saved)
+    # Esc 取消
+    drag_begin(0, 2); js('(()=>{const t=document.activeElement&&document.activeElement!==document.body?document.activeElement:document.querySelector(".pk-panel");t.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true,cancelable:true}));return 1})()')
+    check('拖动时按 Esc 取消，主窗口不收起', pinned_tiles()==want and visible() and js('!document.querySelector(".pk-home.is-dragging")'), (pinned_tiles(), visible()))
+    drag_end(); check('取消后再松手，也不会打开图标', pinned_tiles()==want and js('!document.querySelector(".pk-feature")'), (pinned_tiles(), text_of('.pk-view-title')))
+    # 没固定的拖不动
+    order=all_tiles()
+    if len(order)>4:
+        moved=drag_begin(4, 0); drag_end(click=False)
+        check('没固定的图标拖不动', not moved and all_tiles()==order, (moved, all_tiles()[:6]))
+        # 拖到常用的上面：放到最后一个固定的位置
+        drag_begin(0, len(order)-1); drag_end()
+        check('拖到常用的图标上面：放在固定的最后', pinned_tiles()==[pins[0],pins[1],pins[2]] and all_tiles()[3:]==order[3:], (pinned_tiles(), all_tiles()[:6]))
+pin_first('uuid'); pin_first('json', 1.5); typed(''); wait(0.4)
+check('取消固定后恢复原样', pinned_tiles()==before_pins, (before_pins, pinned_tiles()))
 
 # --- 排序和中文应用名
 if os.path.exists('/Applications/WeChat.app'):
@@ -554,9 +607,9 @@ open_feature('calc'); check('输入 calc 打开计算器页', js('!!document.que
 # --- 剪贴板页
 typed('剪贴板'); r=rows(); check('剪贴板历史只有一条入口', r.count('剪贴板历史')==1 and r[0]=='剪贴板历史', r[:4])
 press('Enter'); wait(0.7)
-check('回车打开剪贴板页面', js('!!document.querySelector(".fx-clip")') and len(texts('.fx-clip-row'))>0, texts('.fx-clip-label')[:3])
-fill('.fx-clip .fx-search-input', '42'); wait(0.5)
-check('剪贴板页里搜索', '42' in texts('.fx-clip-label'), texts('.fx-clip-label')[:4])
+check('回车打开剪贴板页面', js('!!document.querySelector(".cb")') and len(texts('.cb-card'))>0, texts('.cb-body')[:3])
+fill('.cb .fx-search-input', '42'); wait(0.5)
+check('剪贴板页里搜索', '42' in texts('.cb-body'), texts('.cb-body')[:4])
 shot('feature-clipboard'); press('Escape'); wait(0.2)
 
 # --- Windows 工具（测试构建里在 macOS 上也显示）
@@ -640,7 +693,7 @@ typed('')
 js('mygo.call("Catalog.Detach","module:clipboard")'); wait(1.6)
 w=window_by('f=clipboard'); check('剪贴板历史可以开成独立窗口', w is not None)
 if w:
-    check('独立窗口里是剪贴板页', wait_for('!!document.querySelector(".fx-clip")', 4, w['id']))
+    check('独立窗口里是剪贴板页', wait_for('!!document.querySelector(".cb")', 4, w['id']))
     close_window(w)
 js('mygo.call("Catalog.Detach","module:files")'); wait(1.6)
 w=window_by('f=find'); check('文件搜索可以开成独立窗口', w is not None)
@@ -695,7 +748,7 @@ st_=js('(()=>{const l=document.querySelector(".fx-tool-list");const s=getCompute
 check('Windows 工具的列表可以滚动', st_ and st_['o']=='auto' and st_['more'], st_)
 press('Escape'); wait(0.2)
 typed('剪贴板'); press('Enter'); wait(0.6)
-check('剪贴板的列表可以滚动', js('getComputedStyle(document.querySelector(".fx-clip-list")).overflowY')=='auto')
+check('剪贴板的列表可以滚动', js('getComputedStyle(document.querySelector(".cb-scroll")).overflowY')=='auto')
 press('Escape'); wait(0.2)
 
 # --- 命令行打开全局搜索后，也不能压在应用前面

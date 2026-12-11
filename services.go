@@ -203,6 +203,15 @@ func (l *Launcher) PayloadText(id string) string {
 	return ""
 }
 
+// PopupMenu 在调用它的窗口里弹出系统自带的右键菜单，返回选中的那一项，没选返回 -1。
+// 主窗口用它：菜单可以伸到窗口外面，不用为了放下菜单把窗口撑大。
+func (l *Launcher) PopupMenu(ctx context.Context, entries []MenuEntry, x, y int) int {
+	return l.a.popupMenu(mygo.CallerWindow(ctx), entries, x, y)
+}
+
+// ReorderPins 按首页上拖好的顺序保存固定的几项。
+func (l *Launcher) ReorderPins(ids []string) { l.a.usage.ReorderPins(ids) }
+
 // Resize 让主窗口跟随页面内容的大小。
 func (l *Launcher) Resize(width, height int) { l.a.resizePanel(width, height) }
 

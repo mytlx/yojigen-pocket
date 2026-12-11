@@ -597,3 +597,31 @@ func TestFeaturesCustomKeywords(t *testing.T) {
 		t.Errorf("没有关键词的功能仍然应该能按名字搜到")
 	}
 }
+
+// 默认的关键词和内置模块的前缀不能撞车：撞了的话道具库一打开就提示冲突。
+// 功能页和它对应的模块（剪贴板历史的页面和 cb 前缀）算同一个。
+func TestDefaultKeywordsUnique(t *testing.T) {
+	cfg := store.DefaultConfig()
+	owner := map[string]string{}
+	add := func(word, who string) {
+		w := strings.ToLower(strings.TrimSpace(word))
+		if prev, ok := owner[w]; ok && prev != who {
+			t.Errorf("关键词 %q 同时给了 %s 和 %s", w, prev, who)
+		}
+		owner[w] = who
+	}
+	for id, m := range cfg.Modules {
+		for _, p := range m.Prefixes() {
+			add(p, "module:"+id)
+		}
+	}
+	for _, d := range FeatureDefs() {
+		who := "features:" + d.ID
+		if d.Scope != nil {
+			who = "module:" + d.Scope.ID
+		}
+		for _, k := range d.Keywords {
+			add(k, who)
+		}
+	}
+}

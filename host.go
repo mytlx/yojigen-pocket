@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 
 	"yojigen-pocket/internal/platform"
+	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/store"
 )
 
@@ -86,7 +87,7 @@ func (h *host) CopyImageFile(p string) error {
 }
 func (h *host) CopyFiles(paths []string) error { return mygo.Clipboard.WriteFiles(paths...) }
 func (h *host) ReadClipboardText() string      { return mygo.Clipboard.ReadText() }
-func (h *host) PasteToFront() error            { return platform.SendPaste() }
+func (h *host) PasteToFront() error            { return sendPaste() }
 func (h *host) TypeToFront(t string) error     { return platform.SendText(t) }
 func (h *host) HidePanel()                     { h.a.hidePanel() }
 func (h *host) OpenSettings(section, arg string) {
@@ -186,6 +187,19 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, p)
+	case "/thumb":
+		// 剪贴板里图片的缩略图：只认剪贴板目录里的图片。
+		if a.clipboard == nil || filepath.Dir(filepath.Clean(p)) != filepath.Join(a.clipboard.Dir, "clipboard") || !slices.Contains(imageExts, strings.ToLower(filepath.Ext(p))) {
+			http.Error(w, "not a clipboard image", http.StatusForbidden)
+			return
+		}
+		thumb, err := providers.ClipThumb(p)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "max-age=86400")
+		http.ServeFile(w, r, thumb)
 	case "/file":
 		data, err := a.fileIcon(p)
 		if err != nil {
@@ -229,6 +243,9 @@ func (a *App) fileIcon(p string) ([]byte, error) {
 	_ = store.WriteFileAtomic(cached, data)
 	return data, nil
 }
+
+// sendPaste 往前台窗口发一次粘贴；端到端测试换成只记一笔。
+var sendPaste = platform.SendPaste
 
 // contextMenuJS 换掉浏览器自带的右键菜单，和应用自己的页面用同一份（见文件开头的说明）。
 //

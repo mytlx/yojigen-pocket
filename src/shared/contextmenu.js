@@ -57,12 +57,12 @@
     if (box) {
       const locked = !!field && field.readOnly;
       const list = [
-        { label: "剪切", hint: key("X"), off: !text || locked || secret, run: () => { focus(); if (!command("cut")) { copy(); command("delete"); } } },
-        { label: "复制", hint: key("C"), off: !text || secret, run: () => { focus(); copy(); } },
+        { label: "剪切", hint: key("X"), sc: "mod+x", off: !text || locked || secret, run: () => { focus(); if (!command("cut")) { copy(); command("delete"); } } },
+        { label: "复制", hint: key("C"), sc: "mod+c", off: !text || secret, run: () => { focus(); copy(); } },
       ];
       if (api("read")) {
         list.push({
-          label: "粘贴", hint: key("V"), off: locked, run: () => {
+          label: "粘贴", hint: key("V"), sc: "mod+v", off: locked, run: () => {
             void Promise.resolve(api("read")()).then((value) => {
               focus();
               const at = box.contains(document.activeElement) ? document.activeElement : box;
@@ -76,12 +76,12 @@
         });
       }
       list.push(null, {
-        label: "全选", hint: key("A"), off: field ? !field.value : false, run: () => { focus(); if (field) field.select(); else command("selectAll"); },
+        label: "全选", hint: key("A"), sc: "mod+a", off: field ? !field.value : false, run: () => { focus(); if (field) field.select(); else command("selectAll"); },
       });
       return list;
     }
     const list = [];
-    if (text.trim()) list.push({ label: "复制", hint: key("C"), run: copy });
+    if (text.trim()) list.push({ label: "复制", hint: key("C"), sc: "mod+c", run: copy });
     const link = target.closest("a[href]");
     const url = link && typeof link.href === "string" && /^https?:/.test(link.href) && !link.href.startsWith(location.origin) ? link.href : "";
     if (url) {
@@ -194,6 +194,16 @@
       const r = target.getBoundingClientRect();
       x = r.left + 12;
       y = r.top + Math.min(r.height, 28);
+    }
+    // 页面可以改用系统的菜单（主窗口的搜索栏：窗口矮，画在页面里会被挤住）。返回 null 表示不用。
+    const native = host.popup && host.popup(target, list.map((e) => (e ? { label: e.label, shortcut: e.sc || "", disabled: !!e.off } : { label: "" })), x, y);
+    if (native) {
+      if (close) close();
+      void Promise.resolve(native).then((i) => {
+        const e = list[i];
+        if (e && !e.off) e.run();
+      });
+      return;
     }
     show(x, y, list);
   });

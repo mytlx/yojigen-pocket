@@ -31,6 +31,20 @@ func init() {
 	allowSecondInstance = true
 	providers.ForceFeatures["wintools"] = true // 在 macOS 上也能测 Windows 工具页的搜索
 	bindExtra = func(a *App) { mygo.Bind(&E2E{a: a}) }
+	sendPaste = func() error { pastes.Add(1); return nil }
+	menuHook = func(entries []MenuEntry) int {
+		fakeMenu.Lock()
+		defer fakeMenu.Unlock()
+		fakeMenu.last = entries
+		pick := fakeMenu.pick
+		fakeMenu.pick = ""
+		for i, m := range entries {
+			if pick != "" && m.Label == pick && !m.Disabled {
+				return i
+			}
+		}
+		return -1
+	}
 	secrets = &memorySecrets{m: map[string][]byte{}}
 	showReminder = func(id, title, body string) {
 		shownReminders.mu.Lock()
@@ -228,6 +242,45 @@ func (e *E2E) Displays() [][]int {
 		out = append(out, []int{d.Bounds.X, d.Bounds.Y, d.Bounds.Width, d.Bounds.Height})
 	}
 	return out
+}
+
+var pastes atomic.Int64
+
+// AddClip 直接往剪贴板历史里放一条，不碰系统剪贴板。kind 是 text、image（image 给图片的路径）或 files。
+func (e *E2E) AddClip(kind, text, image string, files []string, app string, minutesAgo int) error {
+	entry := providers.ClipEntry{Kind: kind, Text: text, Files: files, App: app, Time: time.Now().Add(-time.Duration(minutesAgo) * time.Minute)}
+	var data []byte
+	if kind == "image" {
+		var err error
+		if data, err = os.ReadFile(image); err != nil {
+			return err
+		}
+	}
+	return e.a.clipboard.Put(entry, data)
+}
+
+// Pastes 返回「粘贴到前台窗口」被调用了几次（测试里不真的发按键）。
+func (e *E2E) Pastes() int64 { return pastes.Load() }
+
+// fakeMenu 记下弹出的系统菜单，并替人选一项。
+var fakeMenu struct {
+	sync.Mutex
+	pick string
+	last []MenuEntry
+}
+
+// PickMenu 让下一次弹出的系统菜单选中这一项（按名字）；空字符串表示不选，直接关掉。
+func (e *E2E) PickMenu(label string) {
+	fakeMenu.Lock()
+	defer fakeMenu.Unlock()
+	fakeMenu.pick, fakeMenu.last = label, nil
+}
+
+// LastMenu 返回上一次弹出的系统菜单里的各项。
+func (e *E2E) LastMenu() []MenuEntry {
+	fakeMenu.Lock()
+	defer fakeMenu.Unlock()
+	return fakeMenu.last
 }
 
 // Bounds 返回一个窗口的位置和大小。

@@ -219,10 +219,16 @@ export interface ClipView {
   label: string;
   text?: string;
   image?: string;
+  thumb?: string;
+  w?: number;
+  h?: number;
   files?: string[];
+  fileIcons?: string[];
   size?: string;
   chars?: number;
+  lines?: number;
   app?: string;
+  appIcon?: string;
   time: number;
   when: string;
   pinned?: boolean;
@@ -728,6 +734,14 @@ export interface MacroStep {
 export interface Meaning {
   pos?: string;
   text: string;
+}
+
+/** MenuEntry 是系统右键菜单里的一项。Label 为空表示分隔线。 */
+export interface MenuEntry {
+  label: string;
+  /** Shortcut 写成 mod+shift+p 这样，显示在右侧；只是提示，菜单关着时不起作用。 */
+  shortcut?: string;
+  disabled?: boolean;
 }
 
 export interface Module {
@@ -1262,8 +1276,15 @@ export const Launcher = {
    * PluginCall 是扩展页面里 window.pocket 的调用入口：tool 是页面属于哪个工具，按清单里声明的权限放行。
    */
   pluginCall: bind<[string, string, string, unknown[]], unknown>("Launcher.PluginCall", (plugin: string, tool: string, method: string, args: unknown[]) => [plugin, tool, method, args]),
+  /**
+   * PopupMenu 在调用它的窗口里弹出系统自带的右键菜单，返回选中的那一项，没选返回 -1。
+   * 主窗口用它：菜单可以伸到窗口外面，不用为了放下菜单把窗口撑大。
+   */
+  popupMenu: bind<[MenuEntry[], number, number], number>("Launcher.PopupMenu", (entries: MenuEntry[], x: number, y: number) => [entries, x, y]),
   /** Query 执行一次查询，结果分批推送。新查询会取消上一次。 */
   query: bind<[QueryRequest, Channel<Batch>], void>("Launcher.Query", (req: QueryRequest, out: Channel<Batch>) => [req, out]),
+  /** ReorderPins 按首页上拖好的顺序保存固定的几项。 */
+  reorderPins: bind<[string[]], void>("Launcher.ReorderPins", (ids: string[]) => [ids]),
   /** Resize 让主窗口跟随页面内容的大小。 */
   resize: bind<[number, number], void>("Launcher.Resize", (width: number, height: number) => [width, height]),
   /** SetInTool 记录主窗口当前是否停留在工具页面或命令作用域中（隐藏后不自动重置）。 */
@@ -1634,19 +1655,25 @@ export const Calc = {
 
 /** Clips 是剪贴板页的服务。 */
 export const Clips = {
-  /** Clear 清空历史（固定的保留）。 */
+  /** Clear 清空历史（置顶的保留）。 */
   clear: bind<[], void>("Clips.Clear", () => []),
   /** Copy 把一条放回剪贴板。 */
   copy: bind<[string], void>("Clips.Copy", (id: string) => [id]),
-  /** List 列出历史。kind：空 | text | image | files。 */
+  /** ImageFile 返回一张图片存在哪里（交给文字识别）。 */
+  imageFile: bind<[string], string>("Clips.ImageFile", (id: string) => [id]),
+  /** List 列出历史。kind：空 | pinned | text | image | files。 */
   list: bind<[string, string], ClipView[]>("Clips.List", (query: string, kind: string) => [query, kind]),
   /** Paste 把一条粘贴到之前的窗口：主窗口里会先收起自己；独立窗口里只是复制（它不知道该贴到哪）。 */
   paste: bind<[string], boolean>("Clips.Paste", (id: string) => [id]),
   /** Remove 删除一条。 */
   remove: bind<[string], void>("Clips.Remove", (id: string) => [id]),
+  /** Reveal 在文件夹里显示这一条的文件（文件取第一个）。 */
+  reveal: bind<[string], void>("Clips.Reveal", (id: string) => [id]),
+  /** SaveImage 把一张图片另存到别处。返回存到了哪里，取消时是空字符串。 */
+  saveImage: bind<[string], string>("Clips.SaveImage", (id: string) => [id]),
   /** Text 返回一条文字记录的完整内容。 */
   text: bind<[string], string>("Clips.Text", (id: string) => [id]),
-  /** TogglePin 固定或取消固定。 */
+  /** TogglePin 置顶或取消置顶。 */
   togglePin: bind<[string], void>("Clips.TogglePin", (id: string) => [id]),
 } as const;
 

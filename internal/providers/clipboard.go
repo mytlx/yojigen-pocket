@@ -1,11 +1,13 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,16 +25,21 @@ import (
 
 // ClipEntry 是一条剪贴板历史。
 type ClipEntry struct {
-	ID     string    `json:"id"`
-	Kind   string    `json:"kind"` // text | image | files
-	Text   string    `json:"text,omitempty"`
-	Image  string    `json:"image,omitempty"`
-	Files  []string  `json:"files,omitempty"`
-	Size   int64     `json:"size,omitempty"`
-	App    string    `json:"app,omitempty"`
-	Time   time.Time `json:"time"`
-	Pinned bool      `json:"pinned,omitempty"`
-	target *match.Target
+	ID    string   `json:"id"`
+	Kind  string   `json:"kind"` // text | image | files
+	Text  string   `json:"text,omitempty"`
+	Image string   `json:"image,omitempty"`
+	Files []string `json:"files,omitempty"`
+	Size  int64    `json:"size,omitempty"`
+	// W、H 是图片的尺寸（像素）。
+	W int `json:"w,omitempty"`
+	H int `json:"h,omitempty"`
+	// App 是从哪个应用复制的，AppPath 是它的位置（显示图标用）。
+	App     string    `json:"app,omitempty"`
+	AppPath string    `json:"appPath,omitempty"`
+	Time    time.Time `json:"time"`
+	Pinned  bool      `json:"pinned,omitempty"` // 置顶：排在最前面，不会被自动清理
+	target  *match.Target
 }
 
 // ClipSource 读取系统剪贴板。
@@ -43,7 +50,7 @@ type ClipSource interface {
 	HasImage() bool
 }
 
-// Clipboard 记录剪贴板历史，可搜索、可固定。
+// Clipboard 记录剪贴板历史，可搜索、可置顶。
 type Clipboard struct {
 	Config  func() *store.Config
 	Source  ClipSource
@@ -94,6 +101,9 @@ func (c *Clipboard) Load() {
 	}
 	for _, e := range entries {
 		e.prepare()
+		if e.Kind == "image" && e.W == 0 {
+			e.W, e.H = imageSize(e.Image) // 早先记下的图片没有尺寸
+		}
 	}
 	c.mu.Lock()
 	c.entries = entries
@@ -165,15 +175,13 @@ func (c *Clipboard) capture() {
 	if entry == nil {
 		return
 	}
-	if len(cfg.Clipboard.IgnoreApps) > 0 {
-		app := platform.FrontApp().Name
-		for _, ignore := range cfg.Clipboard.IgnoreApps {
-			if ignore != "" && strings.EqualFold(app, ignore) {
-				return
-			}
+	front := platform.FrontApp()
+	for _, ignore := range cfg.Clipboard.IgnoreApps {
+		if ignore != "" && strings.EqualFold(front.Name, ignore) {
+			return
 		}
-		entry.App = app
 	}
+	entry.App, entry.AppPath = front.Name, front.Path
 	c.mu.Lock()
 	recent := *entry
 	c.last = &recent
@@ -197,14 +205,70 @@ func (c *Clipboard) read(cfg *store.Config) *ClipEntry {
 		if len(data) == 0 {
 			return nil
 		}
-		id := hashText("image:" + string(data))
-		path := filepath.Join(c.Dir, "clipboard", id+".png")
-		if err := os.WriteFile(path, data, 0o600); err != nil {
+		e := &ClipEntry{Time: now}
+		if c.saveImage(e, data) != nil {
 			return nil
 		}
-		return &ClipEntry{ID: id, Kind: "image", Image: path, Size: int64(len(data)), Time: now}
+		return e
 	}
 	return nil
+}
+
+// saveImage 把图片存进历史的目录，填上类型、编号、位置、大小和尺寸。
+func (c *Clipboard) saveImage(e *ClipEntry, data []byte) error {
+	e.Kind, e.ID = "image", hashText("image:"+string(data))
+	e.Image = filepath.Join(c.Dir, "clipboard", e.ID+".png")
+	e.Size = int64(len(data))
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+		e.W, e.H = cfg.Width, cfg.Height
+	}
+	return os.WriteFile(e.Image, data, 0o600)
+}
+
+// Put 直接记下一条，不经过系统剪贴板（测试用）。图片放在 image 里，会存成文件。
+func (c *Clipboard) Put(e ClipEntry, image []byte) error {
+	_ = os.MkdirAll(filepath.Join(c.Dir, "clipboard"), 0o700)
+	switch {
+	case len(image) > 0:
+		if err := c.saveImage(&e, image); err != nil {
+			return err
+		}
+	case len(e.Files) > 0:
+		e.Kind, e.ID = "files", hashText("files:"+strings.Join(e.Files, "\n"))
+	default:
+		e.Kind, e.ID, e.Size = "text", hashText("text:"+e.Text), int64(len(e.Text))
+	}
+	if e.Time.IsZero() {
+		e.Time = time.Now()
+	}
+	c.add(&e, c.Config())
+	return nil
+}
+
+func imageSize(path string) (int, int) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 0
+	}
+	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return 0, 0
+	}
+	return cfg.Width, cfg.Height
+}
+
+// ClipThumbPath 是剪贴板里一张图片的缩略图放在哪：就在原图旁边，删原图时一起删。
+func ClipThumbPath(image string) string {
+	return strings.TrimSuffix(image, filepath.Ext(image)) + ".thumb.png"
+}
+
+func removeImage(path string) {
+	if path == "" {
+		return
+	}
+	_ = os.Remove(path)
+	_ = os.Remove(ClipThumbPath(path))
 }
 
 func hashText(s string) string {
@@ -212,15 +276,16 @@ func hashText(s string) string {
 	return hex.EncodeToString(h[:8])
 }
 
-// add 写入一条历史。相同内容不重复记录，只提到最前面。
+// add 写入一条历史。相同内容不重复记录，只提到最前面；还记着最早是从哪个应用复制的。
 func (c *Clipboard) add(e *ClipEntry, cfg *store.Config) {
 	e.prepare()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if i := slices.IndexFunc(c.entries, func(x *ClipEntry) bool { return x.ID == e.ID }); i >= 0 {
-		e.Pinned = c.entries[i].Pinned
-		if e.App == "" {
-			e.App = c.entries[i].App
+		old := c.entries[i]
+		e.Pinned = old.Pinned
+		if old.App != "" {
+			e.App, e.AppPath = old.App, old.AppPath
 		}
 		c.entries = slices.Delete(c.entries, i, i+1)
 	}
@@ -229,16 +294,14 @@ func (c *Clipboard) add(e *ClipEntry, cfg *store.Config) {
 	c.scheduleSave()
 }
 
-// prune 按数量和时间淘汰，固定的不淘汰。
+// prune 按数量和时间淘汰，置顶的不淘汰。
 func (c *Clipboard) prune(cfg *store.Config) {
 	deadline := time.Now().AddDate(0, 0, -cfg.Clipboard.MaxDays)
 	kept := c.entries[:0:0]
 	count := 0
 	for _, e := range c.entries {
 		if !e.Pinned && (count >= cfg.Clipboard.MaxItems || e.Time.Before(deadline)) {
-			if e.Image != "" {
-				_ = os.Remove(e.Image)
-			}
+			removeImage(e.Image)
 			continue
 		}
 		kept = append(kept, e)
@@ -280,7 +343,7 @@ func (c *Clipboard) Recent(within time.Duration) *ClipEntry {
 	return e
 }
 
-// Clear 清空历史（固定的保留）。
+// Clear 清空历史（置顶的保留）。
 func (c *Clipboard) Clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -288,8 +351,8 @@ func (c *Clipboard) Clear() {
 	for _, e := range c.entries {
 		if e.Pinned {
 			kept = append(kept, e)
-		} else if e.Image != "" {
-			_ = os.Remove(e.Image)
+		} else {
+			removeImage(e.Image)
 		}
 	}
 	c.entries = kept
@@ -361,9 +424,9 @@ func (c *Clipboard) item(e *ClipEntry) core.Item {
 		paste.Text, cp.Text = e.Text, e.Text
 		it.Preview = &core.Preview{Type: "text", Text: truncate(e.Text, 20000), Info: HumanSize(e.Size)}
 	}
-	pinTitle := "固定"
+	pinTitle := "置顶"
 	if e.Pinned {
-		pinTitle = "取消固定"
+		pinTitle = "取消置顶"
 	}
 	it.Actions = []core.Action{paste, cp}
 	if e.Kind == "text" && scriptsLooksOpenable(strings.TrimSpace(e.Text)) {
@@ -380,7 +443,7 @@ func (c *Clipboard) item(e *ClipEntry) core.Item {
 			r.Refresh()
 			return nil
 		}},
-		core.Action{Type: core.ActionFunc, Title: "清空历史", KeepOpen: true, Confirm: "确定清空剪贴板历史？固定的内容会保留。", Fn: func(_ context.Context, r *core.Run) error {
+		core.Action{Type: core.ActionFunc, Title: "清空历史", KeepOpen: true, Confirm: "确定清空剪贴板历史？置顶的内容会保留。", Fn: func(_ context.Context, r *core.Run) error {
 			c.Clear()
 			r.Refresh()
 			return nil
@@ -409,9 +472,7 @@ func (c *Clipboard) remove(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if i := slices.IndexFunc(c.entries, func(e *ClipEntry) bool { return e.ID == id }); i >= 0 {
-		if c.entries[i].Image != "" {
-			_ = os.Remove(c.entries[i].Image)
-		}
+		removeImage(c.entries[i].Image)
 		c.entries = slices.Delete(c.entries, i, i+1)
 	}
 	c.scheduleSave()
@@ -434,21 +495,31 @@ func humanTime(t time.Time) string {
 
 // ClipView 是剪贴板页面里的一条。
 type ClipView struct {
-	ID     string   `json:"id"`
-	Kind   string   `json:"kind"`
-	Label  string   `json:"label"`
-	Text   string   `json:"text,omitempty"` // 预览用，过长时截断
-	Image  string   `json:"image,omitempty"`
-	Files  []string `json:"files,omitempty"`
-	Size   string   `json:"size,omitempty"`
-	Chars  int      `json:"chars,omitempty"`
-	App    string   `json:"app,omitempty"`
-	Time   int64    `json:"time"`
-	When   string   `json:"when"`
-	Pinned bool     `json:"pinned,omitempty"`
+	ID    string   `json:"id"`
+	Kind  string   `json:"kind"`
+	Label string   `json:"label"`
+	Text  string   `json:"text,omitempty"` // 预览用，过长时截断
+	Image string   `json:"image,omitempty"`
+	Thumb string   `json:"thumb,omitempty"` // 图片的缩略图（Clips.List 填）
+	W     int      `json:"w,omitempty"`
+	H     int      `json:"h,omitempty"`
+	Files []string `json:"files,omitempty"`
+	// FileIcons 是前几个文件的图标（Clips.List 填）。
+	FileIcons []string `json:"fileIcons,omitempty"`
+	Size      string   `json:"size,omitempty"`
+	Chars     int      `json:"chars,omitempty"`
+	Lines     int      `json:"lines,omitempty"`
+	App       string   `json:"app,omitempty"`
+	// AppIcon 是来源应用的图标（Clips.List 按 AppPath 填）。
+	AppIcon string `json:"appIcon,omitempty"`
+	AppPath string `json:"-"`
+	Time    int64  `json:"time"`
+	When    string `json:"when"`
+	Pinned  bool   `json:"pinned,omitempty"`
 }
 
-// Entries 列出历史：固定的在前，其余按时间；query 不为空时按匹配程度。kind 为空表示全部。
+// Entries 列出历史：置顶的在前，其余按时间；query 不为空时按匹配程度（也能按来源应用找）。
+// kind 为空表示全部，pinned 只看置顶的。
 func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
 	q := match.NewQuery(strings.TrimSpace(query))
 	lower := strings.ToLower(strings.TrimSpace(query))
@@ -460,7 +531,7 @@ func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
 	}
 	var list []scored
 	for i, e := range c.entries {
-		if kind != "" && e.Kind != kind {
+		if kind == "pinned" && !e.Pinned || kind != "" && kind != "pinned" && e.Kind != kind {
 			continue
 		}
 		score := 1 - float64(i)*0.0001
@@ -471,6 +542,8 @@ func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
 				score = r.Score
 			case e.Kind == "text" && strings.Contains(strings.ToLower(e.Text), lower):
 				score = 0.5 - float64(i)*0.0001
+			case e.App != "" && strings.Contains(strings.ToLower(e.App), lower):
+				score = 0.3 - float64(i)*0.0001
 			default:
 				continue
 			}
@@ -479,11 +552,11 @@ func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
 			score += 2
 		}
 		v := ClipView{
-			ID: e.ID, Kind: e.Kind, Label: truncate(e.label(), 200), Image: e.Image, Files: e.Files, Size: HumanSize(e.Size),
-			App: e.App, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Pinned: e.Pinned,
+			ID: e.ID, Kind: e.Kind, Label: truncate(e.label(), 200), Image: e.Image, W: e.W, H: e.H, Files: e.Files, Size: HumanSize(e.Size),
+			App: e.App, AppPath: e.AppPath, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Pinned: e.Pinned,
 		}
 		if e.Kind == "text" {
-			v.Text, v.Chars = truncate(e.Text, 20000), utf8.RuneCountInString(e.Text)
+			v.Text, v.Chars, v.Lines = truncate(e.Text, 20000), utf8.RuneCountInString(e.Text), strings.Count(strings.TrimRight(e.Text, "\n"), "\n")+1
 		}
 		list = append(list, scored{v, score})
 	}
@@ -518,7 +591,7 @@ func (c *Clipboard) Entry(id string) (ClipEntry, bool) {
 	return ClipEntry{}, false
 }
 
-// TogglePin 固定或取消固定一条。
+// TogglePin 置顶或取消置顶一条。
 func (c *Clipboard) TogglePin(id string) { c.togglePin(id) }
 
 // Remove 删除一条。

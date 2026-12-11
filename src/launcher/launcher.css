@@ -409,6 +409,23 @@ body {
 .pk-tile.is-selected .pk-icon {
   animation: q-bob 420ms var(--spring);
 }
+/* 拖动固定的图标：拿起来的那个浮在上面，选中块先藏起来 */
+.pk-home.is-dragging,
+.pk-home.is-dragging .pk-tile {
+  cursor: grabbing;
+}
+.pk-home.is-dragging .pk-cursor {
+  opacity: 0 !important;
+}
+.pk-tile.is-dragged {
+  z-index: 3;
+  background: var(--sel-fill);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim), 0 8px 24px rgba(0, 0, 0, 0.18);
+  will-change: transform;
+}
+.pk-tile.is-dragged .pk-icon {
+  animation: none;
+}
 .pk-tile-title {
   max-width: 100%;
   font-size: 12px;
