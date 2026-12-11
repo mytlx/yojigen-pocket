@@ -730,6 +730,14 @@ export interface Meaning {
   text: string;
 }
 
+/** MenuEntry 是系统右键菜单里的一项。Label 为空表示分隔线。 */
+export interface MenuEntry {
+  label: string;
+  /** Shortcut 写成 mod+shift+p 这样，显示在右侧；只是提示，菜单关着时不起作用。 */
+  shortcut?: string;
+  disabled?: boolean;
+}
+
 export interface Module {
   enabled: boolean;
   prefix: string;
@@ -1262,6 +1270,11 @@ export const Launcher = {
    * PluginCall 是扩展页面里 window.pocket 的调用入口：tool 是页面属于哪个工具，按清单里声明的权限放行。
    */
   pluginCall: bind<[string, string, string, unknown[]], unknown>("Launcher.PluginCall", (plugin: string, tool: string, method: string, args: unknown[]) => [plugin, tool, method, args]),
+  /**
+   * PopupMenu 在调用它的窗口里弹出系统自带的右键菜单，返回选中的那一项，没选返回 -1。
+   * 主窗口用它：菜单可以伸到窗口外面，不用为了放下菜单把窗口撑大。
+   */
+  popupMenu: bind<[MenuEntry[], number, number], number>("Launcher.PopupMenu", (entries: MenuEntry[], x: number, y: number) => [entries, x, y]),
   /** Query 执行一次查询，结果分批推送。新查询会取消上一次。 */
   query: bind<[QueryRequest, Channel<Batch>], void>("Launcher.Query", (req: QueryRequest, out: Channel<Batch>) => [req, out]),
   /** Resize 让主窗口跟随页面内容的大小。 */

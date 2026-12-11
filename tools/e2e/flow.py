@@ -494,21 +494,26 @@ js('mygo.call("E2E.SetSelection","")')
 ax=js('mygo.call("E2E.Selection")'); print('    辅助功能读取（只读，结果取决于当前前台应用和授权）:', {k:(v if k!='text' else len(v)) for k,v in (ax or {}).items()})
 
 # ================= 第四轮：右键菜单、排序、新页面、预览、发音 =================
-# --- 右键菜单：打开后鼠标划过别的图标，菜单不变
+# --- 右键菜单：弹系统的菜单（可以伸到窗口外面），主窗口的大小不变
 js('mygo.call("E2E.Resume")'); wait(0.3); show(); typed(''); wait(0.4)
 tiles=texts('.pk-tile-title')
+rclick=lambda sel,i=0: js('(()=>{const t=document.querySelectorAll(%s)[%d];const r=t.getBoundingClientRect();t.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:r.left+20,clientY:r.top+20}));return 1})()' % (json.dumps(sel), i))
+menu=lambda: js('mygo.call("E2E.LastMenu")') or []
 if len(tiles)>=3:
-    js('(()=>{const t=document.querySelectorAll(".pk-tile")[0];const r=t.getBoundingClientRect();t.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.top+20}));return 1})()'); wait(0.4)
-    check('右键打开动作菜单', text_of('.pk-actions-title')==tiles[0], text_of('.pk-actions-title'))
-    js('(()=>{const t=document.querySelectorAll(".pk-tile")[2];for(const x of [300,320,340]) t.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,screenX:x,screenY:200,clientX:x,clientY:60}));return 1})()'); wait(0.3)
-    check('鼠标划过别的图标，菜单还是原来那一项的', text_of('.pk-actions-title')==tiles[0], text_of('.pk-actions-title'))
-    box=js('(()=>{const m=document.querySelector(".pk-actions").getBoundingClientRect(),t=document.querySelectorAll(".pk-tile")[0].getBoundingClientRect(),b=document.querySelector(".pk-body").getBoundingClientRect();return {near:Math.abs(m.left-(t.left+22))<60, inside:m.left>=b.left&&m.right<=b.right+1&&m.bottom<=b.bottom+1&&m.top>=b.top-1}})()')
-    check('菜单在鼠标旁边弹出，并且没有超出窗口', box and box['near'] and box['inside'], box)
-    shot('context-menu')
-    js('document.querySelector(".pk-actions-backdrop").dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));1'); wait(0.3)
-    check('点菜单外面只关闭菜单', js('!document.querySelector(".pk-actions")') and visible())
+    size0=js('[innerWidth,innerHeight]')
+    js('mygo.call("E2E.PickMenu","")'); rclick('.pk-tile',1); wait(0.4)
+    m=menu()
+    check('右键首页的图标：弹出它的系统菜单，第一项是回车', len(m)>=2 and m[0].get('shortcut')=='enter' and m[1].get('shortcut')=='mod+enter', m)
+    check('右键的那一项被选中，窗口大小没变，也没有画在页面里的菜单', text_of('.pk-tile.is-selected .pk-tile-title')==tiles[1] and js('[innerWidth,innerHeight]')==size0 and js('!document.querySelector(".pk-actions, .pk-ctx")'), (text_of('.pk-tile.is-selected .pk-tile-title'), size0, js('[innerWidth,innerHeight]')))
+    check('什么都没选，主窗口还在', visible())
 else:
     check('首页有足够的图标来测右键菜单', False, tiles)
+typed('json'); wait(1.5); size0=js('[innerWidth,innerHeight]') # 文件搜索的结果晚一点才到齐
+js('mygo.call("E2E.PickMenu","")'); rclick('.pk-row'); wait(0.4); m=menu()
+check('右键搜索结果：窗口大小没变', m and js('[innerWidth,innerHeight]')==size0, (m, size0, js('[innerWidth,innerHeight]')))
+js('mygo.call("E2E.PickMenu",%s)' % json.dumps(m[0]['label'] if m else '')); rclick('.pk-row'); wait(0.8)
+check('在菜单里选第一项：和回车一样打开', js('!!document.querySelector(".pk-feature")'), m[:1])
+press('Escape'); wait(0.3); typed('')
 
 # --- 排序和中文应用名
 if os.path.exists('/Applications/WeChat.app'):

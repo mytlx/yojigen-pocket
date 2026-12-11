@@ -31,7 +31,6 @@ export function App() {
   viewRef.current = view;
   const [actionsOpen, setActionsOpen] = useState(false);
   // 右键打开动作面板时记下鼠标的位置，面板就在那里弹出；键盘打开时为空，面板停在右下角。
-  const [actionsAt, setActionsAt] = useState<{ x: number; y: number } | null>(null);
   const actionsOpenRef = useRef(false);
   actionsOpenRef.current = actionsOpen;
   const [confirm, setConfirm] = useState<{ text: string; item: string; action: number } | null>(null);
@@ -336,18 +335,26 @@ export function App() {
     userMoved.current = true;
   }, [batch.items]);
 
-  const openActionsAt = useCallback(
+  // 右键弹系统菜单：它可以伸到窗口外面，主窗口不用为了放下菜单变高。
+  // ⌘K 的动作面板带筛选，仍画在窗口里。
+  const popupActions = useCallback(
     (index: number, at: { x: number; y: number }) => {
-      actionsOpenRef.current = false;
+      const item = items[index];
+      if (!item?.actions?.length) return;
       select(index);
-      setActionsAt(at);
-      setActionsOpen(true);
+      const entries = item.actions.map((a, i) => ({
+        label: a.title || "（未命名）",
+        shortcut: i === 0 ? "enter" : i === 1 ? "mod+enter" : (a.shortcut ?? ""),
+      }));
+      void Launcher.popupMenu(entries, Math.round(at.x), Math.round(at.y)).then((chosen) => {
+        input.current?.focus();
+        if (chosen >= 0) execute(item.id, chosen);
+      });
     },
-    [select],
+    [items, select, execute],
   );
   const closeActions = useCallback(() => {
     setActionsOpen(false);
-    setActionsAt(null);
     input.current?.focus();
   }, []);
 
@@ -593,7 +600,6 @@ export function App() {
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (current) {
-        setActionsAt(null);
         setActionsOpen(true);
       }
       return;
@@ -779,7 +785,7 @@ export function App() {
             selected={selected}
             onSelect={select}
             onRun={(i) => execute(items[i]!.id, 0)}
-            onActions={openActionsAt}
+            onActions={popupActions}
             modHeld={modHeld}
             indexLabel={keys.index}
           />
@@ -790,7 +796,7 @@ export function App() {
             done={batch.done}
             onSelect={select}
             onRun={(i) => execute(items[i]!.id, 0)}
-            onActions={openActionsAt}
+            onActions={popupActions}
             modHeld={modHeld}
             indexLabel={keys.index}
             showSource={!!appearance?.showSource}
@@ -799,7 +805,7 @@ export function App() {
           />
         )}
         {actionsOpen && current && (
-          <ActionPanel key={current.id} item={current} mac={keys.mac} at={actionsAt} onRun={(index) => execute(current.id, index)} onClose={closeActions} />
+          <ActionPanel key={current.id} item={current} mac={keys.mac} onRun={(index) => execute(current.id, index)} onClose={closeActions} />
         )}
       </div>
 

@@ -31,6 +31,19 @@ func init() {
 	allowSecondInstance = true
 	providers.ForceFeatures["wintools"] = true // 在 macOS 上也能测 Windows 工具页的搜索
 	bindExtra = func(a *App) { mygo.Bind(&E2E{a: a}) }
+	menuHook = func(entries []MenuEntry) int {
+		fakeMenu.Lock()
+		defer fakeMenu.Unlock()
+		fakeMenu.last = entries
+		pick := fakeMenu.pick
+		fakeMenu.pick = ""
+		for i, m := range entries {
+			if pick != "" && m.Label == pick && !m.Disabled {
+				return i
+			}
+		}
+		return -1
+	}
 	secrets = &memorySecrets{m: map[string][]byte{}}
 	showReminder = func(id, title, body string) {
 		shownReminders.mu.Lock()
@@ -228,6 +241,27 @@ func (e *E2E) Displays() [][]int {
 		out = append(out, []int{d.Bounds.X, d.Bounds.Y, d.Bounds.Width, d.Bounds.Height})
 	}
 	return out
+}
+
+// fakeMenu 记下弹出的系统菜单，并替人选一项。
+var fakeMenu struct {
+	sync.Mutex
+	pick string
+	last []MenuEntry
+}
+
+// PickMenu 让下一次弹出的系统菜单选中这一项（按名字）；空字符串表示不选，直接关掉。
+func (e *E2E) PickMenu(label string) {
+	fakeMenu.Lock()
+	defer fakeMenu.Unlock()
+	fakeMenu.pick, fakeMenu.last = label, nil
+}
+
+// LastMenu 返回上一次弹出的系统菜单里的各项。
+func (e *E2E) LastMenu() []MenuEntry {
+	fakeMenu.Lock()
+	defer fakeMenu.Unlock()
+	return fakeMenu.last
 }
 
 // Bounds 返回一个窗口的位置和大小。

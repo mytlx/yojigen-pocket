@@ -76,9 +76,9 @@ typed('')
 for sel in ('.pk-footer','.pk-header','.pk-body'):
     ok,items=context(sel); check('%s 上没有浏览器的菜单，也不弹空菜单' % sel, ok is True and items==[], (ok,items))
 js('mygo.call("Launcher.CopyText","from menu")'); wait(0.5); show(); typed('hello'); js('document.querySelector(".pk-input").select();1')
-ok,items=context('.pk-input'); check('搜索框：剪切、复制、粘贴、全选', ok and items==['剪切','复制','粘贴','全选'], (ok,items)); shot('menu-input'); menu_click('粘贴')
+js('mygo.call("E2E.PickMenu","粘贴")'); ok,_=context('.pk-input'); wait(0.4); items=[m['label'] for m in js('mygo.call("E2E.LastMenu")') or [] if m['label']]
+check('搜索框：剪切、复制、粘贴、全选，用的是系统菜单', ok and items==['剪切','复制','粘贴','全选'] and js('!document.querySelector(".pk-ctx")'), (ok,items))
 check('用菜单粘贴', js('document.querySelector(".pk-input")?.value')=='from menu', js('document.querySelector(".pk-input")?.value'))
-context('.pk-input'); esc(); check('Esc 只关菜单', js('!document.querySelector(".pk-ctx")') and js('document.querySelector(".pk-input")?.value')=='from menu')
 typed('')
 
 # ================= 设置 =================
