@@ -69,31 +69,140 @@ export interface Group {
   items: ClipView[];
 }
 
+const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const ymd = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+
+/** 一天的叫法：今天、昨天，一周内写几月几日和星期，再早写几月几日，不是今年的带上年份。 */
+export function dayLabel(time: number, now: Date): string {
+  const d = new Date(time);
+  const days = Math.round((dayStart(now).getTime() - dayStart(d).getTime()) / 86400000);
+  if (days === 0) return "今天";
+  if (days === 1) return "昨天";
+  const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+  if (d.getFullYear() !== now.getFullYear()) return `${d.getFullYear()}年${md}`;
+  return days > 0 && days < 7 ? `${md} ${weekdays[d.getDay()]}` : md;
+}
+
 /**
- * 分组：置顶的在最前面，其余按复制的日子分成今天、昨天、七天内、更早。
- * 搜索时按匹配程度排，不按日子分（置顶的仍在前面）。
+ * 分组：收藏的在最前面；其余按复制的日子：今天、昨天、一周内每天一组，再早的每月一组。
+ * 搜索时按匹配程度排，不按日子分（收藏的仍在前面）。
  */
 export function groupClips(items: ClipView[], now: Date, searching: boolean): Group[] {
-  const pinned = items.filter((it) => it.pinned);
-  const rest = items.filter((it) => !it.pinned);
+  const favorites = items.filter((it) => it.favorite);
+  const rest = items.filter((it) => !it.favorite);
   const groups: Group[] = [];
-  if (pinned.length) groups.push({ key: "pinned", title: "置顶", items: pinned });
+  if (favorites.length) groups.push({ key: "favorite", title: "收藏", items: favorites });
   if (searching) {
-    if (rest.length) groups.push({ key: "found", title: pinned.length ? "其他" : "", items: rest });
+    if (rest.length) groups.push({ key: "found", title: favorites.length ? "其他" : "", items: rest });
     return groups;
   }
-  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const spans: [string, string, number][] = [
-    ["today", "今天", day],
-    ["yesterday", "昨天", day - 86400000],
-    ["week", "七天内", day - 6 * 86400000],
-    ["older", "更早", -Infinity],
-  ];
-  for (const [key, title, since] of spans) {
-    const taken = rest.filter((it) => it.time >= since && !groups.some((g) => g.items.includes(it)));
-    if (taken.length) groups.push({ key, title, items: taken });
+  const weekAgo = dayStart(now).getTime() - 6 * 86400000;
+  for (const it of rest) {
+    const d = new Date(it.time);
+    let key: string;
+    let title: string;
+    if (it.time >= weekAgo) {
+      key = `day-${ymd(d)}`;
+      title = dayLabel(it.time, now);
+    } else {
+      key = `month-${d.getFullYear()}-${d.getMonth() + 1}`;
+      title = d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}月` : `${d.getFullYear()}年${d.getMonth() + 1}月`;
+    }
+    const last = groups[groups.length - 1];
+    if (last?.key === key) last.items.push(it);
+    else {
+      const same = groups.find((g) => g.key === key);
+      if (same) same.items.push(it);
+      else groups.push({ key, title, items: [it] });
+    }
   }
   return groups;
+}
+
+export interface TimeRange {
+  since: number;
+  until: number;
+  /** 显示在搜索框旁边的说明，比如「昨天」「12月5日」「最近 3 天」。 */
+  label: string;
+  /** 去掉时间以后剩下的搜索词。 */
+  rest: string;
+}
+
+const cnDigits: Record<string, number> = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+const num = (s: string) => (/^\d+$/.test(s) ? Number(s) : cnDigits[s] ?? NaN);
+
+/**
+ * 从搜索词里认出时间：今天、昨天、前天、本周、上周、本月、上个月、最近 N 天、N 天前，
+ * 以及 12月5日、12-5、12/5、2026-12-05、11月 这样的日期。认出来就从搜索词里拿掉，其余照常搜。
+ * 认不出返回 null。
+ */
+export function parseTimeQuery(query: string, now: Date): TimeRange | null {
+  const today = dayStart(now);
+  const day = 86400000;
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d).getTime();
+  const valid = (y: number, m: number, d: number) => {
+    const t = new Date(y, m - 1, d);
+    return m >= 1 && m <= 12 && t.getMonth() === m - 1 && t.getDate() === d;
+  };
+  // 没写年份的日期：今年的；要是比今天还晚，就是去年的。
+  const guessYear = (m: number, d: number) => (at(now.getFullYear(), m, d) > today.getTime() ? now.getFullYear() - 1 : now.getFullYear());
+  const oneDay = (t: number, label: string) => ({ since: t, until: t + day, label });
+  const monday = today.getTime() - ((today.getDay() + 6) % 7) * day;
+  const rules: [RegExp, (m: RegExpMatchArray) => Omit<TimeRange, "rest"> | null][] = [
+    [/^(今天|今日)$/, () => oneDay(today.getTime(), "今天")],
+    [/^(昨天|昨日)$/, () => oneDay(today.getTime() - day, "昨天")],
+    [/^前天$/, () => oneDay(today.getTime() - 2 * day, "前天")],
+    [/^(本周|这周|这星期|本星期)$/, () => ({ since: monday, until: today.getTime() + day, label: "本周" })],
+    [/^(上周|上星期)$/, () => ({ since: monday - 7 * day, until: monday, label: "上周" })],
+    [/^(本月|这个月|这月)$/, () => ({ since: at(now.getFullYear(), now.getMonth() + 1, 1), until: today.getTime() + day, label: "本月" })],
+    [/^(上个月|上月)$/, () => ({ since: at(now.getFullYear(), now.getMonth(), 1), until: at(now.getFullYear(), now.getMonth() + 1, 1), label: "上个月" })],
+    [/^(?:最近|近)?(\d+|[一二两三四五六七八九十])\s*天(?:内|以内)?$/, (m) => {
+      const n = num(m[1]!);
+      return n >= 1 && n <= 3650 && /内|最近|近/.test(m[0]!) ? { since: today.getTime() - (n - 1) * day, until: today.getTime() + day, label: `最近 ${n} 天` } : null;
+    }],
+    [/^(\d+|[一二两三四五六七八九十])\s*天前$/, (m) => {
+      const n = num(m[1]!);
+      return n >= 1 && n <= 3650 ? oneDay(today.getTime() - n * day, dayLabel(today.getTime() - n * day, now)) : null;
+    }],
+    // 月和日之间只认 - / 月：3.14 这种更可能是要搜的数字。
+    [/^(?:(\d{4})[-/.年])?(\d{1,2})[-/月](\d{1,2})[日号]?$/, (m) => {
+      const mo = Number(m[2]);
+      const d = Number(m[3]);
+      const y = m[1] ? Number(m[1]) : guessYear(mo, d);
+      return valid(y, mo, d) ? oneDay(at(y, mo, d), dayLabel(at(y, mo, d), now)) : null;
+    }],
+    [/^(?:(\d{4})[-/.年])?(\d{1,2})月(?:份)?$|^(\d{4})-(\d{1,2})$/, (m) => {
+      const y0 = m[1] ?? m[3];
+      const mo = Number(m[2] ?? m[4]);
+      if (mo < 1 || mo > 12) return null;
+      const y = y0 ? Number(y0) : at(now.getFullYear(), mo, 1) > today.getTime() ? now.getFullYear() - 1 : now.getFullYear();
+      return { since: at(y, mo, 1), until: at(y, mo + 1, 1), label: y === now.getFullYear() ? `${mo}月` : `${y}年${mo}月` };
+    }],
+  ];
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    for (const [re, make] of rules) {
+      const m = words[i]!.match(re);
+      const r = m && make(m);
+      if (r) return { ...r, rest: words.filter((_, j) => j !== i).join(" ") };
+    }
+  }
+  return null;
+}
+
+/** 快捷键的写法：macOS 用符号（⌘⇧P），Windows 写字（Ctrl+Shift+P）。 */
+export function shortcutLabel(shortcut: string, platform: string): string {
+  const mac = platform === "darwin";
+  const names: Record<string, [string, string]> = {
+    mod: ["⌘", "Ctrl"],
+    shift: ["⇧", "Shift"],
+    alt: ["⌥", "Alt"],
+    enter: ["↵", "Enter"],
+    backspace: ["⌫", "Backspace"],
+  };
+  const parts = shortcut.split("+").map((p) => names[p.toLowerCase()]?.[mac ? 0 : 1] ?? p.toUpperCase());
+  return parts.join(mac ? "" : "+");
 }
 
 type Box = { top: number; bottom: number; left: number; right: number };

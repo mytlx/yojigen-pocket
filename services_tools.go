@@ -362,9 +362,17 @@ func (c *Calc) Clear() { c.a.calcHistory.clear() }
 // Clips 是剪贴板页的服务。
 type Clips struct{ a *App }
 
-// List 列出历史。kind：空 | pinned | text | image | files。
-func (c *Clips) List(query, kind string) []providers.ClipView {
-	list := c.a.clipboard.Entries(query, kind, 500)
+// List 列出历史。kind：空 | favorite | text | image | files。
+// since、until 是毫秒时间戳，只列这段时间里复制的；0 表示不限。
+func (c *Clips) List(query, kind string, since, until int64) []providers.ClipView {
+	var from, to time.Time
+	if since > 0 {
+		from = time.UnixMilli(since)
+	}
+	if until > 0 {
+		to = time.UnixMilli(until)
+	}
+	list := c.a.clipboard.EntriesBetween(query, kind, from, to, 1000)
 	for i := range list {
 		if p := list[i].Image; p != "" {
 			list[i].Image = iconURL("image", p)
@@ -420,13 +428,16 @@ func (c *Clips) Text(id string) string {
 	return e.Text
 }
 
-// TogglePin 置顶或取消置顶。
-func (c *Clips) TogglePin(id string) { c.a.clipboard.TogglePin(id) }
+// ToggleFavorite 收藏或取消收藏，返回切换后是不是收藏着。
+func (c *Clips) ToggleFavorite(id string) bool { return c.a.clipboard.ToggleFavorite(id) }
+
+// SetNote 写备注（同时收藏）；空字符串清掉备注。
+func (c *Clips) SetNote(id, note string) { c.a.clipboard.SetNote(id, note) }
 
 // Remove 删除一条。
 func (c *Clips) Remove(id string) { c.a.clipboard.Remove(id) }
 
-// Clear 清空历史（置顶的保留）。
+// Clear 清空历史（收藏的保留）。
 func (c *Clips) Clear() { c.a.clipboard.Clear() }
 
 // ImageFile 返回一张图片存在哪里（交给文字识别）。

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appName, colorOf, groupClips, linkOf, lookOf, looksLikeCode, metaOf, moveInGrid } from "../../src/features/clipboard/kinds";
+import { appName, colorOf, dayLabel, groupClips, linkOf, lookOf, looksLikeCode, metaOf, moveInGrid, parseTimeQuery, shortcutLabel } from "../../src/features/clipboard/kinds";
 import type { ClipView } from "../../src/mygo";
 
 const clip = (over: Partial<ClipView>): ClipView => ({ id: Math.random().toString(36), kind: "text", label: "", time: 0, when: "", ...over });
@@ -35,27 +35,72 @@ test("卡片的样子和说明", () => {
   expect(appName("WeChat.exe")).toBe("WeChat");
 });
 
-test("分组：置顶在前，其余按日子分", () => {
-  const now = new Date(2026, 11, 11, 15, 0);
+test("分组：收藏在前，一周内每天一组，再早的每月一组", () => {
+  const now = new Date(2026, 11, 11, 15, 0); // 周五
   const at = (d: number, h = 10) => new Date(2026, 11, 11 - d, h).getTime();
   const items = [
-    clip({ id: "p", pinned: true, time: at(30) }),
+    clip({ id: "f", favorite: true, time: at(30) }),
     clip({ id: "a", time: at(0, 14) }),
+    clip({ id: "a2", time: at(0, 9) }),
     clip({ id: "b", time: at(1) }),
     clip({ id: "c", time: at(3) }),
-    clip({ id: "d", time: at(40) }),
+    clip({ id: "d", time: at(20) }),
+    clip({ id: "e", time: at(40) }),
+    clip({ id: "g", time: new Date(2025, 10, 3).getTime() }),
   ];
   const g = groupClips(items, now, false);
-  expect(g.map((x) => [x.title, x.items.map((i) => i.id).join("")])).toEqual([
-    ["置顶", "p"],
-    ["今天", "a"],
+  expect(g.map((x) => [x.title, x.items.map((i) => i.id).join(",")])).toEqual([
+    ["收藏", "f"],
+    ["今天", "a,a2"],
     ["昨天", "b"],
-    ["七天内", "c"],
-    ["更早", "d"],
+    ["12月8日 周二", "c"],
+    ["11月", "d,e"],
+    ["2025年11月", "g"],
   ]);
-  expect(groupClips(items, now, true).map((x) => x.title)).toEqual(["置顶", "其他"]);
+  expect(groupClips(items, now, true).map((x) => x.title)).toEqual(["收藏", "其他"]);
   expect(groupClips(items.slice(1), now, true).map((x) => x.title)).toEqual([""]);
   expect(groupClips([], now, false)).toEqual([]);
+});
+
+test("日子的叫法", () => {
+  const now = new Date(2026, 11, 11, 15, 0);
+  expect(dayLabel(new Date(2026, 11, 11, 1).getTime(), now)).toBe("今天");
+  expect(dayLabel(new Date(2026, 11, 10, 23).getTime(), now)).toBe("昨天");
+  expect(dayLabel(new Date(2026, 11, 6).getTime(), now)).toBe("12月6日 周日");
+  expect(dayLabel(new Date(2026, 10, 2).getTime(), now)).toBe("11月2日");
+  expect(dayLabel(new Date(2025, 11, 31).getTime(), now)).toBe("2025年12月31日");
+});
+
+test("从搜索词里认出时间", () => {
+  const now = new Date(2026, 11, 11, 15, 0); // 2026-12-11 周五
+  const d = (y: number, m: number, day: number) => new Date(y, m - 1, day).getTime();
+  const range = (q: string) => {
+    const r = parseTimeQuery(q, now);
+    return r && [r.since, r.until, r.label, r.rest];
+  };
+  expect(range("今天")).toEqual([d(2026, 12, 11), d(2026, 12, 12), "今天", ""]);
+  expect(range("昨天 服务器")).toEqual([d(2026, 12, 10), d(2026, 12, 11), "昨天", "服务器"]);
+  expect(range("前天")?.[2]).toBe("前天");
+  expect(range("本周")).toEqual([d(2026, 12, 7), d(2026, 12, 12), "本周", ""]);
+  expect(range("上周")).toEqual([d(2026, 11, 30), d(2026, 12, 7), "上周", ""]);
+  expect(range("上个月")).toEqual([d(2026, 11, 1), d(2026, 12, 1), "上个月", ""]);
+  expect(range("最近3天")).toEqual([d(2026, 12, 9), d(2026, 12, 12), "最近 3 天", ""]);
+  expect(range("三天内")?.[2]).toBe("最近 3 天");
+  expect(range("2天前")).toEqual([d(2026, 12, 9), d(2026, 12, 10), "12月9日 周三", ""]);
+  expect(range("12月5日")).toEqual([d(2026, 12, 5), d(2026, 12, 6), "12月5日 周六", ""]);
+  expect(range("12-5 链接")).toEqual([d(2026, 12, 5), d(2026, 12, 6), "12月5日 周六", "链接"]);
+  expect(range("12/25")?.[0]).toBe(d(2025, 12, 25)); // 今年的还没到，是去年的
+  expect(range("2026-03-01")).toEqual([d(2026, 3, 1), d(2026, 3, 2), "3月1日", ""]);
+  expect(range("11月")).toEqual([d(2026, 11, 1), d(2026, 12, 1), "11月", ""]);
+  expect(range("2025-02")).toEqual([d(2025, 2, 1), d(2025, 3, 1), "2025年2月", ""]);
+  for (const q of ["服务器", "3.14", "13月", "2月30日", "3天", "v1.2", ""]) expect(parseTimeQuery(q, now)).toBeNull();
+});
+
+test("快捷键的写法", () => {
+  expect(shortcutLabel("mod+shift+p", "darwin")).toBe("⌘⇧P");
+  expect(shortcutLabel("mod+shift+p", "windows")).toBe("Ctrl+Shift+P");
+  expect(shortcutLabel("mod+backspace", "windows")).toBe("Ctrl+Backspace");
+  expect(shortcutLabel("mod+s", "darwin")).toBe("⌘S");
 });
 
 test("网格里按方向键", () => {

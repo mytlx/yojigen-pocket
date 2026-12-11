@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""端到端测试：剪贴板历史页（卡片、置顶、分组、预览、右键菜单），以及主窗口的右键菜单不撑大窗口。
+"""端到端测试：剪贴板历史页（卡片、收藏和备注、分组、按时间搜、预览、右键菜单）。
 
     POCKET_E2E_FLOW=$PWD/tools/e2e/clipboard.py tools/e2e/run.sh
 
 和 flow.py 一样只派发页面里的合成事件。历史记录用测试钩子直接放进去，不碰系统剪贴板；
 「粘贴到前台窗口」在测试构建里只记一笔，不真的发按键。"""
-import os, struct, tempfile, zlib
+import datetime, os, struct, tempfile, zlib
 _flow=os.path.join(os.path.dirname(os.path.abspath(__file__)),'flow.py')
 _src=open(_flow).read()
 exec(compile(_src[:_src.index('\nshow()\n')],'flow-prelude','exec'))
@@ -48,7 +48,8 @@ cards=lambda win=None: js('[...document.querySelectorAll(".cb-card")].map(c=>c.q
 groups=lambda win=None: js('[...document.querySelectorAll(".cb-group-title")].map(e=>e.childNodes[e.childNodes.length-2]?.textContent||e.innerText)', win) or []
 selected=lambda win=None: js('(()=>{const c=document.querySelector(".cb-card.is-selected");return c?c.querySelector(".cb-type").innerText+"|"+(c.querySelector(".cb-body").innerText||"").trim().slice(0,10):""})()', win)
 release=lambda win=None: js('window.dispatchEvent(new KeyboardEvent("keyup",{key:"Meta",bubbles:true}));1', win)
-key=lambda k, win=None, **m: js('(()=>{const t=document.querySelector(".cb .fx-search-input");t.dispatchEvent(new KeyboardEvent("keydown",%s));return 1})()' % json.dumps(dict(key=k,bubbles=True,cancelable=True,**m)), win)
+keycode=lambda k: 'Digit'+k if k.isdigit() else ('Key'+k.upper() if len(k)==1 and k.isalpha() else ('Space' if k==' ' else k))
+key=lambda k, win=None, **m: js('(()=>{const t=document.querySelector(".cb .fx-search-input");t.dispatchEvent(new KeyboardEvent("keydown",%s));return 1})()' % json.dumps(dict(key=k,code=keycode(k),bubbles=True,cancelable=True,**m)), win)
 CMD='metaKey' if js('navigator.platform').startswith('Mac') else 'ctrlKey'
 def rclick(sel, i=0, win=None):
     js('(()=>{const t=document.querySelectorAll(%s)[%d];const r=t.getBoundingClientRect();t.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,clientX:r.left+30,clientY:r.top+30}));return 1})()' % (json.dumps(sel), i), win); wait(0.3)
@@ -56,13 +57,26 @@ def rclick(sel, i=0, win=None):
 def menu_pick(label, win=None):
     js('[...document.querySelectorAll(".pk-ctx .pk-ctx-item")].find(e=>e.innerText.startsWith(%s))?.click();1' % json.dumps(label), win); wait(0.5)
 idx=lambda look: next((i for i,c in enumerate(cards()) if c.startswith(look)), -1)
+def day_title(minutes_ago):
+    """和页面一样给分组起名：今天、昨天、一周内写日子和星期，再早的写月份。"""
+    now=datetime.datetime.now(); d=now-datetime.timedelta(minutes=minutes_ago)
+    days=(now.date()-d.date()).days
+    if days==0: return '今天'
+    if days==1: return '昨天'
+    if days<7: return '%d月%d日 %s' % (d.month, d.day, '一二三四五六日'[d.weekday()].join(['周','']))
+    return '%d月' % d.month if d.year==now.year else '%d年%d月' % (d.year, d.month)
 
 # ================= 卡片和分组 =================
 check('打开剪贴板历史', open_clip())
 wait(0.6)
 c=cards()
 check('每种内容各有各的样子', [x.split('|')[0] for x in c]==['文字','链接','图片','代码','颜色','图片','文件','文件','文字','文字'], c)
-check('按日子分组', groups()==['今天','昨天','七天内','更早'], groups())
+want_groups=[]
+for m in (1, DAY+10, 2*DAY+5, 20*DAY):
+    if day_title(m) not in want_groups: want_groups.append(day_title(m))
+check('按日子分组：今天、昨天、一周内每天一组，再早的按月', groups()==want_groups, (groups(), want_groups))
+foot=text_of('.cb-foot')
+check('底栏写着 ⌘S 收藏、⌘1–9，没有「右键更多」', '⌘S 收藏' in foot and '⌘1–9' in foot and '右键更多' not in foot, foot)
 check('刚打开选中最新的一条', selected().startswith('文字|今天复制'), selected())
 check('链接显示网站和地址', text_of('.cb-card.is-link .cb-link-host')=='github.com', text_of('.cb-card.is-link .cb-link-host'))
 check('颜色显示色块', js('getComputedStyle(document.querySelector(".cb-card.is-color .cb-swatch")).backgroundColor')=='rgb(47, 107, 255)')
@@ -101,34 +115,67 @@ fill('.cb .fx-search-input', 'x'); wait(0.3); key(' '); wait(0.2); check('搜索
 key('y', **{CMD:True}); release(); wait(0.3); check('%sY 随时预览' % ('⌘' if CMD=='metaKey' else 'Ctrl+'), js('!!document.querySelector(".cb-peek")')); key(' ', **{CMD:False}); wait(0.2)
 fill('.cb .fx-search-input', ''); wait(0.4)
 
-# ================= 置顶 =================
+# ================= 收藏和备注 =================
 i=idx('链接')
-js('document.querySelectorAll(".cb-card")[%d].querySelector(".cb-pin").click();1' % i); wait(0.5)
-check('点卡片上的图钉：置顶，排到最前面', groups()[0]=='置顶' and cards()[0].startswith('链接'), (groups(), cards()[:2]))
-check('置顶以后还选着它', selected().startswith('链接'), selected())
+js('document.querySelectorAll(".cb-card")[%d].querySelector(".cb-fav").click();1' % i); wait(0.5)
+check('点卡片上的星星：收藏，排到最前面', groups()[0]=='收藏' and cards()[0].startswith('链接'), (groups(), cards()[:2]))
+check('收藏以后还选着它', selected().startswith('链接'), selected())
 menu=rclick('.cb-card', idx('图片'))
-check('图片的右键菜单', menu==['粘贴','复制','预览','置顶','识别文字','另存为…','删除'], menu)
+check('图片的右键菜单', menu==['粘贴','复制','预览','收藏','写备注…','识别文字','另存为…','删除'], menu)
+check('菜单里的快捷键', '⌘S' in (js('[...document.querySelectorAll(".pk-ctx-item")].map(e=>e.innerText).join("|")') or ''))
 shot('clip-menu')
-menu_pick('置顶')
-check('右键菜单里置顶', [x.split('|')[0] for x in cards()[:2]]==['图片','链接'] or [x.split('|')[0] for x in cards()[:2]]==['链接','图片'], cards()[:3])
+menu_pick('收藏')
+check('右键菜单里收藏', sorted(x.split('|')[0] for x in cards()[:2])==['图片','链接'], cards()[:3])
 menu=rclick('.cb-card', idx('链接'))
-check('链接的右键菜单：打开链接、翻译，置顶的写着取消置顶', menu==['粘贴','复制','预览','取消置顶','打开链接','翻译','删除'], menu)
+check('链接的右键菜单：打开链接、翻译，收藏的写着取消收藏', menu==['粘贴','复制','预览','取消收藏','写备注…','打开链接','翻译','删除'], menu)
 js('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));1'); wait(0.2)
-check('文件的右键菜单', rclick('.cb-card', idx('文件'))==['粘贴','复制','预览','置顶','在文件夹中显示','删除'])
+check('文件的右键菜单', rclick('.cb-card', idx('文件'))==['粘贴','复制','预览','收藏','写备注…','在文件夹中显示','删除'])
 js('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));1'); wait(0.2)
-click_text('.cb .ui-seg button, .cb [role=radio]', '置顶') or js('[...document.querySelectorAll(".cb button")].find(b=>b.innerText.trim()=="置顶").click();1'); wait(0.5)
-check('只看置顶的', sorted(x.split('|')[0] for x in cards())==['图片','链接'], cards())
-shot('clip-pinned')
-js('[...document.querySelectorAll(".cb button")].find(b=>b.innerText.trim()=="全部").click();1'); wait(0.4)
-js('document.querySelectorAll(".cb-card")[0].querySelector(".cb-pin").click();1'); wait(0.4)
-check('再点一下取消置顶', len([x for x in cards() if x])==10 and groups().count('置顶')==1, groups())
-
-# ================= 搜索 =================
-fill('.cb .fx-search-input', 'github'); wait(0.5)
-check('搜索内容', [x.split('|')[0] for x in cards()]==['链接'] or cards()[-1].startswith('链接'), cards())
-fill('.cb .fx-search-input', '备忘录'); wait(0.5)
-check('按来源应用搜', len(cards())==2 and all(x.startswith('文字') for x in cards()), cards())
+# 写备注：同时收藏，备注能搜到
+rclick('.cb-card', next(i for i,c in enumerate(cards()) if '前天的会议' in c)); menu_pick('写备注'); wait(0.3)
+check('写备注的小框，焦点在里面', js('document.activeElement===document.querySelector(".cb-note-card input")'))
+fill('.cb-note-card input', '周会 纪要'); js('document.querySelector(".cb-note-card input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));1'); wait(0.6)
+check('回车保存：写了备注的同时收藏，卡片上显示备注', js('!document.querySelector(".cb-note-card")') and '周会 纪要' in texts('.cb-card.is-favorite .cb-note') and groups()[0]=='收藏', (texts('.cb-card .cb-note'), groups()[:2]))
+shot('clip-note')
+fill('.cb .fx-search-input', 'zhjy'); wait(0.5)
+check('按备注搜（拼音也行）', len(cards())==1 and '会议纪要' in cards()[0], cards())
 fill('.cb .fx-search-input', ''); wait(0.4)
+click_text('.cb .ui-seg button, .cb [role=radio]', '收藏') or js('[...document.querySelectorAll(".cb button")].find(b=>b.innerText.trim()=="收藏").click();1'); wait(0.5)
+check('只看收藏的', sorted(x.split('|')[0] for x in cards())==['图片','文字','链接'], cards())
+shot('clip-favorites')
+js('[...document.querySelectorAll(".cb button")].find(b=>b.innerText.trim()=="全部").click();1'); wait(0.4)
+li=idx('链接'); js('document.querySelectorAll(".cb-card")[%d].dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));1' % li); wait(0.2)
+key('s', **{CMD:True}); release(); wait(0.5)
+check('%sS 取消收藏：回到今天，排在最前' % ('⌘' if CMD=='metaKey' else 'Ctrl+'), groups().count('收藏')==1 and len(cards())==10 and [c for c in cards() if c.startswith('链接')] and groups()[1]=='今天', (groups(), cards()[:4]))
+
+# ================= 按时间搜、分组收起、浮动时间 =================
+fill('.cb .fx-search-input', '昨天'); wait(0.5)
+check('搜「昨天」：认成时间，只列昨天复制的', text_of('.cb-time-chip')=='昨天' and sorted(x.split('|')[0] for x in cards())==['图片','文件','文件'], (text_of('.cb-time-chip'), cards()))
+fill('.cb .fx-search-input', '昨天 数据'); wait(0.5)
+check('时间加关键词', len(cards())==1 and cards()[0].startswith('文件'), cards())
+fill('.cb .fx-search-input', '昨天'); wait(0.4); click('.cb-time-chip button'); wait(0.5)
+check('点掉时间标签就按字面搜', js('!document.querySelector(".cb-time-chip")') and len(cards())==0, cards())
+fill('.cb .fx-search-input', '最近2天'); wait(0.5)
+check('最近 2 天', text_of('.cb-time-chip')=='最近 2 天' and len(cards())==8, (text_of('.cb-time-chip'), len(cards())))
+fill('.cb .fx-search-input', ''); wait(0.4)
+yi=groups().index('昨天')
+js('document.querySelectorAll(".cb-group-title")[%d].click();1' % yi); wait(0.3)
+check('点分组标题收起', js('document.querySelectorAll(".cb-group")[%d].classList.contains("is-collapsed")' % yi) and len(cards())==7, len(cards()))
+key('Escape'); wait(0.3); open_clip(); wait(0.5)
+check('下次打开还收着', len(cards())==7 and '昨天' in groups(), (len(cards()), groups()))
+js('document.querySelectorAll(".cb-group-title")[%d].click();1' % groups().index('昨天')); wait(0.3)
+check('再点展开', len(cards())==10, len(cards()))
+st=js('(()=>{const b=document.querySelector(".cb-scroll");if(b.scrollHeight<=b.clientHeight+40)return "short";b.scrollTop=b.scrollHeight;b.dispatchEvent(new Event("scroll"));return 1})()'); wait(0.15)
+if st=='short':
+    print('    列表不够长，不检查滚动时的时间')
+else:
+    stamp=text_of('.cb-stamp')
+    import re
+    m=re.match(r'^(.+) (\d\d:\d\d)$', stamp)
+    check('滚动时右边浮出看到的是哪天、几点', bool(m) and any(m.group(1).startswith(t.split(' ')[0].rstrip('月')) or t==m.group(1) for t in groups()), (stamp, groups()))
+    shot('clip-stamp'); wait(1.1)
+    check('停下来一会儿就收起', js('!document.querySelector(".cb-stamp")'))
+    js('document.querySelector(".cb-scroll").scrollTop=0;1')
 
 # ================= 删除、粘贴 =================
 n=len(cards()); js('document.querySelectorAll(".cb-card")[%d].dispatchEvent(new MouseEvent("mousedown",{bubbles:true,cancelable:true}));1' % idx('颜色')); wait(0.2)
@@ -137,7 +184,7 @@ key('Backspace', **{CMD:True}); wait(0.5)
 check('删除选中的那条，选中挪到下一条', len(cards())==n-1 and not any(x.startswith('颜色') for x in cards()) and selected()!='', (len(cards()), selected()))
 p0=js('mygo.call("E2E.Pastes")')
 press(CMD=='metaKey' and 'Meta' or 'Control', 'MetaLeft' if CMD=='metaKey' else 'ControlLeft', **{CMD:True}); wait(0.2)
-check('按住 %s 时前九张标上数字' % ('⌘' if CMD=='metaKey' else 'Ctrl'), texts('.cb-badge')[:2]==[('⌘' if CMD=='metaKey' else 'Ctrl+')+'1',('⌘' if CMD=='metaKey' else 'Ctrl+')+'2'], texts('.cb-badge')[:3])
+check('按住 %s 时前九张标上数字' % ('⌘' if CMD=='metaKey' else 'Alt'), texts('.cb-badge')[:2]==[('⌘' if CMD=='metaKey' else 'Alt+')+'1',('⌘' if CMD=='metaKey' else 'Alt+')+'2'], texts('.cb-badge')[:3])
 key('2', **{CMD:True}); release(); wait(0.8)
 check('%s2 直接粘贴第二张，主窗口收起' % ('⌘' if CMD=='metaKey' else 'Ctrl+'), js('mygo.call("E2E.Pastes")')==p0+1 and not visible(), (p0, js('mygo.call("E2E.Pastes")'), visible()))
 

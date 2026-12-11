@@ -48,20 +48,21 @@ func TestClipboardPutAndEntries(t *testing.T) {
 	if all[2].App != "备忘录" || all[2].AppPath != "/Applications/Notes.app" || all[2].Lines != 1 || all[2].Chars != 4 {
 		t.Errorf("文字带来源和字数：%+v", all[2])
 	}
-	c.TogglePin(all[2].ID)
-	if got := c.Entries("", "pinned", 0); len(got) != 1 || got[0].Text != "会议纪要" {
-		t.Errorf("只看置顶的：%+v", got)
+	c.ToggleFavorite(all[2].ID)
+	if got := c.Entries("", "favorite", 0); len(got) != 1 || got[0].Text != "会议纪要" {
+		t.Errorf("只看收藏的：%+v", got)
 	}
 	if got := c.Entries("", "", 0); got[0].Text != "会议纪要" {
-		t.Errorf("置顶的排最前：%+v", got[0])
+		t.Errorf("收藏的排最前：%+v", got[0])
 	}
 	if got := c.Entries("备忘", "", 0); len(got) != 1 || got[0].Text != "会议纪要" {
 		t.Errorf("按来源应用搜：%+v", got)
 	}
 
-	// 同样的内容又从别处复制了一次：提到最前，置顶和最早的来源都留着。
+	// 同样的内容又从别处复制了一次：提到最前，收藏、备注和最早的来源都留着。
+	c.SetNote(all[2].ID, "周会")
 	must(c.Put(ClipEntry{Text: "会议纪要", App: "Yojigen Pocket"}, nil))
-	if got := c.Entries("", "", 0)[0]; got.App != "备忘录" || !got.Pinned {
+	if got := c.Entries("", "", 0)[0]; got.App != "备忘录" || !got.Favorite || got.Note != "周会" {
 		t.Errorf("重复复制：%+v", got)
 	}
 
@@ -111,5 +112,71 @@ func TestClipThumb(t *testing.T) {
 		if c[3] == 0 && (w != c[0] || h != c[1]) || c[3] != 0 && (w > 640 || h > 640) {
 			t.Errorf("thumbFit(%d,%d)=%d×%d", c[0], c[1], w, h)
 		}
+	}
+}
+
+func TestClipboardFavorites(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.Clipboard.MaxItems = 2
+	cfg.Clipboard.MaxDays = 30
+	c := &Clipboard{Config: func() *store.Config { return cfg }, Source: &fakeClip{}, Dir: t.TempDir()}
+	c.Load()
+	now := time.Now()
+	put := func(text string, ago time.Duration) string {
+		t.Helper()
+		if err := c.Put(ClipEntry{Text: text, Time: now.Add(-ago)}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return hashText("text:" + text)
+	}
+	texts := func(kind string) string {
+		var out []string
+		for _, v := range c.Entries("", kind, 0) {
+			out = append(out, v.Text)
+		}
+		return strings.Join(out, ",")
+	}
+	old := put("二十天前的", 20*24*time.Hour)
+	if !c.ToggleFavorite(old) {
+		t.Fatal("应该收藏上了")
+	}
+	c.SetNote(put("服务器地址", 3*time.Hour), "  测试环境  ")
+	put("a", 2*time.Hour)
+	put("b", time.Hour)
+	// 两条收藏不占条数：普通的还能留两条。
+	if got := texts(""); got != "服务器地址,二十天前的,b,a" {
+		t.Errorf("收藏不占条数：%s", got)
+	}
+	if got := c.Entries("测试", "", 0); len(got) != 1 || got[0].Note != "测试环境" || !got[0].Favorite {
+		t.Errorf("写备注同时收藏，备注能搜到：%+v", got)
+	}
+	if got := c.Entries("csh", "", 0); len(got) != 1 || got[0].Text != "服务器地址" {
+		t.Errorf("备注支持拼音：%+v", got)
+	}
+	// 取消收藏：从现在重新算，排到最前，不会因为是二十天前复制的马上被清掉；超出的条数淘汰最旧的。
+	if c.ToggleFavorite(old) {
+		t.Fatal("应该取消了")
+	}
+	if got := texts(""); got != "服务器地址,二十天前的,b" {
+		t.Errorf("取消收藏后：%s", got)
+	}
+	if got := c.Entries("", "", 0)[1]; time.Since(time.UnixMilli(got.Time)) > time.Minute {
+		t.Errorf("取消收藏要刷新时间：%+v", got)
+	}
+	c.SetNote(c.Entries("服务器", "", 0)[0].ID, "")
+	if got := c.Entries("服务器", "", 0)[0]; got.Note != "" || !got.Favorite {
+		t.Errorf("清掉备注不影响收藏：%+v", got)
+	}
+	// 按时间段列出
+	if got := c.EntriesBetween("", "", now.Add(-90*time.Minute), now.Add(time.Minute), 0); len(got) != 2 {
+		t.Errorf("只列一段时间里的：%+v", got)
+	}
+	// 老的存盘文件里 pinned 就是收藏。
+	if err := c.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(c.file())
+	if !strings.Contains(string(raw), `"pinned":true`) {
+		t.Errorf("存盘沿用 pinned：%s", raw)
 	}
 }

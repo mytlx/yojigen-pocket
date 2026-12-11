@@ -212,7 +212,7 @@ func TestClipboardPinSurvivesPruneAndClear(t *testing.T) {
 	c.Load()
 	src.text = "要固定的"
 	c.capture()
-	c.togglePin(c.entries[0].ID)
+	c.ToggleFavorite(c.entries[0].ID)
 	for _, s := range []string{"a", "b", "c"} {
 		src.text = s
 		c.capture()

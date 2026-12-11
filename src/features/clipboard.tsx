@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
+  CalendarDays,
+  ChevronDown,
   ClipboardPaste,
   Code2,
   Copy,
@@ -11,12 +13,13 @@ import {
   Languages,
   Link2,
   Palette,
-  Pin,
-  PinOff,
   Save,
   ScanText,
   Search,
   Settings2,
+  Star,
+  StarOff,
+  StickyNote,
   Trash2,
   X,
   type LucideIcon,
@@ -24,15 +27,15 @@ import {
 import { Clips, Launcher, events, type ClipView } from "../mygo";
 import { showMenuAt, type MenuEntry } from "../shared/menu";
 import { Btn, Empty, Seg, useDebounced } from "./ui";
-import { appName, colorOf, groupClips, linkOf, lookLabels, lookOf, metaOf, moveInGrid, type Look } from "./clipboard/kinds";
+import { appName, colorOf, dayLabel, groupClips, linkOf, lookLabels, lookOf, metaOf, moveInGrid, parseTimeQuery, shortcutLabel, type Look } from "./clipboard/kinds";
 import type { FeatureCtx, FeatureProps } from "./types";
 
 import "./clipboard/style.css";
 
-type Filter = "" | "pinned" | "text" | "image" | "files";
+type Filter = "" | "favorite" | "text" | "image" | "files";
 const filters: { value: Filter | "all"; label: string }[] = [
   { value: "all", label: "全部" },
-  { value: "pinned", label: "置顶" },
+  { value: "favorite", label: "收藏" },
   { value: "text", label: "文字" },
   { value: "image", label: "图片" },
   { value: "files", label: "文件" },
@@ -41,15 +44,31 @@ const filters: { value: Filter | "all"; label: string }[] = [
 const lookIcons: Record<Look, LucideIcon> = { text: FileText, code: Code2, link: Link2, color: Palette, image: ImageIcon, files: Files };
 
 const fileName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+const clock = (t: number) => {
+  const d = new Date(t);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+// 收起了哪些分组，下次打开还收着。
+const collapsedKey = "pocket.clipboard.collapsed";
+function loadCollapsed(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
 const folderOf = (p: string) => p.slice(0, Math.max(0, p.length - fileName(p).length)).replace(/[\\/]$/, "");
 
 /**
- * 剪贴板历史：一张张卡片，置顶的在最前面，其余按日子分组。图片直接显示缩略图，按空格看大图。
- * 回车粘贴到之前的窗口（独立窗口里是复制），右键有更多操作。
+ * 剪贴板历史：一张张卡片，收藏的在最前面，其余按日子分组，分组可以收起。图片直接显示缩略图，按空格看大图。
+ * 回车粘贴到之前的窗口（独立窗口里是复制），右键有更多操作。搜索框里也能写时间：昨天、12月5日、最近 3 天……
  */
 export function ClipboardTool({ input, ctx }: FeatureProps) {
   const mac = ctx.platform === "darwin";
-  const mod = mac ? "⌘" : "Ctrl+";
+  const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
+  // 按序号直接粘贴：macOS 是 ⌘1–9，Windows 和别处一样是 Alt+1–9。
+  const indexMod = mac ? "⌘" : "Alt+";
   const [query, setQuery] = useState(input);
   const [filter, setFilter] = useState<Filter>("");
   const [items, setItems] = useState<ClipView[] | null>(null);
@@ -57,30 +76,44 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   const [peek, setPeek] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [modHeld, setModHeld] = useState(false);
+  const [collapsed, setCollapsed] = useState(loadCollapsed);
+  const [noteFor, setNoteFor] = useState<ClipView | null>(null);
+  // 点掉时间标签以后，这串搜索词就按字面搜。
+  const [literal, setLiteral] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const debounced = useDebounced(query, 80);
-  const want = useRef({ query: debounced, filter });
-  want.current = { query: debounced, filter };
+  const time = useMemo(() => (debounced.trim() && debounced !== literal ? parseTimeQuery(debounced, new Date()) : null), [debounced, literal]);
+  const text = time ? time.rest : debounced;
+  const want = useRef({ text, filter, since: 0, until: 0 });
+  want.current = { text, filter, since: time?.since ?? 0, until: time?.until ?? 0 };
 
   const load = useCallback(() => {
-    const { query: q, filter: f } = want.current;
-    void Clips.list(q, f).then((r) => {
+    const w = want.current;
+    void Clips.list(w.text, w.filter, w.since, w.until).then((r) => {
       // 等结果的时候又换了搜索词或筛选：这份已经过时了。
-      if (q === want.current.query && f === want.current.filter) setItems(r ?? []);
+      const now = want.current;
+      if (w.text === now.text && w.filter === now.filter && w.since === now.since && w.until === now.until) setItems(r ?? []);
     });
   }, []);
   useEffect(() => {
     field.current?.focus();
     return events.clipboardChanged.on(load);
   }, []);
-  useEffect(load, [debounced, filter]);
+  useEffect(load, [text, filter, time?.since, time?.until]);
   useEffect(() => ctx.remember(query), [query]);
 
-  const searching = debounced.trim() !== "";
-  const groups = useMemo(() => groupClips(items ?? [], new Date(), searching || filter === "pinned"), [items, searching, filter]);
-  const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
-  // 选中的那张按编号记：置顶、删除、刷新之后还是它；它不在了就停在原来的位置附近。
+  const searching = text.trim() !== "";
+  const groups = useMemo(() => groupClips(items ?? [], new Date(), searching || filter === "favorite"), [items, searching, filter]);
+  const flat = useMemo(() => groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.items)), [groups, collapsed]);
+  const toggleGroup = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      localStorage.setItem(collapsedKey, JSON.stringify([...next]));
+      return next;
+    });
+  // 选中的那张按编号记：收藏、删除、刷新之后还是它；它不在了就停在原来的位置附近。
   const lastIndex = useRef(0);
   let index = flat.findIndex((it) => it.id === selectedId);
   if (index < 0) index = Math.min(lastIndex.current, flat.length - 1);
@@ -107,9 +140,9 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
     else if (r.bottom > b.bottom - 8) box.scrollTop += r.bottom - b.bottom + 8;
   }, [current?.id, flat]);
 
-  // 按住 ⌘（Ctrl）时在前九张上标出数字。
+  // 按住 ⌘（Windows 上是 Alt）时在前九张上标出数字。
   useEffect(() => {
-    const on = (e: KeyboardEvent) => setModHeld(mac ? e.metaKey : e.ctrlKey);
+    const on = (e: KeyboardEvent) => setModHeld(mac ? e.metaKey : e.altKey && !e.ctrlKey);
     const off = () => setModHeld(false);
     window.addEventListener("keydown", on);
     window.addEventListener("keyup", on);
@@ -129,11 +162,16 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
     }, fail);
   };
   const copy = (it?: ClipView) => it && void Clips.copy(it.id).then(() => ctx.toast("已复制"), fail);
-  const pin = (it?: ClipView) => {
+  const favorite = (it?: ClipView) => {
     if (!it) return;
     setSelectedId(it.id);
-    void Clips.togglePin(it.id);
-    ctx.toast(it.pinned ? "已取消置顶" : "已置顶");
+    void Clips.toggleFavorite(it.id).then((on) => ctx.toast(on ? "已收藏，右键可以写备注" : "已取消收藏"), fail);
+  };
+  const saveNote = (it: ClipView, note: string) => {
+    setNoteFor(null);
+    field.current?.focus();
+    if (note.trim() === (it.note ?? "")) return;
+    void Clips.setNote(it.id, note).then(() => ctx.toast(note.trim() ? (it.favorite ? "备注已保存" : "已收藏并写上备注") : "已删除备注"), fail);
   };
   const remove = (it?: ClipView) => {
     if (!it) return;
@@ -144,12 +182,32 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
 
   const menu = (e: MouseEvent, it: ClipView) => {
     setSelectedId(it.id);
-    showMenuAt(e, clipMenu(it, ctx, { use, copy, pin, remove, preview: () => setPeek(true) }));
+    showMenuAt(e, clipMenu(it, ctx, { use, copy, favorite, remove, note: () => setNoteFor(it), preview: () => setPeek(true) }));
   };
 
+  // 滚动时在右边浮出看到的是哪天的内容，像时间轴一样。
+  const [stamp, setStamp] = useState<{ label: string; top: number } | null>(null);
+  const stampTimer = useRef<ReturnType<typeof setTimeout>>();
+  const onScroll = () => {
+    const box = scroller.current;
+    if (!box || box.scrollHeight <= box.clientHeight + 40) return;
+    const top = box.getBoundingClientRect().top + 34;
+    const section = [...box.querySelectorAll<HTMLElement>(".cb-group")].find((g) => g.getBoundingClientRect().bottom > top);
+    const card = [...(section?.querySelectorAll<HTMLElement>(".cb-card") ?? [])].find((c) => c.getBoundingClientRect().bottom > top);
+    const it = card && flat.find((x) => x.id === card.dataset.id);
+    const label = it ? (it.favorite && !searching ? "收藏" : `${dayLabel(it.time, new Date())} ${clock(it.time)}`) : section?.dataset.title;
+    if (!label) return;
+    const ratio = box.scrollTop / (box.scrollHeight - box.clientHeight);
+    setStamp({ label, top: 6 + ratio * (box.clientHeight - 40) });
+    clearTimeout(stampTimer.current);
+    stampTimer.current = setTimeout(() => setStamp(null), 900);
+  };
+  useEffect(() => () => clearTimeout(stampTimer.current), []);
+
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.isComposing) return;
+    if (e.isComposing || noteFor) return; // 写备注时键盘归备注框
     const cmd = mac ? e.metaKey : e.ctrlKey;
+    const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     const empty = !query;
     if (peek) {
       if (e.key === "Escape" || (e.key === " " && !cmd) || (cmd && e.key.toLowerCase() === "y")) {
@@ -176,12 +234,12 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
     } else if (cmd && e.key === "Backspace") {
       e.preventDefault();
       remove(current);
-    } else if (cmd && e.shiftKey && e.key.toLowerCase() === "p") {
+    } else if (cmd && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      pin(current);
-    } else if (cmd && /^[1-9]$/.test(e.key)) {
+      favorite(current);
+    } else if (digit && (mac ? e.metaKey && !e.ctrlKey : e.altKey && !e.ctrlKey && !e.metaKey)) {
       e.preventDefault();
-      use(flat[Number(e.key) - 1]);
+      use(flat[Number(digit) - 1]);
     }
   };
 
@@ -194,16 +252,30 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
           <input
             ref={field}
             class="fx-search-input"
-            placeholder="搜索复制过的内容，也可以搜来源应用…"
+            placeholder="搜内容、备注、来源应用，也能搜「昨天」「12月5日」"
             value={query}
             spellcheck={false}
             onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
           />
+          {time && (
+            <span class="cb-time-chip" title={`只看${time.label}复制的；点 × 按字面搜「${debounced.trim()}」`}>
+              <CalendarDays size={12} />
+              {time.label}
+              <button
+                type="button"
+                aria-label="不按时间筛选"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setLiteral(debounced)}
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
         </label>
         <Seg value={(filter || "all") as Filter | "all"} options={filters} onChange={(k) => setFilter(k === "all" ? "" : k)} />
         {confirmClear ? (
           <span class="fx-inline">
-            置顶的会保留
+            收藏的会保留
             <Btn small danger onClick={() => { setConfirmClear(false); void Clips.clear(); }}>
               确定清空
             </Btn>
@@ -212,7 +284,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
             </Btn>
           </span>
         ) : (
-          <Btn small ghost icon title="清空历史（置顶的会保留）" disabled={!flat.some((it) => !it.pinned)} onClick={() => setConfirmClear(true)}>
+          <Btn small ghost icon title="清空历史（收藏的会保留）" disabled={!(items ?? []).some((it) => !it.favorite)} onClick={() => setConfirmClear(true)}>
             <Trash2 size={14} />
           </Btn>
         )}
@@ -223,41 +295,62 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
 
       {items === null ? (
         <div class="cb-scroll" />
-      ) : flat.length === 0 ? (
+      ) : groups.length === 0 ? (
         <Empty
-          title={query ? "没有找到" : filter === "pinned" ? "还没有置顶的内容" : filter ? `还没有复制过${filterLabel}` : "还没有剪贴板历史"}
-          desc={query ? "换个词试试，也可以按来源应用的名字搜" : filter === "pinned" ? `常用的内容右键选「置顶」，或者按 ${mod}⇧P，它会一直排在最前面，也不会被自动清理` : "复制过的文字、图片和文件会出现在这里"}
+          title={query ? "没有找到" : filter === "favorite" ? "还没有收藏的内容" : filter ? `还没有复制过${filterLabel}` : "还没有剪贴板历史"}
+          desc={
+            time
+              ? `${time.label}没有复制过${text.trim() ? `和「${text.trim()}」有关的内容` : filter ? filterLabel : "东西"}`
+              : query
+                ? "换个词试试，也可以搜备注和来源应用的名字"
+                : filter === "favorite"
+                  ? `右键选「收藏」或按 ${sc("mod+s")}。收藏的内容不会被自动清理，也不占历史的条数，还可以写备注，方便以后搜`
+                  : "复制过的文字、图片和文件会出现在这里"
+          }
         />
       ) : (
-        <div class="cb-scroll fx-scroll" ref={scroller}>
-          {groups.map((g) => (
-            <section key={g.key} class="cb-group">
-              {g.title && (
-                <h3 class="cb-group-title">
-                  {g.key === "pinned" && <Pin size={11} />}
-                  {g.title}
-                  <span>{g.items.length}</span>
-                </h3>
-              )}
-              <div class="cb-grid">
-                {g.items.map((it) => {
-                  const n = flat.indexOf(it);
-                  return (
-                    <Card
-                      key={it.id}
-                      it={it}
-                      selected={it === current}
-                      badge={modHeld && n < 9 ? `${mod}${n + 1}` : ""}
-                      onSelect={() => select(it)}
-                      onUse={() => use(it)}
-                      onPin={() => pin(it)}
-                      onMenu={(e) => menu(e, it)}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+        <div class="cb-scroll-wrap">
+          <div class="cb-scroll fx-scroll" ref={scroller} onScroll={onScroll}>
+            {groups.map((g) => {
+              const shut = collapsed.has(g.key);
+              return (
+                <section key={g.key} class={`cb-group${shut ? " is-collapsed" : ""}`} data-title={g.title}>
+                  {g.title && (
+                    <button type="button" class="cb-group-title" aria-expanded={!shut} title={shut ? "展开" : "收起"} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleGroup(g.key)}>
+                      <ChevronDown class="cb-group-arrow" size={12} />
+                      {g.key === "favorite" && <Star class="cb-group-star" size={11} />}
+                      {g.title}
+                      <span>{g.items.length}</span>
+                    </button>
+                  )}
+                  {!shut && (
+                    <div class="cb-grid">
+                      {g.items.map((it) => {
+                        const n = flat.indexOf(it);
+                        return (
+                          <Card
+                            key={it.id}
+                            it={it}
+                            selected={it === current}
+                            badge={modHeld && n < 9 ? `${indexMod}${n + 1}` : ""}
+                            onSelect={() => select(it)}
+                            onUse={() => use(it)}
+                            onFavorite={() => favorite(it)}
+                            onMenu={(e) => menu(e, it)}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+          {stamp && (
+            <div class="cb-stamp" style={{ top: `${stamp.top}px` }}>
+              {stamp.label}
+            </div>
+          )}
         </div>
       )}
 
@@ -265,25 +358,82 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
         <span>{flat.length} 条</span>
         <span>回车{ctx.detached ? "复制" : "粘贴"}</span>
         <span>空格预览</span>
-        <span>{mod}⇧P 置顶</span>
-        <span>{mod}1–9 直接{ctx.detached ? "复制" : "粘贴"}</span>
-        <span>右键更多</span>
+        <span>{sc("mod+s")} 收藏</span>
+        <span>
+          {indexMod}1–9 直接{ctx.detached ? "复制" : "粘贴"}
+        </span>
       </div>
 
       {peek && current && (
         <Peek
           it={current}
           ctx={ctx}
-          mod={mod}
           position={`${index + 1} / ${flat.length}`}
           onClose={() => setPeek(false)}
           onUse={() => use(current)}
           onCopy={() => copy(current)}
-          onPin={() => pin(current)}
+          onFavorite={() => favorite(current)}
+          onNote={() => setNoteFor(current)}
           onRemove={() => remove(current)}
           onMenu={(e) => menu(e, current)}
         />
       )}
+
+      {noteFor && <NoteEditor it={noteFor} onSave={(note) => saveNote(noteFor, note)} onCancel={() => { setNoteFor(null); field.current?.focus(); }} />}
+    </div>
+  );
+}
+
+/** 写备注：一个小框，回车保存，Esc 取消。写了备注的同时收藏它。 */
+function NoteEditor(props: { it: ClipView; onSave: (note: string) => void; onCancel: () => void }) {
+  const [value, setValue] = useState(props.it.note ?? "");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  return (
+    <div class="cb-peek cb-note-layer" onMouseDown={(e) => e.target === e.currentTarget && props.onCancel()}>
+      <div class="cb-note-card">
+        <div class="cb-note-title">
+          <StickyNote size={14} />
+          {props.it.note ? "修改备注" : "写个备注"}
+          <span>{props.it.favorite ? "可以用备注搜到它" : "会同时收藏这一条"}</span>
+        </div>
+        <input
+          ref={input}
+          class="ui-input"
+          value={value}
+          maxLength={200}
+          placeholder="比如：测试环境的地址"
+          onInput={(e) => setValue((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.isComposing) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              props.onCancel();
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              props.onSave(value);
+            }
+          }}
+        />
+        <div class="cb-note-actions">
+          {props.it.note && (
+            <Btn small ghost danger onClick={() => props.onSave("")}>
+              删除备注
+            </Btn>
+          )}
+          <span class="fx-spacer" />
+          <Btn small ghost onClick={props.onCancel}>
+            取消
+          </Btn>
+          <Btn small primary onClick={() => props.onSave(value)}>
+            保存
+          </Btn>
+        </div>
+      </div>
     </div>
   );
 }
@@ -291,21 +441,24 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
 interface Handlers {
   use: (it: ClipView) => void;
   copy: (it: ClipView) => void;
-  pin: (it: ClipView) => void;
+  favorite: (it: ClipView) => void;
+  note: () => void;
   remove: (it: ClipView) => void;
   preview: () => void;
 }
 
 /** 右键菜单：常用的在上面，按内容多出几项，删除在最后。 */
 function clipMenu(it: ClipView, ctx: FeatureCtx, h: Handlers): (MenuEntry | false | null)[] {
-  const mod = ctx.platform === "darwin" ? "⌘" : "Ctrl+";
+  const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
   const look = lookOf(it);
   const link = look === "link" ? linkOf(it.text ?? "") : null;
   return [
-    !ctx.detached && { label: "粘贴", icon: <ClipboardPaste size={14} />, hint: "↵", onSelect: () => h.use(it) },
-    { label: "复制", icon: <Copy size={14} />, hint: ctx.detached ? "↵" : `${mod}↵`, onSelect: () => h.copy(it) },
+    !ctx.detached && { label: "粘贴", icon: <ClipboardPaste size={14} />, hint: sc("enter"), onSelect: () => h.use(it) },
+    { label: "复制", icon: <Copy size={14} />, hint: ctx.detached ? sc("enter") : sc("mod+enter"), onSelect: () => h.copy(it) },
     { label: "预览", icon: <Eye size={14} />, hint: "空格", onSelect: h.preview },
-    { label: it.pinned ? "取消置顶" : "置顶", icon: it.pinned ? <PinOff size={14} /> : <Pin size={14} />, hint: `${mod}⇧P`, onSelect: () => h.pin(it) },
+    "-",
+    { label: it.favorite ? "取消收藏" : "收藏", icon: it.favorite ? <StarOff size={14} /> : <Star size={14} />, hint: sc("mod+s"), onSelect: () => h.favorite(it) },
+    { label: it.note ? "修改备注…" : "写备注…", icon: <StickyNote size={14} />, onSelect: h.note },
     "-",
     link && { label: "打开链接", icon: <Link2 size={14} />, onSelect: () => void Launcher.openExternal(link.href).catch((e: Error) => ctx.toast(e.message, true)) },
     it.kind === "text" && look !== "color" && { label: "翻译", icon: <Languages size={14} />, onSelect: () => ctx.open("translate", it.text ?? "") },
@@ -317,7 +470,7 @@ function clipMenu(it: ClipView, ctx: FeatureCtx, h: Handlers): (MenuEntry | fals
     },
     it.kind === "files" && { label: "在文件夹中显示", icon: <FolderOpen size={14} />, onSelect: () => void Clips.reveal(it.id) },
     "-",
-    { label: "删除", icon: <Trash2 size={14} />, hint: `${mod}⌫`, danger: true, onSelect: () => h.remove(it) },
+    { label: "删除", icon: <Trash2 size={14} />, hint: sc("mod+backspace"), danger: true, onSelect: () => h.remove(it) },
   ];
 }
 
@@ -331,12 +484,12 @@ function TypeTag({ look }: { look: Look }) {
   );
 }
 
-function Card(props: { it: ClipView; selected: boolean; badge: string; onSelect: () => void; onUse: () => void; onPin: () => void; onMenu: (e: MouseEvent) => void }) {
+function Card(props: { it: ClipView; selected: boolean; badge: string; onSelect: () => void; onUse: () => void; onFavorite: () => void; onMenu: (e: MouseEvent) => void }) {
   const { it } = props;
   const look = lookOf(it);
   return (
     <div
-      class={`cb-card is-${look}${props.selected ? " is-selected" : ""}${it.pinned ? " is-pinned" : ""}`}
+      class={`cb-card is-${look}${props.selected ? " is-selected" : ""}${it.favorite ? " is-favorite" : ""}`}
       data-id={it.id}
       onMouseDown={(e) => {
         e.preventDefault(); // 焦点留在搜索框里，键盘接着能用
@@ -353,24 +506,35 @@ function Card(props: { it: ClipView; selected: boolean; badge: string; onSelect:
         ) : (
           <button
             type="button"
-            class={`cb-pin${it.pinned ? " is-on" : ""}`}
-            title={it.pinned ? "取消置顶" : "置顶"}
-            aria-label={it.pinned ? "取消置顶" : "置顶"}
-            onMouseDown={(e) => e.stopPropagation()}
+            class={`cb-fav${it.favorite ? " is-on" : ""}`}
+            title={it.favorite ? "取消收藏" : "收藏（不会被自动清理）"}
+            aria-label={it.favorite ? "取消收藏" : "收藏"}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+            }}
             onClick={(e) => {
               e.stopPropagation();
-              props.onPin();
+              props.onFavorite();
             }}
           >
-            <Pin size={12} strokeWidth={2.2} />
+            <Star size={12} strokeWidth={2.2} />
           </button>
         )}
       </div>
       <CardBody it={it} look={look} />
       <div class="cb-card-foot">
         {it.appIcon && <img class="cb-app-icon" src={it.appIcon} alt="" draggable={false} />}
-        {it.app && <span class="cb-app">{appName(it.app)}</span>}
-        <span class="cb-meta">{metaOf(it)}</span>
+        {it.note ? (
+          <span class="cb-note" title={it.note}>
+            {it.note}
+          </span>
+        ) : (
+          <>
+            {it.app && <span class="cb-app">{appName(it.app)}</span>}
+            <span class="cb-meta">{metaOf(it)}</span>
+          </>
+        )}
       </div>
     </div>
   );
@@ -425,12 +589,12 @@ function CardBody({ it, look }: { it: ClipView; look: Look }) {
 function Peek(props: {
   it: ClipView;
   ctx: FeatureCtx;
-  mod: string;
   position: string;
   onClose: () => void;
   onUse: () => void;
   onCopy: () => void;
-  onPin: () => void;
+  onFavorite: () => void;
+  onNote: () => void;
   onRemove: () => void;
   onMenu: (e: MouseEvent) => void;
 }) {
@@ -460,6 +624,12 @@ function Peek(props: {
             <X size={14} />
           </Btn>
         </div>
+        {it.note && (
+          <div class="cb-peek-note">
+            <StickyNote size={13} />
+            {it.note}
+          </div>
+        )}
         <div class={`cb-peek-body${actual ? " is-actual" : ""}`}>
           {look === "image" ? (
             <img
@@ -495,8 +665,11 @@ function Peek(props: {
         <div class="cb-peek-foot">
           <span class="fx-meta">← → 上一条、下一条</span>
           <span class="fx-spacer" />
-          <Btn small ghost icon title={it.pinned ? "取消置顶" : "置顶"} on={it.pinned} onClick={props.onPin}>
-            {it.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          <Btn small ghost icon title={it.favorite ? "取消收藏" : "收藏"} on={it.favorite} onClick={props.onFavorite}>
+            {it.favorite ? <StarOff size={14} /> : <Star size={14} />}
+          </Btn>
+          <Btn small ghost icon title={it.note ? "修改备注" : "写备注"} onClick={props.onNote}>
+            <StickyNote size={14} />
           </Btn>
           <Btn small ghost icon title="删除" onClick={props.onRemove}>
             <Trash2 size={14} />

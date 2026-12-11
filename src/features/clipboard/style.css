@@ -16,32 +16,119 @@
   --cb-files: #f2b544;
 }
 
+.cb {
+  --cb-star: #f59f00;
+}
+:root[data-theme="dark"] .cb {
+  --cb-star: #ffc94d;
+}
+.cb-scroll-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .cb-scroll {
   flex: 1;
   min-height: 0;
   margin: 0 -6px;
   padding: 0 6px 6px;
   overflow-y: auto;
-  scroll-padding: 28px 0 8px;
+  scroll-padding: 34px 0 8px;
 }
 .cb-group + .cb-group {
-  margin-top: 12px;
+  margin-top: 6px;
 }
+/* 分组的标题：滚动时贴在顶上，点一下收起、展开 */
 .cb-group-title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 5px;
-  margin: 2px 2px 7px;
+  width: calc(100% + 12px);
+  margin: 0 -6px 4px;
+  padding: 6px 8px;
+  border: 0;
+  background: rgba(var(--surface-rgb), 0.97);
+  font: inherit;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-2);
+  text-align: left;
+  cursor: default;
+}
+.cb-group-title:hover {
+  color: var(--text);
 }
 .cb-group-title span {
   font-weight: 400;
   color: var(--text-3);
 }
-.cb-group-title svg {
+.cb-group-arrow {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--speed);
+}
+.cb-group.is-collapsed .cb-group-arrow {
+  transform: rotate(-90deg);
+}
+.cb-group-star {
+  color: var(--cb-star);
+  fill: currentColor;
+}
+.cb-group.is-collapsed + .cb-group {
+  margin-top: 0;
+}
+
+/* 滚动时右边浮出的时间，像时间轴 */
+.cb-stamp {
+  position: absolute;
+  right: 12px;
+  z-index: 4;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--card-solid);
+  box-shadow: 0 0 0 0.5px var(--line), 0 4px 14px rgba(0, 0, 0, 0.12);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  pointer-events: none;
+  transition: top 120ms var(--ease-out);
+  animation: q-fade-up var(--dur) var(--ease-out);
+}
+
+/* 搜索框里认出的时间 */
+.cb-time-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0 2px 0 7px;
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--accent);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.cb-time-chip button {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+.cb-time-chip button:hover {
+  background: rgba(var(--accent-rgb), 0.16);
 }
 .cb-grid {
   display: grid;
@@ -116,8 +203,8 @@
   text-overflow: ellipsis;
 }
 
-/* 置顶的按钮：置顶的一直亮着，其余的鼠标放上去或者选中时才出现。 */
-.cb-pin {
+/* 收藏的按钮：收藏的一直亮着，其余的鼠标放上去或者选中时才出现。 */
+.cb-fav {
   flex: none;
   display: grid;
   place-items: center;
@@ -132,19 +219,19 @@
   opacity: 0;
   transition: opacity var(--speed), background var(--speed), color var(--speed);
 }
-.cb-card:hover .cb-pin,
-.cb-card.is-selected .cb-pin,
-.cb-pin.is-on {
+.cb-card:hover .cb-fav,
+.cb-card.is-selected .cb-fav,
+.cb-fav.is-on {
   opacity: 1;
 }
-.cb-pin:hover {
+.cb-fav:hover {
   background: var(--hover);
   color: var(--text);
 }
-.cb-pin.is-on {
-  color: var(--accent);
+.cb-fav.is-on {
+  color: var(--cb-star);
 }
-.cb-pin.is-on svg {
+.cb-fav.is-on svg {
   fill: currentColor;
 }
 .cb-badge {
@@ -289,6 +376,14 @@
   flex: none;
   margin-left: auto;
 }
+.cb-note {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-weight: 500;
+}
 
 .cb-foot {
   display: flex;
@@ -344,6 +439,55 @@
 }
 .cb-peek-foot {
   border-top: 0.5px solid var(--line);
+}
+.cb-peek-note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-bottom: 0.5px solid var(--line);
+  background: rgba(245, 159, 0, 0.08);
+  font-size: 12.5px;
+  color: var(--text);
+}
+.cb-peek-note svg {
+  flex: none;
+  color: var(--cb-star);
+}
+
+/* 写备注的小框 */
+.cb-note-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(380px, 100%);
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--card-solid);
+  box-shadow: 0 0 0 0.5px var(--line), 0 16px 40px rgba(0, 0, 0, 0.18);
+  animation: q-pop-in 240ms var(--spring) both;
+}
+.cb-note-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cb-note-title svg {
+  color: var(--cb-star);
+}
+.cb-note-title span {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.cb-note-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .cb-peek-meta {
   min-width: 0;

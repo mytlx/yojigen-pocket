@@ -38,8 +38,12 @@ type ClipEntry struct {
 	App     string    `json:"app,omitempty"`
 	AppPath string    `json:"appPath,omitempty"`
 	Time    time.Time `json:"time"`
-	Pinned  bool      `json:"pinned,omitempty"` // 置顶：排在最前面，不会被自动清理
-	target  *match.Target
+	// Favorite 是收藏：排在最前面，不会被自动清理，也不占历史的条数。早先叫置顶，存盘时沿用 pinned 这个名字。
+	Favorite bool `json:"pinned,omitempty"`
+	// Note 是收藏时写的备注，可以搜。
+	Note       string `json:"note,omitempty"`
+	target     *match.Target
+	noteTarget *match.Target
 }
 
 // ClipSource 读取系统剪贴板。
@@ -50,7 +54,7 @@ type ClipSource interface {
 	HasImage() bool
 }
 
-// Clipboard 记录剪贴板历史，可搜索、可置顶。
+// Clipboard 记录剪贴板历史，可搜索、可收藏。
 type Clipboard struct {
 	Config  func() *store.Config
 	Source  ClipSource
@@ -112,6 +116,32 @@ func (c *Clipboard) Load() {
 
 func (e *ClipEntry) prepare() {
 	e.target = match.Prepare(truncate(e.label(), 200))
+	e.noteTarget = nil
+	if strings.TrimSpace(e.Note) != "" {
+		e.noteTarget = match.Prepare(e.Note)
+	}
+}
+
+// matchScore 看一条历史和搜索词对不对得上：内容、备注、来源应用都算。对不上返回 false。
+func (e *ClipEntry) matchScore(q match.Query, lower string, i int) (float64, []int, bool) {
+	if r := e.target.Match(q); r.OK && r.Score > 0 {
+		return r.Score, r.Positions, true
+	}
+	if e.noteTarget != nil {
+		if r := e.noteTarget.Match(q); r.OK && r.Score > 0 {
+			return r.Score * 0.9, nil, true
+		}
+	}
+	tail := float64(i) * 0.0001
+	switch {
+	case e.Kind == "text" && strings.Contains(strings.ToLower(e.Text), lower):
+		return 0.5 - tail, nil, true
+	case e.Note != "" && strings.Contains(strings.ToLower(e.Note), lower):
+		return 0.45 - tail, nil, true
+	case e.App != "" && strings.Contains(strings.ToLower(e.App), lower):
+		return 0.3 - tail, nil, true
+	}
+	return 0, nil, false
 }
 
 func (e *ClipEntry) label() string {
@@ -283,24 +313,29 @@ func (c *Clipboard) add(e *ClipEntry, cfg *store.Config) {
 	defer c.mu.Unlock()
 	if i := slices.IndexFunc(c.entries, func(x *ClipEntry) bool { return x.ID == e.ID }); i >= 0 {
 		old := c.entries[i]
-		e.Pinned = old.Pinned
+		e.Favorite, e.Note = old.Favorite, old.Note
 		if old.App != "" {
 			e.App, e.AppPath = old.App, old.AppPath
 		}
 		c.entries = slices.Delete(c.entries, i, i+1)
+		e.prepare()
 	}
 	c.entries = slices.Insert(c.entries, 0, e)
 	c.prune(cfg)
 	c.scheduleSave()
 }
 
-// prune 按数量和时间淘汰，置顶的不淘汰。
+// prune 按数量和时间淘汰。收藏的不淘汰，也不算在条数里。
 func (c *Clipboard) prune(cfg *store.Config) {
 	deadline := time.Now().AddDate(0, 0, -cfg.Clipboard.MaxDays)
 	kept := c.entries[:0:0]
 	count := 0
 	for _, e := range c.entries {
-		if !e.Pinned && (count >= cfg.Clipboard.MaxItems || e.Time.Before(deadline)) {
+		if e.Favorite {
+			kept = append(kept, e)
+			continue
+		}
+		if count >= cfg.Clipboard.MaxItems || e.Time.Before(deadline) {
 			removeImage(e.Image)
 			continue
 		}
@@ -343,13 +378,13 @@ func (c *Clipboard) Recent(within time.Duration) *ClipEntry {
 	return e
 }
 
-// Clear 清空历史（置顶的保留）。
+// Clear 清空历史（收藏的保留）。
 func (c *Clipboard) Clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	kept := c.entries[:0:0]
 	for _, e := range c.entries {
-		if e.Pinned {
+		if e.Favorite {
 			kept = append(kept, e)
 		} else {
 			removeImage(e.Image)
@@ -371,19 +406,15 @@ func (c *Clipboard) Search(_ context.Context, req *core.Request) []core.Item {
 		score := 1 - float64(i)*0.0001 // 没有输入时按时间排序
 		var highlights []int
 		if text != "" {
-			r := e.target.Match(req.Query)
-			switch {
-			case r.OK && r.Score > 0:
-				score, highlights = r.Score, r.Positions
-			case e.Kind == "text" && strings.Contains(strings.ToLower(e.Text), lower):
-				score = 0.5 - float64(i)*0.0001
-			default:
+			sc, pos, ok := e.matchScore(req.Query, lower, i)
+			if !ok {
 				continue
 			}
+			score, highlights = sc, pos
 		}
 		it := c.item(e)
 		it.Score, it.Highlights = score, highlights
-		if e.Pinned {
+		if e.Favorite {
 			it.Score += 0.3
 			pinned = append(pinned, it)
 		} else {
@@ -399,13 +430,16 @@ func (c *Clipboard) item(e *ClipEntry) core.Item {
 	if e.App != "" {
 		sub += " · " + e.App
 	}
+	if e.Note != "" {
+		sub = e.Note + " · " + sub
+	}
 	it := core.Item{
 		ID:       "clipboard:" + id,
 		Title:    truncate(e.label(), 200),
 		Subtitle: sub,
 		Source:   "clipboard",
 		Ephem:    true,
-		Pinned:   e.Pinned,
+		Pinned:   e.Favorite,
 	}
 	paste := core.Action{Type: core.ActionPaste, Title: "粘贴到当前窗口"}
 	cp := core.Action{Type: core.ActionCopy, Title: "复制"}
@@ -424,17 +458,17 @@ func (c *Clipboard) item(e *ClipEntry) core.Item {
 		paste.Text, cp.Text = e.Text, e.Text
 		it.Preview = &core.Preview{Type: "text", Text: truncate(e.Text, 20000), Info: HumanSize(e.Size)}
 	}
-	pinTitle := "置顶"
-	if e.Pinned {
-		pinTitle = "取消置顶"
+	favTitle := "收藏"
+	if e.Favorite {
+		favTitle = "取消收藏"
 	}
 	it.Actions = []core.Action{paste, cp}
 	if e.Kind == "text" && scriptsLooksOpenable(strings.TrimSpace(e.Text)) {
 		it.Actions = append(it.Actions, core.Action{Type: core.ActionOpen, Title: "打开", Target: strings.TrimSpace(e.Text)})
 	}
 	it.Actions = append(it.Actions,
-		core.Action{Type: core.ActionFunc, Title: pinTitle, Shortcut: "mod+shift+p", KeepOpen: true, Fn: func(_ context.Context, r *core.Run) error {
-			c.togglePin(id)
+		core.Action{Type: core.ActionFunc, Title: favTitle, Shortcut: "mod+s", KeepOpen: true, Fn: func(_ context.Context, r *core.Run) error {
+			c.ToggleFavorite(id)
 			r.Refresh()
 			return nil
 		}},
@@ -443,7 +477,7 @@ func (c *Clipboard) item(e *ClipEntry) core.Item {
 			r.Refresh()
 			return nil
 		}},
-		core.Action{Type: core.ActionFunc, Title: "清空历史", KeepOpen: true, Confirm: "确定清空剪贴板历史？置顶的内容会保留。", Fn: func(_ context.Context, r *core.Run) error {
+		core.Action{Type: core.ActionFunc, Title: "清空历史", KeepOpen: true, Confirm: "确定清空剪贴板历史？收藏的内容会保留。", Fn: func(_ context.Context, r *core.Run) error {
 			c.Clear()
 			r.Refresh()
 			return nil
@@ -456,12 +490,38 @@ func scriptsLooksOpenable(s string) bool {
 	return !strings.ContainsAny(s, " \n\t") && (strings.Contains(s, "://") || IsPathInput(s))
 }
 
-func (c *Clipboard) togglePin(id string) {
+// ToggleFavorite 收藏或取消收藏一条。取消收藏时从现在重新算保留的天数，排到历史最前面，
+// 免得一取消就因为太久以前复制的被清理掉。返回切换后是不是收藏着。
+func (c *Clipboard) ToggleFavorite(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.IndexFunc(c.entries, func(e *ClipEntry) bool { return e.ID == id })
+	if i < 0 {
+		return false
+	}
+	e := c.entries[i]
+	e.Favorite = !e.Favorite
+	if !e.Favorite {
+		e.Time = time.Now()
+		c.entries = slices.Insert(slices.Delete(c.entries, i, i+1), 0, e)
+		c.prune(c.Config())
+	}
+	c.scheduleSave()
+	return e.Favorite
+}
+
+// SetNote 给一条写备注。写了备注的同时收藏它，免得过些天被清理掉；备注清空不影响收藏。
+func (c *Clipboard) SetNote(id, note string) {
+	note = strings.TrimSpace(note)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, e := range c.entries {
 		if e.ID == id {
-			e.Pinned = !e.Pinned
+			e.Note = truncate(note, 200)
+			if e.Note != "" {
+				e.Favorite = true
+			}
+			e.prepare()
 			break
 		}
 	}
@@ -515,12 +575,19 @@ type ClipView struct {
 	AppPath string `json:"-"`
 	Time    int64  `json:"time"`
 	When    string `json:"when"`
-	Pinned  bool   `json:"pinned,omitempty"`
+	// Favorite 是收藏着，Note 是备注。
+	Favorite bool   `json:"favorite,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
-// Entries 列出历史：置顶的在前，其余按时间；query 不为空时按匹配程度（也能按来源应用找）。
-// kind 为空表示全部，pinned 只看置顶的。
+// Entries 列出历史：收藏的在前，其余按时间；query 不为空时按匹配程度（也能按备注、来源应用找）。
+// kind 为空表示全部，favorite 只看收藏的。
 func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
+	return c.EntriesBetween(query, kind, time.Time{}, time.Time{}, limit)
+}
+
+// EntriesBetween 和 Entries 一样，只列出复制时间在 [since, until) 之间的；零值表示不限。
+func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, limit int) []ClipView {
 	q := match.NewQuery(strings.TrimSpace(query))
 	lower := strings.ToLower(strings.TrimSpace(query))
 	c.mu.RLock()
@@ -531,29 +598,26 @@ func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
 	}
 	var list []scored
 	for i, e := range c.entries {
-		if kind == "pinned" && !e.Pinned || kind != "" && kind != "pinned" && e.Kind != kind {
+		if kind == "favorite" && !e.Favorite || kind != "" && kind != "favorite" && e.Kind != kind {
+			continue
+		}
+		if !since.IsZero() && e.Time.Before(since) || !until.IsZero() && !e.Time.Before(until) {
 			continue
 		}
 		score := 1 - float64(i)*0.0001
 		if lower != "" {
-			r := e.target.Match(q)
-			switch {
-			case r.OK && r.Score > 0:
-				score = r.Score
-			case e.Kind == "text" && strings.Contains(strings.ToLower(e.Text), lower):
-				score = 0.5 - float64(i)*0.0001
-			case e.App != "" && strings.Contains(strings.ToLower(e.App), lower):
-				score = 0.3 - float64(i)*0.0001
-			default:
+			sc, _, ok := e.matchScore(q, lower, i)
+			if !ok {
 				continue
 			}
+			score = sc
 		}
-		if e.Pinned {
+		if e.Favorite {
 			score += 2
 		}
 		v := ClipView{
 			ID: e.ID, Kind: e.Kind, Label: truncate(e.label(), 200), Image: e.Image, W: e.W, H: e.H, Files: e.Files, Size: HumanSize(e.Size),
-			App: e.App, AppPath: e.AppPath, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Pinned: e.Pinned,
+			App: e.App, AppPath: e.AppPath, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Favorite: e.Favorite, Note: e.Note,
 		}
 		if e.Kind == "text" {
 			v.Text, v.Chars, v.Lines = truncate(e.Text, 20000), utf8.RuneCountInString(e.Text), strings.Count(strings.TrimRight(e.Text, "\n"), "\n")+1
@@ -590,9 +654,6 @@ func (c *Clipboard) Entry(id string) (ClipEntry, bool) {
 	}
 	return ClipEntry{}, false
 }
-
-// TogglePin 置顶或取消置顶一条。
-func (c *Clipboard) TogglePin(id string) { c.togglePin(id) }
 
 // Remove 删除一条。
 func (c *Clipboard) Remove(id string) { c.remove(id) }
