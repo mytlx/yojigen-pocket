@@ -778,10 +778,12 @@ func (a *App) catalogItems() []CatalogItem {
 	for _, it := range a.system.CatalogItems() {
 		add(it, "系统指令", nil)
 	}
+	web := cfg.Web
 	for _, it := range a.web.CatalogItems() {
 		var kws []string
-		if key := strings.TrimPrefix(it.ID, "web:entry:"); key != "" {
-			kws = []string{key}
+		key := strings.TrimPrefix(it.ID, "web:entry:")
+		if i := slices.IndexFunc(web, func(e store.WebEntry) bool { return e.Key == key }); i >= 0 {
+			kws = web[i].Keywords()
 		}
 		add(it, "网页搜索", kws)
 	}

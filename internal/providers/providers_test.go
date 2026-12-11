@@ -71,8 +71,22 @@ func TestWebSearch(t *testing.T) {
 	cfg := store.DefaultConfig()
 	w := &Web{Config: func() *store.Config { return cfg }}
 	items := w.Search(context.Background(), req("gh yojigen pocket"))
+	if len(items) != 2 || items[0].Exact {
+		t.Errorf("GitHub 默认停用，gh 不是关键词，只有列在最后的两条：%+v", items)
+	}
+	cfg.Disabled = slices.DeleteFunc(cfg.Disabled, func(id string) bool { return id == "web:entry:gh" })
+	items = w.Search(context.Background(), req("gh yojigen pocket"))
 	if len(items) != 1 || !items[0].Exact || !strings.Contains(items[0].Actions[0].Target, "q=yojigen+pocket") {
 		t.Errorf("关键词 + 内容：%+v", items)
+	}
+	// 另外的关键词和主关键词一样用。
+	items = w.Search(context.Background(), req("github yojigen"))
+	if len(items) != 1 || !strings.Contains(items[0].Actions[0].Target, "github.com/search?q=yojigen") {
+		t.Errorf("另外的关键词：%+v", items)
+	}
+	items = w.Search(context.Background(), req("baidu 你好"))
+	if len(items) != 1 || !strings.Contains(items[0].Actions[0].Target, "baidu.com") {
+		t.Errorf("baidu 也是百度的关键词：%+v", items)
 	}
 	items = w.Search(context.Background(), req("随便搜点什么"))
 	bottoms := 0
@@ -486,7 +500,15 @@ func TestToolsWebScriptsPayload(t *testing.T) {
 	}
 	cfg := store.DefaultConfig()
 	w := &Web{Config: func() *store.Config { return cfg }}
-	web := w.SearchPayload(context.Background(), payloadReq("gh"), text)
+	web := w.SearchPayload(context.Background(), payloadReq("baidu"), text)
+	if len(web) != 1 || !strings.Contains(web[0].Actions[0].Target, "baidu.com/s?wd=hello") {
+		t.Errorf("块后输入搜索引擎的另一个关键词：%+v", web)
+	}
+	if got := w.SearchPayload(context.Background(), payloadReq("gh"), text); len(got) != 0 {
+		t.Errorf("停用的不出现：%v", titlesOf(got))
+	}
+	cfg.Disabled = []string{}
+	web = w.SearchPayload(context.Background(), payloadReq("gh"), text)
 	if len(web) != 1 || !strings.Contains(web[0].Actions[0].Target, "github.com/search?q=hello") {
 		t.Errorf("块后输入搜索引擎关键词：%+v", web)
 	}

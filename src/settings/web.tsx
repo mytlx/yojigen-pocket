@@ -1,9 +1,43 @@
 import { Trash2 } from "lucide-preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { WebEntry } from "../mygo";
 import type { SectionProps } from "./app";
 import { Button, Section, Text, Toggle } from "./ui";
+import { keywordsOf, setKeywords, splitKeywords, webEntryID } from "./webkeys";
+
+/** 关键词输入框：打字时原样显示（不然空格一打就被吃掉），停下来离开时再整理成「g google」的样子。 */
+function Keywords({ words, onChange }: { words: string[]; onChange: (words: string[]) => void }) {
+  const joined = words.join(" ");
+  const [raw, setRaw] = useState(joined);
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setRaw(joined);
+  }, [joined]);
+  return (
+    <input
+      class="st-input is-mono"
+      value={raw}
+      placeholder="g google"
+      title="可以写几个，用空格隔开"
+      spellcheck={false}
+      autocomplete="off"
+      onFocus={() => (editing.current = true)}
+      onBlur={() => {
+        editing.current = false;
+        setRaw(joined);
+      }}
+      onInput={(e) => {
+        const v = (e.target as HTMLInputElement).value;
+        setRaw(v);
+        onChange(splitKeywords(v));
+      }}
+    />
+  );
+}
 
 export function WebSearch({ config, update, navigate }: SectionProps) {
   const mod = config.modules.web;
+  const off = (e: WebEntry) => config.disabled.includes(webEntryID(e.key));
   return (
     <>
       {mod && !mod.enabled && (
@@ -18,7 +52,7 @@ export function WebSearch({ config, update, navigate }: SectionProps) {
         </div>
       )}
       <Section
-        description="输入「关键词 空格 内容」直接搜索，例如 g hello。网址里的 {q} 会换成输入的内容；不含 {q} 就是网址别名。打开「兜底」后，没有匹配结果时它会出现在列表最后。"
+        description="输入「关键词 空格 内容」直接搜索，例如 g hello。一条可以有几个关键词，用空格隔开。网址里的 {q} 会换成输入的内容；不含 {q} 就是网址别名。打开「列在最后」的，输入什么都会在结果最后给一条用它搜索。"
         actions={
           <Button
             primary
@@ -29,19 +63,48 @@ export function WebSearch({ config, update, navigate }: SectionProps) {
         }
       >
         <div class="st-table-head st-web-grid">
+          <span>启用</span>
           <span>关键词</span>
           <span>名称</span>
           <span>网址</span>
-          <span>兜底</span>
+          <span>列在最后</span>
           <span />
         </div>
         {config.web.map((e, i) => (
-          <div class="st-table-row st-web-grid" key={i}>
-            <Text mono value={e.key} placeholder="g" onChange={(v) => update((c) => (c.web[i]!.key = v.trim()))} />
+          <div class={`st-table-row st-web-grid${off(e) ? " is-off" : ""}`} key={i}>
+            <Toggle
+              label={`启用${e.title}`}
+              checked={!off(e)}
+              onChange={(v) =>
+                update((c) => {
+                  const id = webEntryID(c.web[i]!.key);
+                  c.disabled = c.disabled.filter((x) => x !== id);
+                  if (!v) c.disabled.push(id);
+                })
+              }
+            />
+            <Keywords words={keywordsOf(e)} onChange={(words) => update((c) => setKeywords(c, i, words))} />
             <Text value={e.title} placeholder="名称" onChange={(v) => update((c) => (c.web[i]!.title = v))} />
             <Text mono value={e.url} placeholder="https://example.com/search?q={q}" onChange={(v) => update((c) => (c.web[i]!.url = v.trim()))} />
-            <Toggle label={`${e.title}作为兜底`} checked={!!e.fallback} onChange={(v) => update((c) => (c.web[i]!.fallback = v))} />
-            <button class="st-icon-button" aria-label={`删除${e.title}`} title="删除" onClick={() => update((c) => c.web.splice(i, 1))}>
+            <Toggle
+              label={`${e.title}列在结果最后`}
+              title="输入什么都会在结果最后给一条用它搜索"
+              checked={!!e.fallback}
+              disabled={off(e) || !e.url.includes("{q}")}
+              onChange={(v) => update((c) => (c.web[i]!.fallback = v))}
+            />
+            <button
+              class="st-icon-button"
+              aria-label={`删除${e.title}`}
+              title="删除"
+              onClick={() =>
+                update((c) => {
+                  const id = webEntryID(c.web[i]!.key);
+                  c.web.splice(i, 1);
+                  if (!c.web.some((x) => webEntryID(x.key) === id)) c.disabled = c.disabled.filter((x) => x !== id);
+                })
+              }
+            >
               <Trash2 size={15} strokeWidth={1.9} />
             </button>
           </div>

@@ -845,7 +845,10 @@ body,
   width: 100%;
 }
 .st-web-grid {
-  grid-template-columns: 72px 120px minmax(0, 1fr) 40px 28px;
+  grid-template-columns: 40px 150px 120px minmax(0, 1fr) 56px 28px;
+}
+.st-web-grid.is-off .st-input {
+  opacity: 0.5;
 }
 .st-module-name {
   display: flex;

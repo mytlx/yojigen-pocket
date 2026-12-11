@@ -1,8 +1,10 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +180,76 @@ func TestUsageReorderPins(t *testing.T) {
 	}
 	if got := ids(NewUsage(p)); got != "d,c,b,a" {
 		t.Errorf("重启后保留顺序：%s", got)
+	}
+}
+
+func TestWebEntriesSurviveReload(t *testing.T) {
+	c := DefaultConfig()
+	find := func(c *Config, key string) *WebEntry {
+		for i := range c.Web {
+			if c.Web[i].Key == key {
+				return &c.Web[i]
+			}
+		}
+		return nil
+	}
+	if find(c, "g") == nil || find(c, "so") == nil || !slices.Contains(c.Disabled, "web:entry:so") || slices.Contains(c.Disabled, "web:entry:g") {
+		t.Fatalf("新装时：搜索引擎打开，其余默认停用：%v", c.Disabled)
+	}
+	// 关掉百度的「列在最后」、删掉必应、改关键词：存盘再读回来要原样。
+	find(c, "bd").Fallback = false
+	find(c, "g").Keys = []string{"google", "谷歌"}
+	c.Web = slices.DeleteFunc(c.Web, func(e WebEntry) bool { return e.Key == "bing" })
+	raw, _ := json.Marshal(c)
+	d, err := ParseConfig(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if find(d, "bd") == nil || find(d, "bd").Fallback {
+		t.Errorf("关掉的不能又打开：%+v", find(d, "bd"))
+	}
+	if find(d, "bing") != nil {
+		t.Error("删掉的不能再冒出来")
+	}
+	if got := find(d, "g").Keywords(); !slices.Equal(got, []string{"g", "google", "谷歌"}) {
+		t.Errorf("多个关键词：%v", got)
+	}
+}
+
+func TestWebPresetsForOldConfig(t *testing.T) {
+	// 早先的配置：没有 webPresets，删过知乎，自己加过一个占了 so 的。
+	old := `{"web":[{"key":"g","title":"Google","url":"https://www.google.com/search?q={q}","fallback":true},
+		{"key":"so","title":"搜狗","url":"https://www.sogou.com/web?query={q}"}],"disabled":["apps:x"]}`
+	c, err := ParseConfig([]byte(old))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{}
+	for _, e := range c.Web {
+		keys = append(keys, e.Key)
+	}
+	if slices.Contains(keys, "zh") || slices.Contains(keys, "bd") {
+		t.Errorf("第一版自带的，删过的不补：%v", keys)
+	}
+	if !slices.Contains(keys, "npm") || !slices.Contains(keys, "ddg") || c.WebPresets != webPresetVersion {
+		t.Errorf("新加的要补上：%v", keys)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k != "so" })); n != 1 || c.Web[1].Title != "搜狗" {
+		t.Errorf("关键词被自己用了的不补：%v", keys)
+	}
+	if !slices.Equal(c.Web[0].Keywords(), []string{"g", "google"}) {
+		t.Errorf("原样的自带条目补上别名：%v", c.Web[0].Keywords())
+	}
+	if !slices.Contains(c.Disabled, "apps:x") || !slices.Contains(c.Disabled, "web:entry:npm") || slices.Contains(c.Disabled, "web:entry:ddg") {
+		t.Errorf("补上的网站默认停用，搜索引擎打开，原来停用的还在：%v", c.Disabled)
+	}
+	// 补过一次以后，删掉 npm 也不会再补回来。
+	c.Web = slices.DeleteFunc(c.Web, func(e WebEntry) bool { return e.Key == "npm" })
+	raw, _ := json.Marshal(c)
+	d, _ := ParseConfig(raw)
+	for _, e := range d.Web {
+		if e.Key == "npm" {
+			t.Error("删掉的 npm 又回来了")
+		}
 	}
 }

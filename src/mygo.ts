@@ -281,6 +281,7 @@ export interface Config {
   appearance: Appearance;
   modules: Record<string, Module>;
   web: WebEntry[];
+  webPresets?: number;
   hotkeys: Record<string, string>;
   disabled: string[];
   keywords?: Record<string, string[]>;
@@ -1208,6 +1209,7 @@ export interface View {
 
 export interface WebEntry {
   key: string;
+  keys?: string[];
   title: string;
   url: string;
   icon?: string;

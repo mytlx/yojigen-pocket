@@ -90,8 +90,10 @@ func (a *App) keywordOwners(cfg *store.Config) map[string][]keywordOwner {
 		}
 	}
 	for _, e := range cfg.Web {
-		if !disabled("web:entry:" + e.Key) {
-			add(e.Key, "web:entry:"+e.Key, e.Title)
+		if !disabled(store.WebEntryID(e.Key)) {
+			for _, k := range e.Keywords() {
+				add(k, store.WebEntryID(e.Key), e.Title)
+			}
 		}
 	}
 	return owners

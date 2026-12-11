@@ -40,12 +40,105 @@ func (m Module) Prefixes() []string {
 }
 
 // WebEntry 是一条网页搜索或网址别名。URL 中的 {q} 会替换成输入内容。
+// 停用一条和道具库里停用一样，是把 web:entry:<Key> 放进 Config.Disabled。
 type WebEntry struct {
-	Key      string `json:"key"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-	Icon     string `json:"icon,omitempty"`
-	Fallback bool   `json:"fallback,omitempty"` // 无匹配时作为兜底候选
+	Key string `json:"key"` // 主关键词，也是这一条的编号
+	// Keys 是另外的关键词，和 Key 一样用。
+	Keys     []string `json:"keys,omitempty"`
+	Title    string   `json:"title"`
+	URL      string   `json:"url"`
+	Icon     string   `json:"icon,omitempty"`
+	Fallback bool     `json:"fallback,omitempty"` // 什么都没找到时列在结果最后
+}
+
+// Keywords 返回这一条的全部关键词，主关键词在前。
+func (e WebEntry) Keywords() []string {
+	out := make([]string, 0, 1+len(e.Keys))
+	for _, k := range append([]string{e.Key}, e.Keys...) {
+		if k = strings.TrimSpace(k); k != "" && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// WebEntryID 是一条网页搜索在道具库和停用列表里的编号。
+func WebEntryID(key string) string { return "web:entry:" + key }
+
+// webPreset 是自带的网页搜索。Since 是从哪一版开始带的：老用户升级时只补上新加的，
+// 删掉过的不会再冒出来。Off 的默认停用（搜索引擎以外的网站默认不开，用到的自己打开）。
+type webPreset struct {
+	Since int
+	Off   bool
+	WebEntry
+}
+
+// webPresetVersion 是自带网页搜索的最新一版；加了新的就加一。
+const webPresetVersion = 2
+
+var webPresets = []webPreset{
+	{1, false, WebEntry{Key: "g", Keys: []string{"google"}, Title: "Google", URL: "https://www.google.com/search?q={q}", Icon: "svg:search", Fallback: true}},
+	{1, false, WebEntry{Key: "bd", Keys: []string{"baidu"}, Title: "百度", URL: "https://www.baidu.com/s?wd={q}", Icon: "svg:search", Fallback: true}},
+	{1, false, WebEntry{Key: "bing", Title: "必应", URL: "https://www.bing.com/search?q={q}", Icon: "svg:search"}},
+	{1, true, WebEntry{Key: "gh", Keys: []string{"github"}, Title: "GitHub", URL: "https://github.com/search?q={q}", Icon: "svg:code"}},
+	{1, true, WebEntry{Key: "zh", Keys: []string{"zhihu"}, Title: "知乎", URL: "https://www.zhihu.com/search?q={q}", Icon: "svg:globe"}},
+	{1, true, WebEntry{Key: "bili", Title: "哔哩哔哩", URL: "https://search.bilibili.com/all?keyword={q}", Icon: "svg:globe"}},
+	{2, false, WebEntry{Key: "ddg", Title: "DuckDuckGo", URL: "https://duckduckgo.com/?q={q}", Icon: "svg:search"}},
+	{2, true, WebEntry{Key: "so", Keys: []string{"stackoverflow"}, Title: "Stack Overflow", URL: "https://stackoverflow.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "mdn", Title: "MDN", URL: "https://developer.mozilla.org/zh-CN/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "npm", Title: "npm", URL: "https://www.npmjs.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "pypi", Title: "PyPI", URL: "https://pypi.org/search/?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "gopkg", Title: "Go 包", URL: "https://pkg.go.dev/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "crates", Title: "crates.io", URL: "https://crates.io/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "mvn", Keys: []string{"maven"}, Title: "Maven 仓库", URL: "https://mvnrepository.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "docker", Title: "Docker Hub", URL: "https://hub.docker.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "devdocs", Title: "DevDocs", URL: "https://devdocs.io/#q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "caniuse", Title: "Can I use", URL: "https://caniuse.com/?search={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "juejin", Title: "掘金", URL: "https://juejin.cn/search?query={q}", Icon: "svg:globe"}},
+	{2, true, WebEntry{Key: "csdn", Title: "CSDN", URL: "https://so.csdn.net/so/search?q={q}", Icon: "svg:globe"}},
+	{2, true, WebEntry{Key: "gitee", Title: "Gitee", URL: "https://search.gitee.com/?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "wiki", Title: "维基百科", URL: "https://zh.wikipedia.org/w/index.php?search={q}", Icon: "svg:globe"}},
+	{2, true, WebEntry{Key: "yt", Keys: []string{"youtube"}, Title: "YouTube", URL: "https://www.youtube.com/results?search_query={q}", Icon: "svg:globe"}},
+}
+
+// addWebPresets 补上 after 这一版以后才带的网页搜索：关键词已经有人用了的跳过，默认停用的放进停用列表。
+func (c *Config) addWebPresets(after int) {
+	used := map[string]bool{}
+	for _, e := range c.Web {
+		for _, k := range e.Keywords() {
+			used[strings.ToLower(k)] = true
+		}
+	}
+	free := func(keys []string) []string {
+		return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return used[strings.ToLower(k)] })
+	}
+	for _, p := range webPresets {
+		if p.Since <= after {
+			// 早先就带的：还是原样的那条（关键词和网址都没改过），补上后来加的别名，比如 g 补上 google。
+			if after < webPresetVersion {
+				if i := slices.IndexFunc(c.Web, func(e WebEntry) bool { return e.Key == p.Key && e.URL == p.URL && len(e.Keys) == 0 }); i >= 0 {
+					c.Web[i].Keys = free(p.Keys)
+					for _, k := range c.Web[i].Keys {
+						used[strings.ToLower(k)] = true
+					}
+				}
+			}
+			continue
+		}
+		if used[strings.ToLower(p.Key)] {
+			continue
+		}
+		e := p.WebEntry
+		e.Keys = free(e.Keys)
+		c.Web = append(c.Web, e)
+		for _, k := range e.Keywords() {
+			used[strings.ToLower(k)] = true
+		}
+		if p.Off && !slices.Contains(c.Disabled, WebEntryID(e.Key)) {
+			c.Disabled = append(c.Disabled, WebEntryID(e.Key))
+		}
+	}
+	c.WebPresets = webPresetVersion
 }
 
 // ClipboardConfig 是剪贴板历史设置。
@@ -222,8 +315,10 @@ type Config struct {
 	Appearance        Appearance        `json:"appearance"`
 	Modules           map[string]Module `json:"modules"`
 	Web               []WebEntry        `json:"web"`
-	Hotkeys           map[string]string `json:"hotkeys"`  // 命令 ID → 直达热键
-	Disabled          []string          `json:"disabled"` // 隐藏的命令 ID
+	// WebPresets 记着自带的网页搜索补到了哪一版。
+	WebPresets int               `json:"webPresets,omitempty"`
+	Hotkeys    map[string]string `json:"hotkeys"`  // 命令 ID → 直达热键
+	Disabled   []string          `json:"disabled"` // 隐藏的命令 ID
 	// Keywords 是用户自己定的关键词：命令 ID → 关键词列表，代替这一项自带的。没有的项用自带的。
 	Keywords        map[string][]string `json:"keywords,omitempty"`
 	Clipboard       ClipboardConfig     `json:"clipboard"`
@@ -277,7 +372,7 @@ func DefaultConfig() *Config {
 	if runtime.GOOS == "windows" {
 		ignore = []string{"1Password.exe", "KeePassXC.exe", "Bitwarden.exe", "LastPass.exe"}
 	}
-	return &Config{
+	c := &Config{
 		Hotkey:          DefaultHotkey,
 		HideOnBlur:      true,
 		RememberSeconds: 3,
@@ -297,15 +392,7 @@ func DefaultConfig() *Config {
 			ShowPreview: true,
 			ShowMeta:    true,
 		},
-		Modules: DefaultModules(),
-		Web: []WebEntry{
-			{Key: "g", Title: "Google", URL: "https://www.google.com/search?q={q}", Icon: "svg:search", Fallback: true},
-			{Key: "bd", Title: "百度", URL: "https://www.baidu.com/s?wd={q}", Icon: "svg:search", Fallback: true},
-			{Key: "bing", Title: "必应", URL: "https://www.bing.com/search?q={q}", Icon: "svg:search"},
-			{Key: "gh", Title: "GitHub", URL: "https://github.com/search?q={q}", Icon: "svg:code"},
-			{Key: "zh", Title: "知乎", URL: "https://www.zhihu.com/search?q={q}", Icon: "svg:globe"},
-			{Key: "bili", Title: "哔哩哔哩", URL: "https://search.bilibili.com/all?keyword={q}", Icon: "svg:globe"},
-		},
+		Modules:         DefaultModules(),
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
 		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore},
@@ -337,6 +424,8 @@ func DefaultConfig() *Config {
 			StealthOpacity: 18, StealthLines: 2,
 		},
 	}
+	c.addWebPresets(0)
+	return c
 }
 
 // BossCommand 是「隐藏/显示阅读器」这个命令。它的快捷键就是老板键，只存 Reader.BossKey 一份。
@@ -421,6 +510,14 @@ func (c *Config) Normalize() {
 	}
 	if c.Web == nil {
 		c.Web = []WebEntry{}
+	}
+	for i := range c.Web {
+		e := &c.Web[i]
+		e.Key = strings.TrimSpace(e.Key)
+		e.Keys = slices.DeleteFunc(e.Keywords(), func(k string) bool { return k == e.Key })
+		if len(e.Keys) == 0 {
+			e.Keys = nil
+		}
 	}
 	if c.Interpreters == nil {
 		c.Interpreters = map[string]string{}
@@ -538,14 +635,28 @@ func clamp(v, lo, hi int) int {
 func ParseConfig(data []byte) (*Config, error) {
 	c := DefaultConfig()
 	var raw struct {
-		Modules map[string]json.RawMessage `json:"modules"`
+		Modules    map[string]json.RawMessage `json:"modules"`
+		Web        json.RawMessage            `json:"web"`
+		WebPresets *int                       `json:"webPresets"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, describeJSONError(data, err)
 	}
 	modules := DefaultModules() // Unmarshal 会整项替换 map 的值，所以这里单独按字段合并
+	// 网页搜索整张表按文件里的来。直接解到默认值上会按位置一项项合并：文件里没写的字段
+	// （比如关掉了的 fallback，存盘时省略）会留着默认值，关掉的百度重启后又打开了。
+	c.Web = nil
 	if err := json.Unmarshal(data, c); err != nil {
 		return nil, describeJSONError(data, err)
+	}
+	switch {
+	case raw.Web == nil:
+		c.Web = nil
+		c.addWebPresets(0)
+	case raw.WebPresets == nil:
+		c.addWebPresets(1) // 还没有这个记号的配置，自带的第一版已经在里面了
+	default:
+		c.addWebPresets(*raw.WebPresets)
 	}
 	for id, msg := range raw.Modules {
 		m := modules[id]

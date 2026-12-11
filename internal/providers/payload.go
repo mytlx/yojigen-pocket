@@ -194,17 +194,16 @@ func (w *Web) SearchPayload(_ context.Context, req *core.Request, p *core.Payloa
 	if q == "" || strings.TrimSpace(req.Text) == "" {
 		return nil // 没有输入时，网页搜索由普通查询作为兜底给出
 	}
-	first := strings.ToLower(req.First)
 	var out []core.Item
-	for _, e := range w.Config().Web {
+	for _, e := range w.entries() {
 		if !strings.Contains(e.URL, "{q}") {
 			continue
 		}
-		if e.Key != "" && strings.ToLower(e.Key) == first {
+		if hasKeyword(e.Keywords(), req.First) {
 			out = append(out, w.searchItem(e, q, true))
 			continue
 		}
-		if r := match.Best(req.Query, match.Prepare(e.Title), match.Prepare(e.Key)); r.OK && r.Score >= 0.6 {
+		if r := matchEntry(req.Query, e); r.OK && r.Score >= 0.6 {
 			it := w.searchItem(e, q, false)
 			it.Score = r.Score
 			out = append(out, it)
