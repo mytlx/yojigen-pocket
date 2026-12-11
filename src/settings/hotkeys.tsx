@@ -10,7 +10,19 @@ import { Button, Hotkey, Row, Section, Text, Toggle } from "./ui";
  * 快捷键：所有全局快捷键都在这一页。唤出、给各项绑的直达快捷键（含脚本自带的、摸鱼阅读已绑定的，
  * 连点器和键盘宏的只读）、以及只在 Pocket 窗口里有用的按键。道具库卡片上的「快捷键」改的是同一份。
  */
-export function Hotkeys({ view, info, config, arg, flash }: SectionProps) {
+/** 「禁用全部快捷键」：通用页和快捷键页都放一行，和托盘菜单里那一项是同一个设置。 */
+export function HotkeysOffRow({ config, update }: Pick<SectionProps, "config" | "update">) {
+  return (
+    <Row
+      label="禁用全部快捷键"
+      description="打开后不响应任何全局快捷键，包括唤出、直达快捷键和老板键。玩游戏、用别的软件的快捷键时用；要用 Pocket 就点托盘图标，托盘菜单里也能切换。"
+    >
+      <Toggle label="禁用全部快捷键" checked={!!config.hotkeysOff} onChange={(v) => update((c) => (c.hotkeysOff = v))} />
+    </Row>
+  );
+}
+
+export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps) {
   const [rows, setRows] = useState<HotkeyRow[]>([]);
   const [pending, setPending] = useState<CommandTarget[]>([]); // 选好了还没按组合键的
   const [adding, setAdding] = useState(false);
@@ -182,6 +194,7 @@ export function Hotkeys({ view, info, config, arg, flash }: SectionProps) {
   return (
     <>
       <Section title="唤出">
+        <HotkeysOffRow config={config} update={update} />
         <Row label="唤出 Yojigen Pocket" description="在任何地方按下它，打开或隐藏主窗口" error={view.hotkeyErrors?.main}>
           <Hotkey value={config.hotkey} platform={info.platform} onChange={(v) => void set("main", v)} />
         </Row>

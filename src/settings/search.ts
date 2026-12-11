@@ -23,6 +23,14 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["hotkey", "alt+space", "option+space", "热键", "主窗口", "唤醒", "hckjj"],
   },
   {
+    id: "general:hotkeys-off",
+    section: "general",
+    sectionTitle: "通用",
+    title: "禁用全部快捷键",
+    focusText: "禁用全部快捷键",
+    keywords: ["disable hotkeys", "pause", "game", "游戏", "屏蔽快捷键", "关闭快捷键", "暂停快捷键", "冲突", "jyqbkjj"],
+  },
+  {
     id: "general:login",
     section: "general",
     sectionTitle: "通用",

@@ -272,6 +272,7 @@ export interface Config {
   diagnosticLogging: boolean;
   debugLogging: boolean;
   hotkey: string;
+  hotkeysOff?: boolean;
   hideOnBlur: boolean;
   rememberSeconds: number;
   autoFillSeconds: number;

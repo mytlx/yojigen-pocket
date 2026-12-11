@@ -499,6 +499,10 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 		{Label: "打开 Yojigen Pocket", Click: func(*mygo.MenuItem, *mygo.Window) { a.showPanel("") }},
 		{Label: "道具库…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openCatalog() }},
 		{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings("", "") }},
+		mygo.Separator(),
+		// 打开后一个全局快捷键都不响应，玩游戏、用别的软件的快捷键时用；要用 Pocket 就从这个托盘图标打开。
+		{Label: "禁用全部快捷键", Type: mygo.MenuItemCheckbox, Checked: a.config.Get().HotkeysOff,
+			Click: func(it *mygo.MenuItem, _ *mygo.Window) { a.setHotkeysOff(it.Checked) }},
 	}
 	if len(list) > 0 {
 		var sub []*mygo.MenuItem
@@ -510,7 +514,7 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 			}
 			sub = append(sub, &mygo.MenuItem{Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { a.focusWindow(id) }})
 		}
-		items = append(items, mygo.Separator(), &mygo.MenuItem{Label: "独立窗口", Submenu: sub})
+		items = append(items, &mygo.MenuItem{Label: "独立窗口", Submenu: sub})
 	}
 	items = append(items,
 		mygo.Separator(),
@@ -519,6 +523,9 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	)
+	a.trayMu.Lock()
+	a.trayItems = items
+	a.trayMu.Unlock()
 	return mygo.NewMenu(items)
 }
 

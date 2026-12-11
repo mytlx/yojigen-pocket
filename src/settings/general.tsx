@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Settings } from "../mygo";
 import type { SectionProps } from "./app";
+import { HotkeysOffRow } from "./hotkeys";
 import { Button, Hotkey, Row, Section, Segmented, Slider, Text, Toggle } from "./ui";
 
 export function General({ view, info, config, update, flash, navigate }: SectionProps) {
@@ -45,6 +46,7 @@ export function General({ view, info, config, update, flash, navigate }: Section
             }
           />
         </Row>
+        <HotkeysOffRow config={config} update={update} />
         <Row label="开机时启动" description="登录系统后在后台运行" error={loginError}>
           <Toggle
             label="开机时启动"

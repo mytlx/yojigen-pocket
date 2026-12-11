@@ -1566,6 +1566,20 @@ if st:
     check('改停用那一条的主关键词：仍是停用', 'web:entry:pip' in d and 'web:entry:pypi' not in d and web_on('PyPI')=='false', [x for x in d if x.startswith('web:')])
     shot('settings-web', sid)
     js('mygo.call("Settings.Get").then(v=>{const c=v.config;c.web.find(e=>e.title=="百度").fallback=true;c.disabled.push("web:entry:npm");return mygo.call("Settings.Save",c)})', sid); wait(1.0)
+    # --- 禁用全部快捷键：托盘菜单和设置里的开关是同一个，打开后一个全局快捷键都不注册
+    def tray_off(): return next((e.get('checked',False) for e in (js('mygo.call("E2E.TrayMenu")', sid) or []) if e['label']=='禁用全部快捷键'), None)
+    def keys_now(): return js('mygo.call("E2E.Hotkeys")', sid) or []
+    check('托盘菜单有「禁用全部快捷键」，默认不勾', tray_off() is False and 'Ctrl+Alt+Shift+F12' in keys_now(), (tray_off(), keys_now()))
+    js('mygo.call("E2E.ClickTray","禁用全部快捷键")', sid); wait(0.8)
+    goto('general')
+    row='[...document.querySelectorAll(".st-row")].find(r=>r.innerText.includes("禁用全部快捷键"))'
+    on=js('%s?.querySelector(".st-toggle")?.getAttribute("aria-checked")' % row, sid)
+    check('在托盘里勾上：快捷键全部注销，设置里的开关也打开', tray_off() is True and keys_now()==[] and on=='true' and js('mygo.call("Settings.Get").then(v=>v.config.hotkeysOff)', sid) is True, (tray_off(), keys_now(), on))
+    shot('settings-hotkeys-off', sid)
+    js('%s.querySelector(".st-toggle").click();1' % row, sid); wait(1.0)
+    check('在设置里关掉：快捷键注册回来，托盘的勾也去掉', tray_off() is False and 'Ctrl+Alt+Shift+F12' in keys_now(), (tray_off(), keys_now()))
+    goto('hotkeys')
+    check('快捷键页顶上也有这个开关', '禁用全部快捷键' in content(), content()[:80])
     # --- 脚本命令与日志：均各自独立直达；旧的「指令与插件」跳到脚本命令
     goto('commands')
     check('旧的「指令与插件」跳到脚本命令独立分区，不再有网页插件和快捷键表', active()==['脚本命令'] and '网页插件' not in content() and '直达快捷键' not in content(), active())

@@ -55,6 +55,10 @@ type App struct {
 	panel    *mygo.Window
 	settings *mygo.Window
 	tray     *mygo.Tray
+	// trayItems 是托盘菜单现在的各项（端到端测试读它、点它）；trayHotkeysOff 是菜单上「禁用全部快捷键」勾着没有。
+	trayMu         sync.Mutex
+	trayItems      []*mygo.MenuItem
+	trayHotkeysOff atomic.Bool
 
 	features *providers.Features
 	system   *providers.System
@@ -719,7 +723,19 @@ func (a *App) configApplied() {
 		a.panel.SetVibrancy(material(cfg))
 	}
 	a.applyHotkeys(cfg)
+	if a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff {
+		a.refreshTray(a.windowList()) // 托盘菜单里「禁用全部快捷键」的勾跟着变
+	}
 	ConfigChanged.Broadcast(a.configView())
+}
+
+// setHotkeysOff 打开或关掉「禁用全部快捷键」：托盘菜单和设置里的开关都走这里。
+func (a *App) setHotkeysOff(off bool) {
+	if err := a.config.Update(func(c *store.Config) { c.HotkeysOff = off }); err != nil {
+		logError("hotkey", "保存设置失败：%v", err)
+		return
+	}
+	a.configApplied()
 }
 
 // applyHotkeys 重新注册全部全局热键。注册失败的记下来显示在设置里。
@@ -760,6 +776,11 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 	}
 	a.registered = nil
 	if a.hotkeysSuspended {
+		return
+	}
+	if cfg.HotkeysOff {
+		a.hotkeyErrors = nil // 没注册，也就谈不上注册失败
+		logDebug("hotkey", "全部快捷键已禁用")
 		return
 	}
 	errs := map[string]string{}

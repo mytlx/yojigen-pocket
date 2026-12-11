@@ -303,18 +303,20 @@ type ReaderConfig struct {
 
 // Config 是 config.json 的完整结构。
 type Config struct {
-	DiagnosticLogging bool              `json:"diagnosticLogging"` // 日志保存到文件
-	DebugLogging      bool              `json:"debugLogging"`      // 额外记录调试信息
-	Hotkey            string            `json:"hotkey"`
-	HideOnBlur        bool              `json:"hideOnBlur"`
-	RememberSeconds   int               `json:"rememberSeconds"` // 再次唤出时保留上次输入的秒数
-	AutoFillSeconds   int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
-	MaxResults        int               `json:"maxResults"`
-	HalfLifeDays      float64           `json:"halfLifeDays"` // 使用记录的半衰期
-	Editor            string            `json:"editor"`       // 打开脚本用的编辑器命令，留空用系统默认
-	Appearance        Appearance        `json:"appearance"`
-	Modules           map[string]Module `json:"modules"`
-	Web               []WebEntry        `json:"web"`
+	DiagnosticLogging bool   `json:"diagnosticLogging"` // 日志保存到文件
+	DebugLogging      bool   `json:"debugLogging"`      // 额外记录调试信息
+	Hotkey            string `json:"hotkey"`
+	// HotkeysOff 为真时一个全局快捷键都不注册（唤出、直达、老板键……），从托盘图标打开。
+	HotkeysOff      bool              `json:"hotkeysOff,omitempty"`
+	HideOnBlur      bool              `json:"hideOnBlur"`
+	RememberSeconds int               `json:"rememberSeconds"` // 再次唤出时保留上次输入的秒数
+	AutoFillSeconds int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
+	MaxResults      int               `json:"maxResults"`
+	HalfLifeDays    float64           `json:"halfLifeDays"` // 使用记录的半衰期
+	Editor          string            `json:"editor"`       // 打开脚本用的编辑器命令，留空用系统默认
+	Appearance      Appearance        `json:"appearance"`
+	Modules         map[string]Module `json:"modules"`
+	Web             []WebEntry        `json:"web"`
 	// WebPresets 记着自带的网页搜索补到了哪一版。
 	WebPresets int               `json:"webPresets,omitempty"`
 	Hotkeys    map[string]string `json:"hotkeys"`  // 命令 ID → 直达热键

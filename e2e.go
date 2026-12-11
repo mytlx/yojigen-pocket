@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -323,6 +324,52 @@ func (e *E2E) SlowSummon(text string, delayMs int) {
 		e.a.selectionSlowHook, e.a.selectionHook = nil, hook
 	}()
 	e.a.togglePanel()
+}
+
+// TrayEntry 是托盘菜单里的一项。
+type TrayEntry struct {
+	Label   string `json:"label"`
+	Checked bool   `json:"checked,omitempty"`
+}
+
+// TrayMenu 返回托盘菜单现在的各项（分隔线不算）。
+func (e *E2E) TrayMenu() []TrayEntry {
+	e.a.trayMu.Lock()
+	defer e.a.trayMu.Unlock()
+	var out []TrayEntry
+	for _, it := range e.a.trayItems {
+		if it.Type != mygo.MenuItemSeparator && it.Label != "" {
+			out = append(out, TrayEntry{it.Label, it.Checked})
+		}
+	}
+	return out
+}
+
+// ClickTray 像点了托盘菜单里的一项那样执行它：勾选项先翻转再调用，和真菜单一样。
+func (e *E2E) ClickTray(label string) bool {
+	e.a.trayMu.Lock()
+	var hit *mygo.MenuItem
+	for _, it := range e.a.trayItems {
+		if it.Label == label && it.Click != nil {
+			hit = it
+		}
+	}
+	e.a.trayMu.Unlock()
+	if hit == nil {
+		return false
+	}
+	if hit.Type == mygo.MenuItemCheckbox {
+		hit.Checked = !hit.Checked
+	}
+	hit.Click(hit, nil)
+	return true
+}
+
+// Hotkeys 返回现在注册着的全局快捷键。
+func (e *E2E) Hotkeys() []string {
+	e.a.hotkeyMu.Lock()
+	defer e.a.hotkeyMu.Unlock()
+	return slices.Clone(e.a.registered)
 }
 
 // HotkeysSuspended 报告全局热键是不是暂停着（设置里正在录快捷键）。
