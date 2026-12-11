@@ -249,7 +249,7 @@ def open_json():
     return wait_for('!!document.querySelector(".jx-work:not([hidden]) .cm-content")')
 def fill_json(value):
     js('(()=>{const v=document.querySelector(".jx-work:not([hidden]) .cm-content").cmTile.root.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:%s}});return true})()'%json.dumps(value))
-open_feature('json'); fill_json('{"b":1,"a":[true,null]}')
+open_json(); fill_json('{"b":1,"a":[true,null]}')  # 第一次打开要加载编辑器，等它挂好再填
 check('JSON 节点树', wait_for('document.querySelectorAll(".jx-row").length===2'))
 click_text('.jx-modes button','格式化')
 check('JSON 格式化', wait_for('document.querySelector(".jx-result")?.textContent.includes(\"\\\"a\\\": [\")'))
