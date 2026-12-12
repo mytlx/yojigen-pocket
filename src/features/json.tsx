@@ -42,6 +42,7 @@ import {
   Crosshair,
   FileCode2,
   Layers3,
+  Lightbulb,
   ListTree,
   Minimize2,
   MoreHorizontal,
@@ -60,6 +61,7 @@ import { formatBytes } from "./ui";
 import { Splitter } from "./json/splitter";
 import { Output } from "./json/output";
 import { folding, foldEverything, unfoldEffects, unfoldEverything } from "./json/folding";
+import { sampleJson } from "./json/sample";
 import {
   SlidingModes,
   SlidingScope,
@@ -256,9 +258,9 @@ export function JsonTool(props: FeatureProps) {
     serial = useRef(initial.tabs.length),
     last = useRef(props);
 
-  function add(text = "") {
+  function add(text = "", name = "") {
     const id = ++serial.current;
-    setTabs((ts) => [...ts, { id, name: "文档 " + id, initial: text }]);
+    setTabs((ts) => [...ts, { id, name: name || "文档 " + id, initial: text }]);
     select(id);
   }
 
@@ -351,6 +353,7 @@ export function JsonTool(props: FeatureProps) {
           slot={slot}
           remember={remember}
           reportHealth={reportHealth}
+          openSample={() => add(sampleJson, "示例")}
         />
       ))}
     </div>
@@ -371,6 +374,7 @@ function Workspace({
   slot,
   remember,
   reportHealth,
+  openSample,
   ctx,
   args,
 }: FeatureProps & {
@@ -378,6 +382,7 @@ function Workspace({
   active: boolean;
   slot: HTMLElement | null;
   remember: (id: number, text: string) => void;
+  openSample: () => void;
   reportHealth: (id: number, st: TabHealth) => void;
 }) {
   const [text, setText] = useState(() => tab.initial.replace(/\r\n?/g, "\n")),
@@ -767,6 +772,18 @@ function Workspace({
     editor.current?.focus();
   }
 
+  /** 填入示例 JSON：源码是空的就填在这里（可以撤销），已经有内容就在新标签里打开。 */
+  function fillSample() {
+    const v = editor.current;
+    if (!v) return;
+    if (v.state.doc.toString().trim()) {
+      openSample();
+      return;
+    }
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: sampleJson } });
+    v.focus();
+  }
+
   function clearSource() {
     const v = editor.current;
     if (!v || !v.state.doc.length) return;
@@ -1076,6 +1093,13 @@ function Workspace({
               </button>
               <button
                 type="button"
+                title={text.trim() ? "在新标签里打开示例 JSON" : "填入示例 JSON"}
+                onClick={fillSample}
+              >
+                <Lightbulb size={13} />
+              </button>
+              <button
+                type="button"
                 title="清空源码"
                 disabled={!text.length}
                 onClick={clearSource}
@@ -1324,6 +1348,12 @@ function Workspace({
                               : "空对象 {}"
                             : "在左侧输入或粘贴 JSON"}
                     </p>
+                    {!busy && !text.trim() && (
+                      <button type="button" class="jx-glass-btn" onClick={fillSample}>
+                        <Lightbulb size={13} />
+                        填入示例
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

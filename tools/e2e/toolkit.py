@@ -63,6 +63,14 @@ check('收起以后内容不变', js(VIEW+'.state.doc.toString()')==doc)
 fill_json('{"a":{"b":[1,2]},"c":[]}'); wait(0.3); click('button[title^="收起全部括号"]'); wait(0.3)
 check('压成一行的也能收', chips()==['1 项'], chips())
 
+# ================= JSON：示例 =================
+fill_json(''); wait(0.5)
+check('源码空白时节点树里有「填入示例」', click_text('.jx-work:not([hidden]) .jx-tree-panel .jx-empty-card button', '填入示例')); wait(0.6)
+check('填进去的是示例订单，能解析', (js(VIEW+'.state.doc.toString()') or '').startswith('{\n  "code": 0') and js('document.querySelectorAll(".jx-work:not([hidden]) .jx-row").length')>3)
+ntabs=len(texts('.jx-tabs .jx-tab-label'))
+click('.jx-work:not([hidden]) button[title="在新标签里打开示例 JSON"]'); wait(0.6)
+check('源码不空时，示例在新标签里打开', texts('.jx-tabs .jx-tab-label')[-1:]==['示例'] and len(texts('.jx-tabs .jx-tab-label'))==ntabs+1, texts('.jx-tabs .jx-tab-label'))
+
 # ================= 拖边缘：自动变成独立窗口 =================
 check('搜索结果页没有拖动条', (press('Escape'), wait(0.3), js('document.querySelectorAll(".pk-edge").length'))[2]==0)
 open_json(); fill_json('{"keep":"me"}'); wait(0.6)

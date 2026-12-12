@@ -62,7 +62,8 @@
     <td align="center"><img src="docs/images/feature-diff.png" alt="文本对比"><br>文本对比</td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/images/feature-keytest.png" alt="按键测试" width="50%"><br>按键测试</td>
+    <td align="center"><img src="docs/images/feature-keytest.png" alt="按键测试"><br>按键测试</td>
+    <td align="center"><img src="docs/images/feature-json.png" alt="JSON 工具"><br>JSON 工具</td>
   </tr>
 </table>
 
