@@ -136,7 +136,7 @@ bun run dev
 ```bash
 go test ./...        # 单元测试
 tools/e2e/run.sh     # 启动真实的应用跑一遍端到端测试（目前只在 macOS 上跑）
-bunx mygo build      # 打包
+bun run build        # 打包（Mac 上默认是通用版）
 ```
 
 代码结构、打包和 CI 见[使用手册的“开发”一节](docs/guide.md#开发)。

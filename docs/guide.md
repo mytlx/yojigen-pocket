@@ -166,7 +166,7 @@ Windows 上有些安全软件会拦截对 hosts 的修改，这时会提示没�
    git config --local pocket.signingIdentity "Yojigen Pocket Local"
    # 仅限自签名证书的本地构建：bun run build 无需联网获取时间戳。
    git config --local pocket.offlineSigning true
-   bun run build -platform darwin/universal
+   bun run build
    ```
 
 第一次用新证书构建的版本要重新授权一次，之后的更新都不用了。CI 上同理：配了
@@ -448,10 +448,12 @@ go test ./...
 bun run build
 ```
 
+在 Mac 上默认打通用版（Intel 和 Apple 芯片都能用），产物在 `build/darwin-universal/`。只要某个架构就加 `-platform`，比如 `-platform darwin/arm64`。
+
 打包时可以同时构建两个平台，mygo 不需要 cgo，任何机器都能编译。macOS 的 dmg 必须在 macOS 上做，Windows 安装包需要 NSIS（没有时只出 exe，macOS 上用 `brew install makensis` 安装；如果 makensis 启动就崩溃，先设置 `LC_ALL=en_US.UTF-8`）：
 
 ```bash
-bunx mygo build -platform darwin/universal,windows/amd64,windows/arm64
+bun run build -platform darwin/universal,windows/amd64,windows/arm64
 ```
 
 官方扩展包单独构建，产物是 `build/extensions/<id>-<版本>.zip`（和平台无关）：
