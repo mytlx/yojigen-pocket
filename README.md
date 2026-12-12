@@ -78,7 +78,8 @@
 
 | 系统 | 文件 |
 | --- | --- |
-| macOS 13 及以上（Intel 和 Apple 芯片通用） | `yojigen-pocket-x.y.z.dmg` |
+| macOS 13 及以上（Apple 芯片） | `yojigen-pocket-x.y.z-arm64.dmg` |
+| macOS 13 及以上（Intel） | `yojigen-pocket-x.y.z-amd64.dmg` |
 | Windows 10 / 11（x64） | `yojigen-pocket-setup-x.y.z-amd64.exe`，免安装版是 `…-windows-amd64-portable.zip` |
 | Windows 11（ARM） | `yojigen-pocket-setup-x.y.z-arm64.exe` |
 
@@ -136,7 +137,7 @@ bun run dev
 ```bash
 go test ./...        # 单元测试
 tools/e2e/run.sh     # 启动真实的应用跑一遍端到端测试（目前只在 macOS 上跑）
-bun run build        # 打包（Mac 上默认是通用版）
+bun run build        # 打包（Mac 上 Apple 芯片和 Intel 各一个）
 ```
 
 代码结构、打包和 CI 见[使用手册的“开发”一节](docs/guide.md#开发)。

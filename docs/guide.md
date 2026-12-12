@@ -4,7 +4,7 @@
 
 一个类似 uTools 的桌面启动器：按一个快捷键，敲几个字母，打开应用、找文件、算数、翻剪贴板、跑你自己的脚本。支持 macOS 和 Windows。
 
-后端用 Go，界面是网页（系统自带的 WebView），基于 [mygo](https://github.com/egoist/mygo) 构建。Windows 版程序约 23 MB（安装包约 6 MB），macOS 通用版约 46 MB（dmg 约 11 MB）。不需要账号；除了你自己配置的翻译、识别接口和主动下载的词库、扩展，不会联网；所有配置都是普通文件。
+后端用 Go，界面是网页（系统自带的 WebView），基于 [mygo](https://github.com/egoist/mygo) 构建。程序约 30 MB，安装包约 8 MB；macOS 分 Apple 芯片和 Intel 两个包。不需要账号；除了你自己配置的翻译、识别接口和主动下载的词库、扩展，不会联网；所有配置都是普通文件。
 
 ## 用起来
 
@@ -452,12 +452,12 @@ go test ./...
 bun run build
 ```
 
-在 Mac 上默认打通用版（Intel 和 Apple 芯片都能用），产物在 `build/darwin-universal/`。只要某个架构就加 `-platform`，比如 `-platform darwin/arm64`。
+Mac 和 Windows 一样按芯片分开打包：在 Mac 上默认 Apple 芯片和 Intel 各打一个，产物在 `build/darwin-arm64/` 和 `build/darwin-amd64/`，文件名带架构（`yojigen-pocket-x.y.z-arm64.dmg`、`…-amd64.dmg`）。只要其中一个就加 `-platform`，比如 `-platform darwin/arm64`。
 
 打包时可以同时构建两个平台，mygo 不需要 cgo，任何机器都能编译。macOS 的 dmg 必须在 macOS 上做，Windows 安装包需要 NSIS（没有时只出 exe，macOS 上用 `brew install makensis` 安装；如果 makensis 启动就崩溃，先设置 `LC_ALL=en_US.UTF-8`）：
 
 ```bash
-bun run build -platform darwin/universal,windows/amd64,windows/arm64
+bun run build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64
 ```
 
 官方扩展包单独构建，产物是 `build/extensions/<id>-<版本>.zip`（和平台无关）：
