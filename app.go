@@ -733,6 +733,7 @@ func (a *App) configApplied() {
 		a.panel.SetVibrancy(material(cfg))
 	}
 	a.applyHotkeys(cfg)
+	a.applyPin(cfg)
 	if len(cfg.BlockApps) > 0 {
 		a.blockWatch.Do(func() { go a.watchBlockedApps() })
 	}
@@ -927,6 +928,11 @@ func (a *App) hotkeyBindings(cfg *store.Config) []hotkeyBinding {
 		}
 		out = append(out, hotkeyBinding{id, autoKeys[id], func() { a.auto.toggle(id, a.host.Notify) }})
 	}
+	// 窗口置顶只有 Windows 能做；别的系统上（测试时强制显示了设置页）不去占这个组合键。
+	if platform.PinSupported() && !a.itemOff(cfg, pinHotkeyID) {
+		// 放到后台做：目标程序卡死时，动它的窗口要一直等，不能拖住快捷键所在的线程。
+		out = append(out, hotkeyBinding{pinHotkeyID, cfg.Pin.Hotkey, func() { go a.togglePin() }})
+	}
 	for _, b := range []hotkeyBinding{
 		{"reader-boss", cfg.Reader.BossKey, a.toggleReader},
 		{"reader-prev", cfg.Reader.PrevKey, func() { a.readerCommand("prev") }},
@@ -953,6 +959,8 @@ func (a *App) itemOff(cfg *store.Config, id string) bool {
 		return slices.Contains(cfg.Disabled, "features:reader")
 	case "auto:clicker":
 		return slices.Contains(cfg.Disabled, "features:clicker")
+	case pinHotkeyID:
+		return slices.Contains(cfg.Disabled, "features:pin")
 	}
 	if strings.HasPrefix(id, "macro:") {
 		return slices.Contains(cfg.Disabled, "features:macro")
@@ -1083,6 +1091,8 @@ func (a *App) hotkeyOwnerName(id string) string {
 		return "摸鱼阅读的下一页"
 	case "auto:clicker":
 		return "连点器"
+	case pinHotkeyID:
+		return "窗口置顶"
 	}
 	if strings.HasPrefix(id, "macro:") {
 		return "键盘宏"

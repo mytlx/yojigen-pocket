@@ -301,6 +301,18 @@ type ReaderConfig struct {
 	AutoPageSecs   int     `json:"autoPageSecs"`   // 自动翻页间隔，0 为关闭
 }
 
+// PinConfig 是窗口置顶（Windows）的设置：按快捷键把前台窗口固定在最上面，四周画一圈边框提示。
+type PinConfig struct {
+	Hotkey    string   `json:"hotkey"`    // 置顶/取消置顶前台窗口，空表示不用快捷键
+	Border    bool     `json:"border"`    // 在置顶的窗口四周画边框
+	Color     string   `json:"color"`     // 边框颜色 #RRGGBB，空表示跟随系统的强调色
+	Thickness int      `json:"thickness"` // 边框粗细（100% 缩放时的像素）
+	Opacity   int      `json:"opacity"`   // 边框不透明度 10–100
+	Rounded   bool     `json:"rounded"`   // Windows 11 上边框跟着窗口画成圆角
+	Sound     bool     `json:"sound"`     // 置顶、取消置顶时响一声
+	Exclude   []string `json:"exclude"`   // 不置顶的程序（进程名，例如 game.exe）
+}
+
 // Config 是 config.json 的完整结构。
 type Config struct {
 	DiagnosticLogging bool   `json:"diagnosticLogging"` // 日志保存到文件
@@ -340,6 +352,7 @@ type Config struct {
 	OCR             OCRConfig           `json:"ocr"`
 	Reader          ReaderConfig        `json:"reader"`
 	Selection       SelectionConfig     `json:"selection"`
+	Pin             PinConfig           `json:"pin"`
 	PanelPosition   string              `json:"panelPosition"` // remember：记住拖动后的位置；center：每次在鼠标所在屏幕居中
 }
 
@@ -428,6 +441,7 @@ func DefaultConfig() *Config {
 			BossKey: "Alt+Shift+M", FontSize: 17, LineHeight: 1.85, Theme: "auto",
 			StealthOpacity: 18, StealthLines: 2,
 		},
+		Pin: PinConfig{Hotkey: "Ctrl+Win+T", Border: true, Thickness: 6, Opacity: 100, Rounded: true, Sound: true, Exclude: []string{}},
 	}
 	c.addWebPresets(0)
 	return c
@@ -556,6 +570,7 @@ func (c *Config) Normalize() {
 	if c.HotkeyInput == nil {
 		c.HotkeyInput = map[string]string{}
 	}
+	c.Pin.Normalize()
 	for id, mode := range c.HotkeyInput {
 		switch mode {
 		case "clipboard", "both", "none":
@@ -638,6 +653,46 @@ func (c *Config) Normalize() {
 		}
 		c.DropOldBossKey()
 	}
+}
+
+// Normalize 把置顶设置里写坏的值拉回合理范围。
+func (p *PinConfig) Normalize() {
+	if p.Thickness <= 0 {
+		p.Thickness = 6
+	}
+	p.Thickness = clamp(p.Thickness, 1, 40)
+	if p.Opacity <= 0 {
+		p.Opacity = 100
+	}
+	p.Opacity = clamp(p.Opacity, 10, 100)
+	p.Color = strings.ToLower(strings.TrimSpace(p.Color))
+	if !validHexColor(p.Color) {
+		p.Color = ""
+	}
+	var out []string
+	for _, n := range p.Exclude {
+		n = strings.TrimSpace(n)
+		if n != "" && !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, n) }) {
+			out = append(out, n)
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	p.Exclude = out
+}
+
+// validHexColor 报告 s 是不是 #RRGGBB。
+func validHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for _, c := range s[1:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func clamp(v, lo, hi int) int {

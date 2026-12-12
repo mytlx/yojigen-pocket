@@ -263,3 +263,30 @@ func TestBlockAppsNormalize(t *testing.T) {
 		t.Errorf("去掉空白和重复（不分大小写）：%q", c.BlockApps)
 	}
 }
+
+func TestPinConfig(t *testing.T) {
+	// 旧配置里没有 pin：全用默认值
+	c, err := ParseConfig([]byte(`{"hotkey":"Alt+Space"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.Pin; p.Hotkey != "Ctrl+Win+T" || !p.Border || !p.Rounded || !p.Sound || p.Thickness != 6 || p.Opacity != 100 || p.Color != "" || p.Exclude == nil {
+		t.Errorf("默认的置顶设置不对：%+v", p)
+	}
+	// 只写了一部分：其余保持默认；写坏的值拉回范围
+	c, err = ParseConfig([]byte(`{"pin":{"hotkey":"","sound":false,"thickness":500,"opacity":3,"color":"#FF8800","exclude":[" game.exe ","GAME.EXE","",  "obs64.exe"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Pin
+	if p.Hotkey != "" || p.Sound || !p.Border || p.Thickness != 40 || p.Opacity != 10 || p.Color != "#ff8800" {
+		t.Errorf("置顶设置没有按文件里的来或没有拉回范围：%+v", p)
+	}
+	if !slices.Equal(p.Exclude, []string{"game.exe", "obs64.exe"}) {
+		t.Errorf("排除列表要去空白、去重：%q", p.Exclude)
+	}
+	c, _ = ParseConfig([]byte(`{"pin":{"color":"red","thickness":0}}`))
+	if c.Pin.Color != "" || c.Pin.Thickness != 6 {
+		t.Errorf("不是 #rrggbb 的颜色改回跟随系统，粗细 0 回到默认：%+v", c.Pin)
+	}
+}

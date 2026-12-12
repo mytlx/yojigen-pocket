@@ -1,0 +1,250 @@
+/* 窗口置顶：左边是设置，右边是预览和现在置顶的窗口。 */
+.fx-pin .pin-body {
+  display: flex;
+  gap: 12px;
+  min-height: 0;
+}
+.pin-form {
+  flex: 1;
+  min-width: 0;
+}
+.pin-row {
+  flex-wrap: nowrap;
+}
+.pin-ctl {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.pin-row.is-top {
+  align-items: flex-start;
+}
+.pin-row.is-top > label:first-child {
+  padding-top: 1px;
+}
+.pin-exclude {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.pin-exclude .st-block-list {
+  padding: 0;
+}
+.pin-exclude .ui-input {
+  width: 170px;
+  height: 28px;
+}
+.pin-exclude .st-block-pick {
+  margin-top: 8px;
+  max-height: 200px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--well);
+}
+.pin-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pin-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+}
+.pin-swatch.is-on {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--text);
+}
+.pin-swatch.is-static {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+}
+/* 自己调颜色：彩虹色的圆点，点了打开系统的取色框 */
+.pin-picker {
+  position: relative;
+  display: inline-block;
+  background: conic-gradient(#e81123, #ffb900, #10893e, #00b7c3, #0078d4, #8764b8, #e3008c, #e81123);
+  overflow: hidden;
+}
+.pin-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.pin-range {
+  width: 180px;
+  accent-color: var(--accent);
+}
+
+.pin-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 236px;
+  min-height: 0;
+}
+.pin-preview {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 150px;
+  border-radius: var(--radius-control);
+  background:
+    radial-gradient(circle at 25% 20%, rgba(120, 160, 255, 0.35), transparent 60%),
+    radial-gradient(circle at 80% 85%, rgba(255, 150, 120, 0.3), transparent 55%),
+    var(--well);
+  overflow: hidden;
+}
+.pin-preview-frame {
+  transition: padding 0.12s, border-radius 0.12s, box-shadow 0.12s;
+}
+.pin-preview-win {
+  width: 150px;
+  height: 92px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+.pin-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 7px;
+  background: var(--well);
+}
+.pin-preview-title span {
+  flex: 1;
+  height: 5px;
+  max-width: 48px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.pin-preview-title span + i {
+  margin-left: auto;
+}
+.pin-preview-title i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.pin-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 10px;
+}
+.pin-preview-body b {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--well);
+}
+.pin-preview-body b:nth-child(2) {
+  width: 80%;
+}
+.pin-preview-body b:nth-child(3) {
+  width: 55%;
+}
+.pin-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  font-size: 13px;
+}
+.pin-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.pin-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 6px 6px;
+  border-radius: 8px;
+}
+.pin-item:hover {
+  background: var(--hover);
+}
+.pin-item-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pin-item-text b,
+.pin-item-text em {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pin-item-text b {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.pin-item-text em {
+  font-size: 11.5px;
+  font-style: normal;
+  color: var(--text-2);
+}
+.pin-item-off {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+}
+.pin-item-off:hover {
+  background: var(--hover);
+  color: var(--danger);
+}
+.pin-empty,
+.pin-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.pin-empty {
+  flex: 1;
+  padding: 4px 2px;
+}
+.pin-keys {
+  display: inline-flex;
+  gap: 3px;
+  margin: 0 3px;
+}
+.pin-keys kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--well);
+  box-shadow: inset 0 -1px 0 var(--line);
+  font: 11.5px/18px var(--font-mono, ui-monospace, monospace);
+  color: var(--text);
+}
+.pin-note {
+  flex: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--well);
+}

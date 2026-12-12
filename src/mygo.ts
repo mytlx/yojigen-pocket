@@ -301,6 +301,7 @@ export interface Config {
   ocr: OCRConfig;
   reader: ReaderConfig;
   selection: SelectionConfig;
+  pin: PinConfig;
   panelPosition: string;
 }
 
@@ -840,6 +841,38 @@ export interface Permissions {
 export interface Phrase {
   key: string;
   values: string[];
+}
+
+export interface PinConfig {
+  hotkey: string;
+  border: boolean;
+  color: string;
+  thickness: number;
+  opacity: number;
+  rounded: boolean;
+  sound: boolean;
+  exclude: string[];
+}
+
+/** PinState 是页面打开时需要的全部内容。 */
+export interface PinState {
+  config: PinConfig;
+  /** 现在置顶的窗口 */
+  windows: PinnedWindow[];
+  /** 系统强调色，边框颜色跟随系统时用它预览 */
+  accent: string;
+  /** 本应用正以管理员身份运行 */
+  admin: boolean;
+  /** 快捷键注册失败的原因 */
+  error?: string;
+}
+
+export interface PinnedWindow {
+  id: number;
+  title: string;
+  app: string;
+  path: string;
+  icon?: string;
 }
 
 /** PluginEventData 是一条事件。Plugin 用来让页面只收自己的。 */
@@ -1786,6 +1819,18 @@ export const Auto = {
   stop: bind<[], void>("Auto.Stop", () => []),
 } as const;
 
+/** Pin 是窗口置顶页面的服务。 */
+export const Pin = {
+  /** Save 保存设置。快捷键和别的功能撞了时不改快捷键（其余照存），返回和谁撞了。 */
+  save: bind<[PinConfig], string>("Pin.Save", (c: PinConfig) => [c]),
+  /** State 返回设置和现在置顶的窗口。 */
+  state: bind<[], PinState>("Pin.State", () => []),
+  /** Unpin 取消一个窗口的置顶。 */
+  unpin: bind<[number], void>("Pin.Unpin", (id: number) => [id]),
+  /** UnpinAll 取消全部置顶。 */
+  unpinAll: bind<[], void>("Pin.UnpinAll", () => []),
+} as const;
+
 /** Extensions 是道具库里管理扩展的服务。 */
 export const Extensions = {
   /** Install 安装一个扩展包：zip 文件，或者已经解开的文件夹。同名的扩展会被替换（升级），它的数据保留。 */
@@ -1838,6 +1883,8 @@ export const events = {
   hostsChanged: event<State>("hosts:changed"),
   /** AutoChanged 在连点器或宏的运行状态变化时发送。 */
   autoStatus: event<AutoStatus>("auto:status"),
+  /** PinChanged 在置顶的窗口有增减时发送，带着现在的列表。 */
+  pinChanged: event<PinnedWindow[]>("pin:changed"),
   /** PluginEvent 是宿主发给扩展页面的事件（代码运行的输出、后端程序的消息）。 */
   pluginEvent: event<PluginEventData>("plugin:event"),
   /** PanelShown 在主窗口显示时发送。 */

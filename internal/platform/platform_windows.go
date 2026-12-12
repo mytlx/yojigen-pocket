@@ -142,6 +142,11 @@ func SendText(text string) error {
 // FrontApp 返回当前前台应用。
 func FrontApp() App {
 	hwnd, _, _ := procGetForegroundWindow.Call()
+	return windowApp(hwnd)
+}
+
+// windowApp 返回窗口的标题和它所属的程序。
+func windowApp(hwnd uintptr) App {
 	if hwnd == 0 {
 		return App{}
 	}

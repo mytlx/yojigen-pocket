@@ -19,6 +19,7 @@ import { FindTool } from "./find";
 import { FileTypeTool } from "./filetype";
 import { WinToolsPage } from "./wintools";
 import { ClickerTool } from "./clicker";
+import { PinPage } from "./pin";
 import { MacroTool } from "./macro";
 import { InputTest } from "./inputtest";
 import { HostsTool } from "./hosts";
@@ -35,6 +36,7 @@ export const features: Record<string, { component: FunctionComponent<FeatureProp
   find: { component: FindTool, height: 540 },
   filetype: { component: FileTypeTool, height: 540 },
   wintools: { component: WinToolsPage, height: 500 },
+  pin: { component: PinPage, height: 560 },
   hosts: { component: HostsTool, height: 520 },
   json: { component: JsonTool, height: 480 },
   codec: { component: CodecTool, height: 420 },

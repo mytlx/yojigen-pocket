@@ -91,7 +91,7 @@ func (r DetachRequest) key() string {
 
 // detach 把功能页分离成独立窗口。同一个功能已经有窗口时，切过去并换上新的输入。
 // featureWidths 是需要更宽窗口的功能页分离出来时的宽度。
-var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "calc": 760, "wintools": 820, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
+var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
 
 // 独立窗口最小的宽和高。拖主窗口边缘时也只能缩到这么小。
 const detachedMinWidth, detachedMinHeight = 420, 300

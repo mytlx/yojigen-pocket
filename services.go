@@ -668,6 +668,12 @@ func (s *Settings) Hotkeys() []HotkeyRow {
 		}
 		auto = append(auto, row)
 	}
+	if a.features.Def("pin") != nil && cfg.Pin.Hotkey != "" {
+		auto = append(auto, HotkeyRow{
+			ID: pinHotkeyID, Title: "窗口置顶", Subtitle: "置顶或取消置顶前台窗口", Accel: cfg.Pin.Hotkey, Kind: "auto",
+			Feature: "pin", Icon: a.engine.NormalizeIcon("svg:pin"), Error: errs[pinHotkeyID], Off: a.itemOff(cfg, pinHotkeyID),
+		})
+	}
 	return slices.Concat(items, reader, auto)
 }
 

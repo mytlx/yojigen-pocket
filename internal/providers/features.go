@@ -67,6 +67,8 @@ func FeatureDefs() []*FeatureDef {
 			Keywords: []string{"filetype", "wjgs", "gsfx", "geshi", "格式", "文件格式", "格式分析", "文件类型", "扩展名", "后缀"}},
 		{ID: "wintools", Title: "Windows 工具", Icon: "svg:wrench", Category: "效率工具", Desc: "常用的控制面板项和管理工具（.cpl / .msc），按名字或说明搜索", OS: "windows",
 			Keywords: []string{"wt", "wintools", "cpl", "msc", "控制面板", "管理工具", "系统工具"}},
+		{ID: "pin", Title: "窗口置顶", Icon: "svg:pin", Category: "效率工具", Desc: "按 Ctrl+Win+T 把当前窗口固定在最上面，四周画一圈边框，颜色和粗细可以改", OS: "windows",
+			Keywords: []string{"pin", "zd", "zhiding", "ontop", "alwaysontop", "置顶", "窗口置顶", "总在最前"}},
 		{ID: "clicker", Title: "鼠标连点器", Icon: "svg:mouse-click", Category: "效率工具", Desc: "按设定的间隔自动点击：单击、双击、长按，定次数或定时长，间隔可以随机",
 			Keywords: []string{"clicker", "autoclick", "ldq", "liandian", "连点", "连点器", "点击"}},
 		{ID: "macro", Title: "键盘宏", Icon: "svg:keyboard-macro", Category: "效率工具", Desc: "把一串按键存下来一键重放：长按、连击、组合键、输入文字，可以录制",

@@ -5,7 +5,7 @@ import {
   RotateCw, Search, Settings, SlidersHorizontal, Terminal, Trash2, Volume2, Wifi, Wrench, Info,
   Languages, ScanText, Crop, BookOpen, Braces, Binary, Fingerprint, Clock, Regex, KeyRound, Database, Diff, Dices, Link,
   Send, CaseSensitive, AppWindow, Sparkles, EyeOff, Play, Download, ExternalLink,
-  type LucideIcon, ListTodo, Network, NotebookPen, MousePointerClick, Keyboard as KeyboardIcon, Gamepad2, PawPrint } from "lucide-preact";
+  type LucideIcon, ListTodo, Network, NotebookPen, MousePointerClick, Keyboard as KeyboardIcon, Gamepad2, PawPrint, Pin } from "lucide-preact";
 
 /** 口袋：应用自己的标志。 */
 /**
@@ -54,7 +54,7 @@ const svgIcons: Record<string, LucideIcon> = {
   languages: Languages, "scan-text": ScanText, crop: Crop, "book-open": BookOpen, braces: Braces, binary: Binary,
   fingerprint: Fingerprint, clock: Clock, regex: Regex, "key-round": KeyRound, diff: Diff, dices: Dices, link: Link,
   "case-sensitive": CaseSensitive, "app-window": AppWindow, sparkles: Sparkles, "eye-off": EyeOff, play: Play,
-  notebook: NotebookPen, "mouse-click": MousePointerClick, "keyboard-macro": KeyboardIcon, gamepad: Gamepad2, paw: PawPrint,
+  notebook: NotebookPen, "mouse-click": MousePointerClick, "keyboard-macro": KeyboardIcon, gamepad: Gamepad2, paw: PawPrint, pin: Pin,
   "layout-grid": LayoutGrid, download: Download, external: ExternalLink, network: Network, todo: ListTodo, database: Database,
 };
 

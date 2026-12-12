@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"yojigen-pocket/internal/hosts"
+	"yojigen-pocket/internal/platform"
 )
 
 // bindExtra 由带构建标签的文件设置（端到端测试的钩子）。
@@ -44,6 +45,7 @@ func main() {
 	mygo.Bind(&WinTools{a: a})
 	mygo.Bind(&Speech{a: a})
 	mygo.Bind(&Auto{a: a})
+	mygo.Bind(&Pin{a: a})
 	mygo.Bind(&Extensions{a: a})
 	if bindExtra != nil {
 		bindExtra(a)
@@ -90,6 +92,7 @@ func main() {
 		if a.pluginHost != nil {
 			a.pluginHost.stopAll() // 扩展的后端进程不能留在后台
 		}
+		platform.UnpinAll() // 置顶了的窗口放回去，不然退出后它们一直待在最上面
 	})
 	mygo.App.WhenReady(a.ready)
 	if err := mygo.App.Run(); err != nil {

@@ -31,6 +31,7 @@ type E2E struct{ a *App }
 func init() {
 	allowSecondInstance = true
 	providers.ForceFeatures["wintools"] = true // 在 macOS 上也能测 Windows 工具页的搜索
+	providers.ForceFeatures["pin"] = true      // 窗口置顶的设置页（置顶本身只有 Windows 能做）
 	bindExtra = func(a *App) { mygo.Bind(&E2E{a: a}) }
 	sendPaste = func() error { pastes.Add(1); return nil }
 	menuHook = func(entries []MenuEntry) int {
