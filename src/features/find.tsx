@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   AppWindow, ClipboardPaste, Copy, CopyPlus, ExternalLink, Files, Filter, FileSearch, Fingerprint, FolderOpen, FolderSearch, Image, Info, ListRestart,
-  PanelRight, Scissors, ScanText, Search, Settings2, ShieldAlert, TextSelect, Trash2, X,
+  PanelRight, Scissors, ScanText, Search, Settings2, Shield, ShieldAlert, TextSelect, Trash2, X,
 } from "lucide-preact";
 import { Finder, Settings, type FileHit, type FinderInfo } from "../mygo";
 import { Icon } from "../shared/icons";
@@ -132,6 +132,8 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
   const copyFile = (h?: FileHit) => h && void Finder.copyFile(h.path).then(() => ctx.toast("已复制文件"), (e: Error) => ctx.toast(e.message, true));
 
   const copyName = (h: FileHit) => void ctx.copy(h.name, "已复制文件名");
+  const runAsAdmin = (h?: FileHit) => h?.admin && void Finder.runAsAdmin(h.path).catch((e: Error) => ctx.toast(e.message, true));
+  const properties = (h: FileHit) => void Finder.properties(h.path).catch((e: Error) => ctx.toast(e.message, true));
   const openWith = (h: FileHit) => void Finder.openWith(h.path).catch((e: Error) => ctx.toast(e.message, true));
   const trash = (h: FileHit) =>
     void Finder.trash(h.path).then(
@@ -143,6 +145,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
     );
 
   const mac = ctx.platform === "darwin";
+  const win = ctx.platform === "windows";
   const key = { mod: mac ? "⌘" : "Ctrl+", shift: mac ? "⇧" : "Shift+", alt: mac ? "⌥" : "Alt+" };
   const isImage = (h: FileHit) => (info?.kinds.find((k) => k.id === "image")?.exts ?? []).includes(h.ext.slice(1));
 
@@ -160,6 +163,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
     { title: h.name },
     { label: "打开", hint: "回车", icon: <ExternalLink size={14} />, onSelect: () => open(h) },
     !h.isDir && { label: "用其他应用打开…", icon: <AppWindow size={14} />, onSelect: () => openWith(h) },
+    !!h.admin && { label: "以管理员身份运行", hint: `${key.mod}${key.shift}回车`, icon: <Shield size={14} />, onSelect: () => runAsAdmin(h) },
     { label: mac ? "在访达中显示" : "在文件夹中显示", hint: `${key.mod}回车`, icon: <FolderOpen size={14} />, onSelect: () => reveal(h) },
     "-",
     { label: "复制路径", hint: `${key.mod}${key.shift}C`, icon: <Copy size={14} />, onSelect: () => copyPath(h) },
@@ -171,6 +175,8 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
     isImage(h) && { label: "识别图中的文字", icon: <ScanText size={14} />, onSelect: () => ctx.open("ocr", "", { image: h.path }) },
     !h.isDir && { label: "计算哈希", icon: <Fingerprint size={14} />, onSelect: () => ctx.open("hash", "", { file: h.path }) },
     { label: h.isDir ? "分析里面文件的格式" : "分析文件格式", icon: <FileSearch size={14} />, onSelect: () => ctx.open("filetype", "", { files: h.path }) },
+    win && "-",
+    win && { label: "属性", icon: <Info size={14} />, onSelect: () => properties(h) },
     "-",
     { label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />, danger: true, confirm: "再点一次，移走这个文件", onSelect: () => trash(h) },
   ];
@@ -297,6 +303,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
     if ((e.key === "ArrowUp" && !e.shiftKey && !e.altKey) || (emacs && e.code === "KeyP")) return move(mod && e.key === "ArrowUp" ? 0 : at - 1);
     if (e.key === "PageDown") return move(at + page());
     if (e.key === "PageUp") return move(at - page());
+    if (e.key === "Enter" && mod && e.shiftKey && current?.admin) return done(() => runAsAdmin(current));
     if (e.key === "Enter" && target.tagName !== "BUTTON") return done(() => (mod ? reveal(current) : open(current)));
     if (e.key === "Backspace" && inField && !query && dir) return done(() => setDir(""));
   };

@@ -482,7 +482,7 @@ func (a *App) payloadCommands() []*providers.PayloadCommand {
 			Keywords: []string{"reveal", "finder", "xs", "显示"}, Accept: isFiles,
 			Run: func(_ context.Context, r *core.Run, p *core.Payload) error {
 				r.Hide()
-				mygo.Shell.ShowItemInFolder(p.Files[0])
+				revealPath(p.Files[0])
 				return nil
 			}},
 		{ID: "file-copy-path", Title: "复制路径", Icon: "svg:text", Score: 0.56, KeepOpen: true,

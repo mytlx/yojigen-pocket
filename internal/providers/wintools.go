@@ -106,8 +106,8 @@ func winTools() []*WinTool {
 		{Name: "credwiz", Title: "凭据备份和还原", Desc: "存储的用户名和密码", Category: exe, Run: "credwiz.exe"},
 		{Name: "verifier", Title: "驱动程序验证器", Desc: "排查驱动问题", Category: exe, Run: "verifier.exe"},
 		{Name: "perfmon /rel", Title: "可靠性监视器", Desc: "系统稳定性历史", Category: exe, Run: "perfmon.exe /rel"},
-		{Name: "shell:startup", Title: "启动文件夹", Desc: "开机自动运行的快捷方式", Category: exe, Run: "explorer.exe shell:startup"},
-		{Name: "shell:sendto", Title: "发送到文件夹", Desc: "右键“发送到”菜单里的项目", Category: exe, Run: "explorer.exe shell:sendto"},
+		{Name: "shell:startup", Title: "启动文件夹", Desc: "开机自动运行的快捷方式", Category: exe},
+		{Name: "shell:sendto", Title: "发送到文件夹", Desc: "右键“发送到”菜单里的项目", Category: exe},
 		{Name: "hosts", Title: "hosts 文件", Desc: "用记事本打开 hosts，以管理员身份打开才能保存", Category: exe, Run: `notepad.exe %SystemRoot%\System32\drivers\etc\hosts`, Admin: true},
 	}
 }
@@ -202,7 +202,8 @@ func (w *WinTools) LaunchAs(name string, admin bool) error {
 			return errors.New("这些工具只在 Windows 上可用")
 		}
 		fields := strings.Fields(expandPercent(t.command()))
-		if admin {
+		// shell:startup 这样的是文件夹，没有“以管理员身份”一说，照常打开（交给默认的文件管理器）。
+		if admin && !strings.HasPrefix(fields[0], "shell:") {
 			return platform.StartAsAdmin(fields[0], fields[1:]...)
 		}
 		// start 会按文件关联打开 .cpl 和 .msc，也认 PATH 里的程序。

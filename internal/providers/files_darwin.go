@@ -5,6 +5,7 @@ package providers
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 
 	"yojigen-pocket/internal/store"
@@ -19,9 +20,16 @@ func spotlightQuote(s string) string {
 }
 
 // nativeFind 用 Spotlight 搜索：每个词都要出现在文件名里，带通配符的词按通配符匹配。
+// 路径片段（Library/Application Support/JetBrains）让聚焦按最后一段名字找，再按完整路径筛一遍。
 func nativeFind(ctx context.Context, req FindRequest, _ *store.Config) ([]string, string, string, bool) {
-	var conds []string
+	var conds, frags []string
 	for _, t := range queryTokens(req.Query) {
+		if frag, ok := pathFragment(t); ok {
+			frags = append(frags, frag)
+			if t = lastSegment(frag); t == "" {
+				continue
+			}
+		}
 		if strings.ContainsAny(t, "*?") {
 			conds = append(conds, `kMDItemFSName == "`+spotlightQuote(t)+`"c`)
 		} else {
@@ -58,9 +66,22 @@ func nativeFind(ctx context.Context, req FindRequest, _ *store.Config) ([]string
 		}
 	}
 	args = append(args, strings.Join(conds, " && "))
-	lines, err := readLines(ctx, req.Limit, "mdfind", args...)
+	limit := req.Limit
+	if len(frags) > 0 {
+		limit = min(req.Limit*20, 5000) // 后面还要按路径筛掉一些，多要一点
+	}
+	lines, err := readLines(ctx, limit, "mdfind", args...)
 	if err != nil {
 		return nil, "", "", false
+	}
+	if len(frags) > 0 {
+		kept := lines[:0]
+		for _, l := range lines {
+			if !slices.ContainsFunc(frags, func(f string) bool { return !pathMatch(f, l) }) {
+				kept = append(kept, l)
+			}
+		}
+		lines = kept[:min(len(kept), req.Limit)]
 	}
 	_, note := findEngine(nil)
 	return lines, "spotlight", note, true

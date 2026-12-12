@@ -217,6 +217,20 @@ func (f *Finder) Open(path string) error { return f.a.host.OpenTarget(path) }
 // Reveal 在文件夹中显示。
 func (f *Finder) Reveal(path string) { f.a.host.Reveal(path) }
 
+// RunAsAdmin 以管理员身份运行程序、脚本或快捷方式（只在 Windows 上）。用户在确认框里点“否”不算出错。
+func (f *Finder) RunAsAdmin(path string) error {
+	if !providers.CanRunAsAdmin(path) {
+		return errors.New("这个文件不能以管理员身份运行")
+	}
+	if err := platform.StartFileAsAdmin(path); err != nil && !errors.Is(err, platform.ErrAdminCanceled) {
+		return err
+	}
+	return nil
+}
+
+// Properties 打开系统的“属性”窗口（只在 Windows 上）。
+func (f *Finder) Properties(path string) error { return platform.ShowProperties(path) }
+
 // CopyPath 复制路径。
 func (f *Finder) CopyPath(path string) { f.a.host.CopyText(path) }
 
@@ -450,7 +464,7 @@ func (c *Clips) ImageFile(id string) string {
 func (c *Clips) Reveal(id string) {
 	if e, ok := c.a.clipboard.Entry(id); ok && len(e.Files) > 0 {
 		c.a.host.HidePanel()
-		mygo.Shell.ShowItemInFolder(e.Files[0])
+		revealPath(e.Files[0])
 	}
 }
 

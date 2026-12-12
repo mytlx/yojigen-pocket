@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -33,6 +34,8 @@ type FileHit struct {
 	ModText  string `json:"modText"`
 	TypeName string `json:"typeName"`
 	Icon     string `json:"icon"`
+	// Admin 表示能以管理员身份运行（Windows 上的程序、脚本和快捷方式）。
+	Admin bool `json:"admin,omitempty"`
 }
 
 // FindResult 是搜索结果和这次用的是哪个引擎。
@@ -99,6 +102,7 @@ func hitOf(p string, info os.FileInfo) FileHit {
 		Path: p, Name: filepath.Base(p), Dir: filepath.Dir(p), Ext: ext, IsDir: info.IsDir(),
 		Modified: info.ModTime().UnixMilli(), ModText: info.ModTime().Format("2006-01-02 15:04"),
 		TypeName: typeName(ext, info.IsDir()), Icon: "file:" + p,
+		Admin: !info.IsDir() && CanRunAsAdmin(p),
 	}
 	if !info.IsDir() {
 		h.Size, h.SizeText = info.Size(), HumanSize(info.Size())
@@ -131,6 +135,84 @@ func queryTokens(q string) []string {
 	return out
 }
 
+// pathFragment 判断一个搜索词是不是一段路径：里面有 \ 或 /，比如 AppData\Local\JetBrains。
+// 这样的词按完整路径匹配，不只看文件名。ext:pdf、path:… 这样的搜索语法不算；C:\… 算。
+func pathFragment(t string) (string, bool) {
+	if !strings.ContainsAny(t, `\/`) {
+		return "", false
+	}
+	if i := strings.IndexByte(t, ':'); i > 1 && !strings.ContainsAny(t[:i], `\/`) {
+		return "", false
+	}
+	return t, true
+}
+
+// pathMatch 报告完整路径 full 里有没有 frag 这一段：不区分大小写，\ 和 / 当成一样；
+// 带 * 和 ? 时按通配符，* 可以跨过文件夹。
+func pathMatch(frag, full string) bool {
+	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, `\`, "/")) }
+	frag, full = norm(frag), norm(full)
+	if !strings.ContainsAny(frag, "*?") {
+		return strings.Contains(full, frag)
+	}
+	var re strings.Builder
+	for _, r := range frag {
+		switch r {
+		case '*':
+			re.WriteString(".*")
+		case '?':
+			re.WriteString(".")
+		default:
+			re.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	ok, err := regexp.MatchString("(?s)"+re.String(), full)
+	return err == nil && ok
+}
+
+// lastSegment 返回路径片段的最后一段名字（JetBrains\IntelliJ → IntelliJ），没有时为空。
+func lastSegment(frag string) string {
+	parts := strings.FieldsFunc(frag, func(r rune) bool { return r == '\\' || r == '/' })
+	if len(parts) == 0 {
+		return ""
+	}
+	return parts[len(parts)-1]
+}
+
+// everythingPathTerm 把路径片段写成 Everything 的语法：path: 让它匹配完整路径，而不只是文件名。
+// 有通配符时 Everything 要整个路径都对上，所以前面补 *；空格换成 ?，免得被拆成两个词。
+func everythingPathTerm(frag string) string {
+	frag = strings.ReplaceAll(frag, "/", `\`)
+	wild := strings.ContainsAny(frag, "*?")
+	if !wild && !strings.ContainsFunc(frag, unicode.IsSpace) {
+		return "path:" + frag
+	}
+	frag = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return '?'
+		}
+		return r
+	}, frag)
+	if !strings.HasPrefix(frag, "*") {
+		frag = "*" + frag
+	}
+	if !wild && !strings.HasSuffix(frag, "*") {
+		frag += "*"
+	}
+	return "path:" + frag
+}
+
+// everythingTerms 把输入拆成词交给 es.exe：路径片段改写成 path:，其余原样。
+func everythingTerms(q string) []string {
+	tokens := queryTokens(q)
+	for i, t := range tokens {
+		if frag, ok := pathFragment(t); ok {
+			tokens[i] = everythingPathTerm(frag)
+		}
+	}
+	return tokens
+}
+
 // globMatch 是不区分大小写的通配符匹配；没有通配符时是“包含”。
 func globMatch(pattern, name string) bool {
 	pattern, name = strings.ToLower(pattern), strings.ToLower(name)
@@ -147,7 +229,7 @@ func inDir(dir, p string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// findIndex 在内置索引里查：每个词都要命中文件名，支持 * 和 ? 通配符。
+// findIndex 在内置索引里查：每个词都要命中文件名（路径片段要命中完整路径），支持 * 和 ? 通配符。
 func (f *Files) findIndex(req FindRequest, cfg *store.Config) []string {
 	f.ensureIndex(cfg)
 	f.mu.Lock()
@@ -171,7 +253,12 @@ func (f *Files) findIndex(req FindRequest, cfg *store.Config) []string {
 		}
 		hit := true
 		for _, t := range tokens {
-			if !globMatch(t, base) {
+			if frag, ok := pathFragment(t); ok {
+				if !pathMatch(frag, p) {
+					hit = false
+					break
+				}
+			} else if !globMatch(t, base) {
 				hit = false
 				break
 			}

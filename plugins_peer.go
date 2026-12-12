@@ -147,7 +147,7 @@ func (h *pluginHost) peerCall(m providers.Manifest, id, name string, args callAr
 	case "reveal":
 		for _, r := range p.Snapshot().Records {
 			if r.ID == args.str(0) && r.Status == "completed" && r.Path != "" {
-				mygo.Shell.ShowItemInFolder(r.Path)
+				revealPath(r.Path)
 				return nil, nil
 			}
 		}

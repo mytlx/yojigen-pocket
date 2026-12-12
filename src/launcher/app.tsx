@@ -142,11 +142,17 @@ export function App() {
     runQuery("", null);
   }, [runQuery]);
 
+  /** 从功能页回到搜索框：之前输入的文字全选（直接打字就换掉，回车还是刚才那个功能），带入的块原样留着。 */
   const closeView = useCallback(() => {
     execChannel.current?.close();
     execChannel.current = null;
     setView(null);
-    setTimeout(() => input.current?.focus());
+    setTimeout(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.select();
+    });
   }, []);
 
   const detachable = (v: ActiveView | null) => !!v && (v.type === "feature" || (v.type === "panel" && !!v.url));

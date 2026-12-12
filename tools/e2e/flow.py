@@ -428,6 +428,8 @@ typed('wbcl'); r=rows(); check('块后面输入功能名（拼音首字母）', 
 press('Enter'); wait(0.6)
 check('进入功能后，带入的文字自动填进去', js('document.querySelector(".pk-feature textarea")?.value')=='report-final.pdf')
 press('Escape'); wait(0.3); check('返回后块还在', chip()=='report-final.pdf')
+sel=js('(()=>{const i=document.querySelector(".pk-input");return [i.value,i.selectionStart,i.selectionEnd,document.activeElement===i]})()')
+check('返回后块后面输入的功能名是全选的，直接打字就换掉', sel==['wbcl',0,4,True], sel)
 typed('md5'); r=rows(); check('块后面输入 md5：直接算出结果，其次是哈希面板', len(r)>=2 and len(r[0])==32 and r[1]=='哈希计算', r[:3])
 # 默认开着的只有搜索引擎（GitHub 这些要在设置里打开），用百度试。
 typed('bd'); r=rows(); check('块后面输入搜索引擎关键词', any('百度' in x and 'report-final.pdf' in x for x in r), r[:3])
@@ -679,7 +681,12 @@ if found:
     click('.fx-find .ui-btn[title="显示预览区"]'); click('.fx-find .ui-btn[title="显示属性区"]'); wait(0.5)
 r=js('mygo.call("Finder.Search",{query:"*.icns icon",kind:"all",scope:"home",limit:20})') or {}
 soft('通配符搜索（依赖系统索引）', any(x['name'].endswith('.icns') for x in (r.get('items') or [])), [x['name'] for x in (r.get('items') or [])][:4])
+r=js('mygo.call("Finder.Search",{query:"yojigen-pocket/tools/e2e",kind:"all",scope:"home",limit:20})') or {}
+paths=[x['path'] for x in (r.get('items') or [])]
+soft('输入一段路径也能搜到（依赖系统索引）', any(x.endswith('yojigen-pocket/tools/e2e') for x in paths) and all('yojigen-pocket/tools/e2e' in x.lower() for x in paths), paths[:4])
 press('Escape'); wait(0.2)
+sel=js('(()=>{const i=document.querySelector(".pk-input");return [i.value,i.selectionStart,i.selectionEnd,document.activeElement===i]})()')
+check('从功能页按 Esc 回到搜索框，之前输入的 find 是全选的', sel==['find',0,4,True], sel)
 
 # --- 内置模块：快捷键和独立窗口
 items={x['id']:x for x in (js('mygo.call("Catalog.Items")') or [])}

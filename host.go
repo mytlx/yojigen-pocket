@@ -38,7 +38,8 @@ func launchApp(path string) error {
 
 func openPath(p string) error {
 	if runtime.GOOS == "windows" {
-		return platform.ShellOpen("open", p)
+		// 用默认动作，和双击一样：文件夹的默认动作可能已经被 Directory Opus 这类软件换成了它自己。
+		return platform.ShellOpen("", p)
 	}
 	return mygo.Shell.OpenPath(p)
 }
@@ -48,6 +49,15 @@ func openExternal(rawURL string) error {
 		return platform.ShellOpen("open", rawURL)
 	}
 	return mygo.Shell.OpenExternal(rawURL)
+}
+
+// revealPath 打开文件所在的文件夹并选中它。Windows 上走系统外壳的接口，
+// 装了 Directory Opus 这类接管资源管理器的软件时由它打开；失败了再直接用资源管理器。
+func revealPath(p string) {
+	if runtime.GOOS == "windows" && platform.RevealInFolder(p) == nil {
+		return
+	}
+	mygo.Shell.ShowItemInFolder(p)
 }
 
 func platformPaste() error { return platform.SendPaste() }
@@ -76,7 +86,7 @@ func (h *host) OpenTarget(t string) error {
 	}
 	return openPath(platform.ExpandHome(t))
 }
-func (h *host) Reveal(p string)   { mygo.Shell.ShowItemInFolder(platform.ExpandHome(p)) }
+func (h *host) Reveal(p string)   { revealPath(platform.ExpandHome(p)) }
 func (h *host) CopyText(t string) { mygo.Clipboard.WriteText(t) }
 func (h *host) CopyImageFile(p string) error {
 	data, err := os.ReadFile(p)

@@ -489,6 +489,7 @@ export interface FileHit {
   modText: string;
   typeName: string;
   icon: string;
+  admin?: boolean;
 }
 
 export interface FilesConfig {
@@ -1655,8 +1656,12 @@ export const Finder = {
   openFullDisk: bind<[], void>("Finder.OpenFullDisk", () => []),
   /** OpenWith 让用户选一个应用来打开。 */
   openWith: bind<[string], void>("Finder.OpenWith", (path: string) => [path]),
+  /** Properties 打开系统的“属性”窗口（只在 Windows 上）。 */
+  properties: bind<[string], void>("Finder.Properties", (path: string) => [path]),
   /** Reveal 在文件夹中显示。 */
   reveal: bind<[string], void>("Finder.Reveal", (path: string) => [path]),
+  /** RunAsAdmin 以管理员身份运行程序、脚本或快捷方式（只在 Windows 上）。用户在确认框里点“否”不算出错。 */
+  runAsAdmin: bind<[string], void>("Finder.RunAsAdmin", (path: string) => [path]),
   /** Search 执行一次搜索。同一个窗口发起新的搜索时，上一次会被取消。 */
   search: bind<[FindRequest], FindResult>("Finder.Search", (req: FindRequest) => [req]),
   /** SetPanes 记住预览区和属性区的开关。where 是 find（高级搜索）或 panel（搜索框）。 */

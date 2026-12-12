@@ -15,5 +15,8 @@ func IsAdmin() bool { return os.Geteuid() == 0 }
 // StartAsAdmin 只在 Windows 上有意义。
 func StartAsAdmin(string, ...string) error { return errAdminWindowsOnly }
 
+// StartFileAsAdmin 只在 Windows 上有意义。
+func StartFileAsAdmin(string) error { return errAdminWindowsOnly }
+
 // RunAsAdminHidden 只在 Windows 上有意义。
 func RunAsAdminHidden(string, []string, string) (uint32, error) { return 0, errAdminWindowsOnly }

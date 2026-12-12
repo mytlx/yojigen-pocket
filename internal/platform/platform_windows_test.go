@@ -32,3 +32,30 @@ func TestSwallowKeyMenu(t *testing.T) {
 		}
 	}
 }
+
+func TestIsFilePath(t *testing.T) {
+	for p, want := range map[string]bool{
+		`C:\Program Files\JetBrains\bin\idea64.exe`:     true,
+		`\\server\share\tool.exe`:                       true,
+		`::{20D04FE0-3AEA-1069-A2D8-08002B30309D}`:      false,
+		`Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`: false,
+		"": false,
+	} {
+		if got := isFilePath(p); got != want {
+			t.Errorf("isFilePath(%q) = %v", p, got)
+		}
+	}
+}
+
+// AppFiles 和 RevealInFolder 要有真实的开始菜单和资源管理器，这里只确认列得出来、路径都像文件。
+func TestAppFilesListsPrograms(t *testing.T) {
+	files, err := AppFiles()
+	if err != nil {
+		t.Skip(err)
+	}
+	for id, f := range files {
+		if f.Program != "" && !isFilePath(f.Program) || f.Shortcut != "" && !isFilePath(f.Shortcut) {
+			t.Errorf("%s：%+v", id, f)
+		}
+	}
+}

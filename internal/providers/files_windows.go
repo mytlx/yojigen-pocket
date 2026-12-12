@@ -59,7 +59,12 @@ func nativeSearch(ctx context.Context, text string, cfg *store.Config, limit int
 	if es == "" {
 		return nil, false
 	}
-	lines, err := readLines(ctx, limit, es, "-n", "50", text)
+	args := []string{"-n", "50", text}
+	if strings.ContainsAny(text, `\/`) {
+		// 带路径的输入：路径片段要按完整路径匹配，拆成词交给 es.exe。
+		args = append([]string{"-n", "50"}, everythingTerms(text)...)
+	}
+	lines, err := readLines(ctx, limit, es, args...)
 	if err != nil {
 		return nil, false
 	}
@@ -101,7 +106,7 @@ func nativeFind(ctx context.Context, req FindRequest, cfg *store.Config) ([]stri
 			args = append(args, "-path", req.Dir)
 		}
 		args = append(args, filter...)
-		args = append(args, queryTokens(req.Query)...)
+		args = append(args, everythingTerms(req.Query)...)
 		cmd := platform.Command(ctx, es, args...)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr

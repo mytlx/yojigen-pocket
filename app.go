@@ -189,8 +189,13 @@ func (a *App) buildEngine(ctx context.Context) {
 			}
 			out := make([]providers.AppEntry, len(list))
 			chinese := platform.PrefersChinese()
+			// Windows：查出每个应用实际运行的程序和开始菜单里的快捷方式，右键菜单才有“在文件夹中显示”等。
+			files, _ := platform.AppFiles()
 			for i, x := range list {
 				e := providers.AppEntry{ID: x.ID, Name: x.Name, Path: x.Path}
+				if f, ok := files[x.ID]; ok {
+					e.Program, e.Shortcut = f.Program, f.Shortcut
+				}
 				// macOS 只按本进程的语言给一个名字。把中英文名都读出来：
 				// 显示跟系统语言走，另一个留作别名，两种写法都搜得到。
 				if zh, en := platform.AppNames(x.Path); zh != "" || en != "" {

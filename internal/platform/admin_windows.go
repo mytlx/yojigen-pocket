@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -38,6 +39,17 @@ func IsAdmin() bool { return windows.GetCurrentProcessToken().IsElevated() }
 // Windows 会弹出用户账户控制的确认框，用户点了“否”返回 ErrAdminCanceled。
 func StartAsAdmin(file string, args ...string) error {
 	_, err := runas(file, args, DefaultWorkDir(), windows.SW_SHOWNORMAL, false)
+	return err
+}
+
+// StartFileAsAdmin 以管理员身份打开一个程序、脚本或快捷方式，和资源管理器右键的“以管理员身份运行”一样。
+// 快捷方式用它自己设的起始位置；其他的在文件所在的文件夹里运行。
+func StartFileAsAdmin(file string) error {
+	dir := ""
+	if !strings.EqualFold(filepath.Ext(file), ".lnk") {
+		dir = WorkDir(file)
+	}
+	_, err := runas(file, nil, dir, windows.SW_SHOWNORMAL, false)
 	return err
 }
 
