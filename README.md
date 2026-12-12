@@ -55,20 +55,14 @@
 
 <table>
   <tr>
-    <td><img src="docs/images/feature-notes.png" alt="Markdown 笔记"></td>
-    <td><img src="docs/images/feature-scratch.png" alt="代码草稿"></td>
+    <td rowspan="2" align="center"><img src="docs/images/feature-notes.png" alt="Markdown 笔记"><br>Markdown 笔记</td>
+    <td align="center"><img src="docs/images/feature-scratch.png" alt="代码草稿"><br>代码草稿</td>
   </tr>
   <tr>
-    <td align="center">Markdown 笔记</td>
-    <td align="center">代码草稿</td>
+    <td align="center"><img src="docs/images/feature-diff.png" alt="文本对比"><br>文本对比</td>
   </tr>
   <tr>
-    <td><img src="docs/images/feature-diff.png" alt="文本对比"></td>
-    <td><img src="docs/images/feature-keytest.png" alt="按键测试"></td>
-  </tr>
-  <tr>
-    <td align="center">文本对比</td>
-    <td align="center">按键测试</td>
+    <td colspan="2" align="center"><img src="docs/images/feature-keytest.png" alt="按键测试" width="50%"><br>按键测试</td>
   </tr>
 </table>
 
