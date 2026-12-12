@@ -296,6 +296,7 @@ func (a *App) fileIcon(p string) ([]byte, error) {
 	dir := filepath.Join(a.paths.Cache, "icons")
 	cached := filepath.Join(dir, name+".png")
 	if data, err := os.ReadFile(cached); err == nil {
+		store.TouchCache(cached) // 记下最近用过，清理缓存时留着它
 		return data, nil
 	}
 	lock, _ := iconLocks.LoadOrStore(name, &sync.Mutex{})

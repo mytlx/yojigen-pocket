@@ -223,6 +223,7 @@ func (a *App) buildEngine(ctx context.Context) {
 		Changed: func() { ClipboardChanged.Broadcast(struct{}{}) }}
 	a.clipboard.Load()
 	a.clipboard.Start(ctx)
+	go a.pruneCachesLoop(ctx)
 
 	a.snippets = &providers.Snippets{Dir: a.paths.Snippets}
 	a.snippets.Reload()

@@ -185,6 +185,7 @@ func (f *Finder) Thumbnail(ctx context.Context, path string) string {
 	if err != nil {
 		return ""
 	}
+	store.TouchCache(out) // 记下最近用过，清理缓存时留着它
 	return f.a.media.url(out)
 }
 
