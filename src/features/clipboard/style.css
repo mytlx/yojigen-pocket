@@ -130,9 +130,11 @@
 .cb-time-chip button:hover {
   background: rgba(var(--accent-rgb), 0.16);
 }
+/* 一行 63px：普通卡片占两行，图片按比例占两到四行（imageRows）。按顺序排，不会留空。 */
 .cb-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  grid-auto-rows: 63px;
   gap: 10px;
 }
 
@@ -142,7 +144,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  height: 136px;
+  grid-row: span 2;
+  min-width: 0;
   padding: 9px 11px 8px;
   border-radius: 12px;
   background: var(--card);
@@ -151,6 +154,9 @@
   user-select: none;
   -webkit-user-select: none;
   transition: background var(--speed), box-shadow var(--speed);
+  /* 历史常有上千条：看不见的卡片不排版、不绘制，滚动才不掉帧 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 136px;
 }
 .cb-card:hover {
   background: color-mix(in srgb, var(--card) 70%, var(--hover));

@@ -205,6 +205,16 @@ export function shortcutLabel(shortcut: string, platform: string): string {
   return parts.join(mac ? "" : "+");
 }
 
+/**
+ * 图片卡片在网格里占几行。网格一行 63px、行距 10px，普通卡片占两行（136px），图片区 73px 高；
+ * 每多一行图片区高 73px。按卡片里图片区约 212px 宽、照比例算要多高，占两到四行：
+ * 宽屏截图三行，方图和竖图四行，很扁的长图两行。
+ */
+export function imageRows(w?: number, h?: number): number {
+  if (!w || !h) return 3;
+  return Math.min(4, Math.max(2, 1 + Math.round((212 * h) / w / 73)));
+}
+
 type Box = { top: number; bottom: number; left: number; right: number };
 
 /**

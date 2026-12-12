@@ -44,9 +44,12 @@ for args in [
 def open_clip(win=None):
     if win: return wait_for('!!document.querySelector(".cb-card")', 4, win)
     show(); typed('剪贴板'); press('Enter'); return wait_for('!!document.querySelector(".cb-card")', 4)
-cards=lambda win=None: js('[...document.querySelectorAll(".cb-card")].map(c=>c.querySelector(".cb-type").innerText+"|"+(c.querySelector(".cb-body").innerText||"").trim().split("\\n")[0].slice(0,14))', win) or []
+# 卡片用了 content-visibility，屏幕外的还没渲染，innerText 是空的：按 DOM 读文字（第一个有字的子元素，像 innerText 的第一行）。
+BODY='(b=>b?([...b.children].map(e=>e.textContent.trim()).find(Boolean)??b.textContent):"")'
+cards=lambda win=None: js('[...document.querySelectorAll(".cb-card")].map(c=>c.querySelector(".cb-type").textContent+"|"+%s(c.querySelector(".cb-body")).trim().split("\\n")[0].slice(0,14))' % BODY, win) or []
 groups=lambda win=None: js('[...document.querySelectorAll(".cb-group-title")].map(e=>e.childNodes[e.childNodes.length-2]?.textContent||e.innerText)', win) or []
-selected=lambda win=None: js('(()=>{const c=document.querySelector(".cb-card.is-selected");return c?c.querySelector(".cb-type").innerText+"|"+(c.querySelector(".cb-body").innerText||"").trim().slice(0,10):""})()', win)
+selected=lambda win=None: js('(()=>{const c=document.querySelector(".cb-card.is-selected");return c?c.querySelector(".cb-type").textContent+"|"+%s(c.querySelector(".cb-body")).trim().slice(0,10):""})()' % BODY, win)
+badges=lambda win=None: js('[...document.querySelectorAll(".cb-badge")].map(e=>e.textContent)', win) or []
 release=lambda win=None: js('window.dispatchEvent(new KeyboardEvent("keyup",{key:"Meta",bubbles:true}));1', win)
 keycode=lambda k: 'Digit'+k if k.isdigit() else ('Key'+k.upper() if len(k)==1 and k.isalpha() else ('Space' if k==' ' else k))
 key=lambda k, win=None, **m: js('(()=>{const t=document.querySelector(".cb .fx-search-input");t.dispatchEvent(new KeyboardEvent("keydown",%s));return 1})()' % json.dumps(dict(key=k,code=keycode(k),bubbles=True,cancelable=True,**m)), win)
@@ -71,6 +74,8 @@ check('打开剪贴板历史', open_clip())
 wait(0.6)
 c=cards()
 check('每种内容各有各的样子', [x.split('|')[0] for x in c]==['文字','链接','图片','代码','颜色','图片','文件','文件','文字','文字'], c)
+hs=js('Object.fromEntries([...document.querySelectorAll(".cb-card")].map(c=>[c.querySelector(".cb-type").textContent,Math.round(c.getBoundingClientRect().height)]))') or {}
+check('图片卡片比文字卡片高，图片看得清', hs.get('图片',0)>=hs.get('文字',0)+60, hs)
 want_groups=[]
 for m in (1, DAY+10, 2*DAY+5, 20*DAY):
     if day_title(m) not in want_groups: want_groups.append(day_title(m))
@@ -184,7 +189,7 @@ key('Backspace', **{CMD:True}); wait(0.5)
 check('删除选中的那条，选中挪到下一条', len(cards())==n-1 and not any(x.startswith('颜色') for x in cards()) and selected()!='', (len(cards()), selected()))
 p0=js('mygo.call("E2E.Pastes")')
 press(CMD=='metaKey' and 'Meta' or 'Control', 'MetaLeft' if CMD=='metaKey' else 'ControlLeft', **{CMD:True}); wait(0.2)
-check('按住 %s 时前九张标上数字' % ('⌘' if CMD=='metaKey' else 'Alt'), texts('.cb-badge')[:2]==[('⌘' if CMD=='metaKey' else 'Alt+')+'1',('⌘' if CMD=='metaKey' else 'Alt+')+'2'], texts('.cb-badge')[:3])
+check('按住 %s 时前九张标上数字' % ('⌘' if CMD=='metaKey' else 'Alt'), badges()[:2]==[('⌘' if CMD=='metaKey' else 'Alt+')+'1',('⌘' if CMD=='metaKey' else 'Alt+')+'2'], badges()[:3])
 key('2', **{CMD:True}); release(); wait(0.8)
 check('%s2 直接粘贴第二张，主窗口收起' % ('⌘' if CMD=='metaKey' else 'Ctrl+'), js('mygo.call("E2E.Pastes")')==p0+1 and not visible(), (p0, js('mygo.call("E2E.Pastes")'), visible()))
 

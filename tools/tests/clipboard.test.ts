@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appName, colorOf, dayLabel, groupClips, linkOf, lookOf, looksLikeCode, metaOf, moveInGrid, parseTimeQuery, shortcutLabel } from "../../src/features/clipboard/kinds";
+import { appName, colorOf, dayLabel, groupClips, imageRows, linkOf, lookOf, looksLikeCode, metaOf, moveInGrid, parseTimeQuery, shortcutLabel } from "../../src/features/clipboard/kinds";
 import type { ClipView } from "../../src/mygo";
 
 const clip = (over: Partial<ClipView>): ClipView => ({ id: Math.random().toString(36), kind: "text", label: "", time: 0, when: "", ...over });
@@ -115,4 +115,23 @@ test("网格里按方向键", () => {
   expect(moveInGrid(boxes, 3, "ArrowRight")).toBe(4);
   expect(moveInGrid(boxes, 0, "ArrowLeft")).toBe(0);
   expect(moveInGrid([], 0, "ArrowDown")).toBe(0);
+});
+
+test("图片卡片按比例占几行", () => {
+  expect(imageRows(3456, 2114)).toBe(3); // 宽屏截图
+  expect(imageRows(1920, 1080)).toBe(3);
+  expect(imageRows(800, 800)).toBe(4); // 方图
+  expect(imageRows(1170, 2532)).toBe(4); // 手机截图，最多四行
+  expect(imageRows(2400, 600)).toBe(2); // 很扁的长图
+  expect(imageRows()).toBe(3);
+});
+
+test("网格里有占好几行的卡片时，上下键还是走同一列", () => {
+  // 三列，一行 73px：中间一列是三行高的图片，左右两列是两行高的卡片。
+  const box = (col: number, row: number, span: number) => ({ top: row * 73, bottom: row * 73 + span * 73 - 10, left: col * 220, right: col * 220 + 210 });
+  const boxes = [box(0, 0, 2), box(1, 0, 3), box(2, 0, 2), box(0, 2, 2), box(2, 2, 2), box(1, 3, 2)];
+  expect(moveInGrid(boxes, 1, "ArrowDown")).toBe(5);
+  expect(moveInGrid(boxes, 5, "ArrowUp")).toBe(1);
+  expect(moveInGrid(boxes, 0, "ArrowDown")).toBe(3);
+  expect(moveInGrid(boxes, 4, "ArrowUp")).toBe(2);
 });

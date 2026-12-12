@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { memo } from "preact/compat";
 import {
   CalendarDays,
   ChevronDown,
@@ -27,7 +28,7 @@ import {
 import { Clips, Launcher, events, type ClipView } from "../mygo";
 import { showMenuAt, type MenuEntry } from "../shared/menu";
 import { Btn, Empty, Seg, useDebounced } from "./ui";
-import { appName, colorOf, dayLabel, groupClips, linkOf, lookLabels, lookOf, metaOf, moveInGrid, parseTimeQuery, shortcutLabel, type Look } from "./clipboard/kinds";
+import { appName, colorOf, dayLabel, groupClips, imageRows, linkOf, lookLabels, lookOf, metaOf, moveInGrid, parseTimeQuery, shortcutLabel, type Look } from "./clipboard/kinds";
 import type { FeatureCtx, FeatureProps } from "./types";
 
 import "./clipboard/style.css";
@@ -186,23 +187,63 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   };
 
   // 滚动时在右边浮出看到的是哪天的内容，像时间轴一样。
-  const [stamp, setStamp] = useState<{ label: string; top: number } | null>(null);
+  // 浮标是单独的组件，滚动时只有它重画；整页上千张卡片跟着重画会掉帧。一帧最多算一次。
+  const stamp = useRef<(s: Stamp | null) => void>();
   const stampTimer = useRef<ReturnType<typeof setTimeout>>();
-  const onScroll = () => {
+  const scrollFrame = useRef(0);
+  const byId = useMemo(() => new Map((items ?? []).map((it) => [it.id, it])), [items]);
+  const live = useRef({ byId, searching });
+  live.current = { byId, searching };
+  const updateStamp = () => {
+    scrollFrame.current = 0;
     const box = scroller.current;
     if (!box || box.scrollHeight <= box.clientHeight + 40) return;
-    const top = box.getBoundingClientRect().top + 34;
-    const section = [...box.querySelectorAll<HTMLElement>(".cb-group")].find((g) => g.getBoundingClientRect().bottom > top);
-    const card = [...(section?.querySelectorAll<HTMLElement>(".cb-card") ?? [])].find((c) => c.getBoundingClientRect().bottom > top);
-    const it = card && flat.find((x) => x.id === card.dataset.id);
-    const label = it ? (it.favorite && !searching ? "收藏" : `${dayLabel(it.time, new Date())} ${clock(it.time)}`) : section?.dataset.title;
+    const line = box.getBoundingClientRect().top + 34;
+    const sections = box.getElementsByClassName("cb-group");
+    let section: HTMLElement | undefined;
+    for (const g of sections) {
+      if (g.getBoundingClientRect().bottom > line) {
+        section = g as HTMLElement;
+        break;
+      }
+    }
+    if (!section) return;
+    // 卡片按顺序排，越往后越靠下：二分找到最后一张顶边在线上方的。
+    const cards = section.getElementsByClassName("cb-card");
+    let lo = 0;
+    let hi = cards.length - 1;
+    let at = cards.length ? 0 : -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (cards[mid]!.getBoundingClientRect().top <= line) {
+        at = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    const { byId, searching } = live.current;
+    const it = at >= 0 ? byId.get((cards[at] as HTMLElement).dataset.id ?? "") : undefined;
+    const label = it ? (it.favorite && !searching ? "收藏" : `${dayLabel(it.time, new Date())} ${clock(it.time)}`) : section.dataset.title;
     if (!label) return;
     const ratio = box.scrollTop / (box.scrollHeight - box.clientHeight);
-    setStamp({ label, top: 6 + ratio * (box.clientHeight - 40) });
+    stamp.current?.({ label, top: 6 + ratio * (box.clientHeight - 40) });
     clearTimeout(stampTimer.current);
-    stampTimer.current = setTimeout(() => setStamp(null), 900);
+    stampTimer.current = setTimeout(() => stamp.current?.(null), 900);
   };
-  useEffect(() => () => clearTimeout(stampTimer.current), []);
+  const onScroll = () => {
+    if (!scrollFrame.current) scrollFrame.current = requestAnimationFrame(updateStamp);
+  };
+  useEffect(
+    () => () => {
+      clearTimeout(stampTimer.current);
+      cancelAnimationFrame(scrollFrame.current);
+    },
+    [],
+  );
+
+  // 卡片上的操作经由这个引用调用：卡片的属性不变时就不用重画。
+  const act = useRef<CardActions>(null!);
+  act.current = { select, use, favorite, menu };
+  const order = useMemo(() => (modHeld ? new Map(flat.slice(0, 9).map((it, i) => [it.id, i])) : null), [flat, modHeld]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || noteFor) return; // 写备注时键盘归备注框
@@ -326,19 +367,8 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
                   {!shut && (
                     <div class="cb-grid">
                       {g.items.map((it) => {
-                        const n = flat.indexOf(it);
-                        return (
-                          <Card
-                            key={it.id}
-                            it={it}
-                            selected={it === current}
-                            badge={modHeld && n < 9 ? `${indexMod}${n + 1}` : ""}
-                            onSelect={() => select(it)}
-                            onUse={() => use(it)}
-                            onFavorite={() => favorite(it)}
-                            onMenu={(e) => menu(e, it)}
-                          />
-                        );
+                        const n = order?.get(it.id);
+                        return <Card key={it.id} it={it} selected={it === current} badge={n === undefined ? "" : `${indexMod}${n + 1}`} act={act} />;
                       })}
                     </div>
                   )}
@@ -346,11 +376,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
               );
             })}
           </div>
-          {stamp && (
-            <div class="cb-stamp" style={{ top: `${stamp.top}px` }}>
-              {stamp.label}
-            </div>
-          )}
+          <ScrollStamp bind={stamp} />
         </div>
       )}
 
@@ -484,19 +510,48 @@ function TypeTag({ look }: { look: Look }) {
   );
 }
 
-function Card(props: { it: ClipView; selected: boolean; badge: string; onSelect: () => void; onUse: () => void; onFavorite: () => void; onMenu: (e: MouseEvent) => void }) {
-  const { it } = props;
+type Stamp = { label: string; top: number };
+
+/** 滚动时右边浮出的时间。自己管自己的状态，更新它不会让整个列表重画。 */
+function ScrollStamp({ bind }: { bind: { current?: (s: Stamp | null) => void } }) {
+  const [stamp, setStamp] = useState<Stamp | null>(null);
+  useEffect(() => {
+    bind.current = setStamp;
+    return () => {
+      bind.current = undefined;
+    };
+  }, []);
+  return stamp ? (
+    <div class="cb-stamp" style={{ top: `${stamp.top}px` }}>
+      {stamp.label}
+    </div>
+  ) : null;
+}
+
+interface CardActions {
+  select: (it: ClipView) => void;
+  use: (it: ClipView) => void;
+  favorite: (it: ClipView) => void;
+  menu: (e: MouseEvent, it: ClipView) => void;
+}
+
+/** 一张卡片。属性没变就不重画：选中另一张、按住 ⌘ 时只有相关的几张重画。 */
+const Card = memo(function Card(props: { it: ClipView; selected: boolean; badge: string; act: { current: CardActions } }) {
+  const { it, act } = props;
   const look = lookOf(it);
+  // 图片按比例多占几行，宽屏截图、竖图都能看清。
+  const rows = look === "image" ? imageRows(it.w, it.h) : 2;
   return (
     <div
       class={`cb-card is-${look}${props.selected ? " is-selected" : ""}${it.favorite ? " is-favorite" : ""}`}
       data-id={it.id}
+      style={rows !== 2 ? { gridRow: `span ${rows}` } : undefined}
       onMouseDown={(e) => {
         e.preventDefault(); // 焦点留在搜索框里，键盘接着能用
-        props.onSelect();
+        act.current.select(it);
       }}
-      onDblClick={props.onUse}
-      onContextMenu={props.onMenu}
+      onDblClick={() => act.current.use(it)}
+      onContextMenu={(e) => act.current.menu(e, it)}
     >
       <div class="cb-card-head">
         <TypeTag look={look} />
@@ -515,7 +570,7 @@ function Card(props: { it: ClipView; selected: boolean; badge: string; onSelect:
             }}
             onClick={(e) => {
               e.stopPropagation();
-              props.onFavorite();
+              act.current.favorite(it);
             }}
           >
             <Star size={12} strokeWidth={2.2} />
@@ -538,7 +593,7 @@ function Card(props: { it: ClipView; selected: boolean; badge: string; onSelect:
       </div>
     </div>
   );
-}
+});
 
 function CardBody({ it, look }: { it: ClipView; look: Look }) {
   if (look === "image") {
