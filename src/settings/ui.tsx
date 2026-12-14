@@ -21,7 +21,7 @@ export function Section({ title, description, actions, children }: { title?: str
   );
 }
 
-export function Row({ label, description, children, error }: { label: ComponentChildren; description?: ComponentChildren; children?: ComponentChildren; error?: string }) {
+export function Row({ label, description, children, error }: { label: ComponentChildren; description?: ComponentChildren; children?: ComponentChildren; error?: ComponentChildren }) {
   return (
     <div class="st-row">
       <div class="st-row-text">
@@ -34,14 +34,30 @@ export function Row({ label, description, children, error }: { label: ComponentC
   );
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+  title,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label?: string;
+  disabled?: boolean;
+  title?: string;
+}) {
   return (
     <button
-      class={`st-toggle${checked ? " is-on" : ""}`}
+      class={`st-toggle${checked ? " is-on" : ""}${disabled ? " is-disabled" : ""}`}
       role="switch"
       aria-checked={checked}
+      aria-disabled={disabled || undefined}
       aria-label={label}
-      onClick={() => onChange(!checked)}
+      title={title}
+      onClick={() => {
+        if (!disabled) onChange(!checked);
+      }}
     >
       <span />
     </button>
@@ -181,12 +197,39 @@ export function parseAccelerator(text: string, mac: boolean): string | null {
  * 录的时候全局热键先停掉，否则按下已经在用的组合（比如 Alt+Space）会直接触发它。
  * 有的组合系统自己要用，页面收不到，所以旁边留了“手动输入”。
  */
-export function Hotkey({ value, platform, onChange, clearable, placeholder = "点击设置" }: { value: string; platform: string; onChange: (v: string) => void; clearable?: boolean; placeholder?: string }) {
+export function Hotkey({
+  value,
+  platform,
+  onChange,
+  clearable,
+  placeholder = "点击设置",
+  autoRecord,
+  onRecordEnd,
+}: {
+  value: string;
+  platform: string;
+  onChange: (v: string) => void;
+  clearable?: boolean;
+  placeholder?: string;
+  autoRecord?: boolean;
+  onRecordEnd?: () => void;
+}) {
   const [recording, setRecording] = useState(false);
   const [typing, setTyping] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const onRecordEndRef = useRef(onRecordEnd);
+  onRecordEndRef.current = onRecordEnd;
   const mac = platform === "darwin";
+
+  useEffect(() => {
+    if (!autoRecord) return;
+    const t = setTimeout(() => {
+      button.current?.focus({ preventScroll: true });
+      setRecording(true);
+    }, 80);
+    return () => clearTimeout(t);
+  }, [autoRecord]);
 
   useEffect(() => {
     if (!recording) return;
@@ -218,6 +261,7 @@ export function Hotkey({ value, platform, onChange, clearable, placeholder = "�
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKey, true);
       void Settings.suspendHotkeys(false);
+      onRecordEndRef.current?.();
     };
   }, [recording, onChange, mac]);
 

@@ -1,8 +1,11 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -115,5 +118,175 @@ func TestHotkeyInputNormalization(t *testing.T) {
 	}
 	if _, ok := c.HotkeyInput["features:bad"]; ok {
 		t.Errorf("非法值应被规范化移除")
+	}
+}
+
+// 老板键只留一份：以前在道具库里另外绑过的，没设老板键时转过来，两个不一样时留给用户选。
+func TestOldBossKey(t *testing.T) {
+	for _, c := range []struct{ boss, old, wantBoss, wantOld string }{
+		{"", "Alt+Q", "Alt+Q", ""},
+		{"Alt+Shift+M", "alt+shift+m", "Alt+Shift+M", ""},
+		{"Alt+Shift+M", "Alt+Q", "Alt+Shift+M", "Alt+Q"},
+		{"Alt+Shift+M", "", "Alt+Shift+M", ""},
+	} {
+		cfg := DefaultConfig()
+		cfg.Reader.BossKey = c.boss
+		cfg.Hotkeys = map[string]string{BossCommand: c.old}
+		cfg.Normalize()
+		if cfg.Reader.BossKey != c.wantBoss || cfg.Hotkeys[BossCommand] != c.wantOld {
+			t.Errorf("老板键 %q、另外绑的 %q：得到 %q、%q", c.boss, c.old, cfg.Reader.BossKey, cfg.Hotkeys[BossCommand])
+		}
+		if got := cfg.HotkeyOf(BossCommand); got != c.wantBoss {
+			t.Errorf("HotkeyOf 应该是老板键，得到 %q", got)
+		}
+	}
+	// 用户清掉的老板键不会自己回来。
+	cfg := DefaultConfig()
+	cfg.Reader.BossKey = ""
+	if cfg.Normalize(); cfg.Reader.BossKey != "" {
+		t.Errorf("清掉的老板键又回来了：%q", cfg.Reader.BossKey)
+	}
+}
+
+func TestUsageReorderPins(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "usage.json")
+	u := NewUsage(p)
+	for _, id := range []string{"a", "b", "c", "d"} {
+		u.TogglePin(Entry{ID: id})
+	}
+	ids := func(u *Usage) string {
+		var out []string
+		for _, e := range u.Pins() {
+			out = append(out, e.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	u.ReorderPins([]string{"c", "a", "b", "d"})
+	if got := ids(u); got != "c,a,b,d" {
+		t.Errorf("整体重排：%s", got)
+	}
+	// b 停用了，首页上看不到：只排看得到的三项，b 留在原来的位置。
+	u.ReorderPins([]string{"d", "c", "a"})
+	if got := ids(u); got != "d,c,b,a" {
+		t.Errorf("看不到的留在原处：%s", got)
+	}
+	u.ReorderPins([]string{"x", "a", "a"})
+	u.ReorderPins(nil)
+	if got := ids(u); got != "d,c,b,a" {
+		t.Errorf("不认识的 ID 和只有一项时不动：%s", got)
+	}
+	if err := u.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(NewUsage(p)); got != "d,c,b,a" {
+		t.Errorf("重启后保留顺序：%s", got)
+	}
+}
+
+func TestWebEntriesSurviveReload(t *testing.T) {
+	c := DefaultConfig()
+	find := func(c *Config, key string) *WebEntry {
+		for i := range c.Web {
+			if c.Web[i].Key == key {
+				return &c.Web[i]
+			}
+		}
+		return nil
+	}
+	if find(c, "g") == nil || find(c, "so") == nil || !slices.Contains(c.Disabled, "web:entry:so") || slices.Contains(c.Disabled, "web:entry:g") {
+		t.Fatalf("新装时：搜索引擎打开，其余默认停用：%v", c.Disabled)
+	}
+	// 关掉百度的「列在最后」、删掉必应、改关键词：存盘再读回来要原样。
+	find(c, "bd").Fallback = false
+	find(c, "g").Keys = []string{"google", "谷歌"}
+	c.Web = slices.DeleteFunc(c.Web, func(e WebEntry) bool { return e.Key == "bing" })
+	raw, _ := json.Marshal(c)
+	d, err := ParseConfig(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if find(d, "bd") == nil || find(d, "bd").Fallback {
+		t.Errorf("关掉的不能又打开：%+v", find(d, "bd"))
+	}
+	if find(d, "bing") != nil {
+		t.Error("删掉的不能再冒出来")
+	}
+	if got := find(d, "g").Keywords(); !slices.Equal(got, []string{"g", "google", "谷歌"}) {
+		t.Errorf("多个关键词：%v", got)
+	}
+}
+
+func TestWebPresetsForOldConfig(t *testing.T) {
+	// 早先的配置：没有 webPresets，删过知乎，自己加过一个占了 so 的。
+	old := `{"web":[{"key":"g","title":"Google","url":"https://www.google.com/search?q={q}","fallback":true},
+		{"key":"so","title":"搜狗","url":"https://www.sogou.com/web?query={q}"}],"disabled":["apps:x"]}`
+	c, err := ParseConfig([]byte(old))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{}
+	for _, e := range c.Web {
+		keys = append(keys, e.Key)
+	}
+	if slices.Contains(keys, "zh") || slices.Contains(keys, "bd") {
+		t.Errorf("第一版自带的，删过的不补：%v", keys)
+	}
+	if !slices.Contains(keys, "npm") || !slices.Contains(keys, "ddg") || c.WebPresets != webPresetVersion {
+		t.Errorf("新加的要补上：%v", keys)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k != "so" })); n != 1 || c.Web[1].Title != "搜狗" {
+		t.Errorf("关键词被自己用了的不补：%v", keys)
+	}
+	if !slices.Equal(c.Web[0].Keywords(), []string{"g", "google"}) {
+		t.Errorf("原样的自带条目补上别名：%v", c.Web[0].Keywords())
+	}
+	if !slices.Contains(c.Disabled, "apps:x") || !slices.Contains(c.Disabled, "web:entry:npm") || slices.Contains(c.Disabled, "web:entry:ddg") {
+		t.Errorf("补上的网站默认停用，搜索引擎打开，原来停用的还在：%v", c.Disabled)
+	}
+	// 补过一次以后，删掉 npm 也不会再补回来。
+	c.Web = slices.DeleteFunc(c.Web, func(e WebEntry) bool { return e.Key == "npm" })
+	raw, _ := json.Marshal(c)
+	d, _ := ParseConfig(raw)
+	for _, e := range d.Web {
+		if e.Key == "npm" {
+			t.Error("删掉的 npm 又回来了")
+		}
+	}
+}
+
+func TestBlockAppsNormalize(t *testing.T) {
+	c, err := ParseConfig([]byte(`{"blockApps":[" Steam ","steam","","game.exe"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(c.BlockApps, []string{"Steam", "game.exe"}) {
+		t.Errorf("去掉空白和重复（不分大小写）：%q", c.BlockApps)
+	}
+}
+
+func TestPinConfig(t *testing.T) {
+	// 旧配置里没有 pin：全用默认值
+	c, err := ParseConfig([]byte(`{"hotkey":"Alt+Space"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.Pin; p.Hotkey != "Ctrl+Win+T" || !p.Border || !p.Rounded || !p.Sound || p.Thickness != 6 || p.Opacity != 100 || p.Color != "" || p.Exclude == nil {
+		t.Errorf("默认的置顶设置不对：%+v", p)
+	}
+	// 只写了一部分：其余保持默认；写坏的值拉回范围
+	c, err = ParseConfig([]byte(`{"pin":{"hotkey":"","sound":false,"thickness":500,"opacity":3,"color":"#FF8800","exclude":[" game.exe ","GAME.EXE","",  "obs64.exe"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Pin
+	if p.Hotkey != "" || p.Sound || !p.Border || p.Thickness != 40 || p.Opacity != 10 || p.Color != "#ff8800" {
+		t.Errorf("置顶设置没有按文件里的来或没有拉回范围：%+v", p)
+	}
+	if !slices.Equal(p.Exclude, []string{"game.exe", "obs64.exe"}) {
+		t.Errorf("排除列表要去空白、去重：%q", p.Exclude)
+	}
+	c, _ = ParseConfig([]byte(`{"pin":{"color":"red","thickness":0}}`))
+	if c.Pin.Color != "" || c.Pin.Thickness != 6 {
+		t.Errorf("不是 #rrggbb 的颜色改回跟随系统，粗细 0 回到默认：%+v", c.Pin)
 	}
 }

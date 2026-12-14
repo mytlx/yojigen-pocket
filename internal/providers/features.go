@@ -3,7 +3,9 @@ package providers
 import (
 	"context"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
@@ -32,6 +34,7 @@ type FeatureDef struct {
 // FeatureCommand 是功能下的一条命令，例如「截图识别并复制」。
 type FeatureCommand struct {
 	ID       string
+	Feature  string // 属于哪个功能页：道具库里收在它下面，它停用了这个命令也跟着停用
 	Title    string
 	Icon     string
 	Category string
@@ -45,21 +48,27 @@ type FeatureCommand struct {
 // FeatureDefs 是全部内置功能页。界面上的实现在 src/features。
 func FeatureDefs() []*FeatureDef {
 	return []*FeatureDef{
-		{ID: "translate", Title: "翻译", Icon: "svg:languages", Category: "效率工具", Desc: "接入大模型、有道或百度翻译，可以发音",
-			Keywords: []string{"fy", "fanyi", "translate", "tr", "翻译"}},
+		{ID: "translate", Title: "翻译", Icon: "svg:languages", Category: "效率工具", Desc: "离线词典查单词，大模型、有道、百度翻译句子，AI 精读细讲",
+			Keywords: []string{"fy", "fanyi", "translate", "tr", "翻译", "词典", "cidian", "dict"}},
 		{ID: "ocr", Title: "图片文字识别", Icon: "svg:scan-text", Category: "效率工具", Desc: "识别截图、剪贴板或图片文件里的文字",
 			Keywords: []string{"ocr", "sbwz", "识别", "图片识别"}},
 		{ID: "reader", Title: "摸鱼阅读", Icon: "svg:book-open", Category: "效率工具", Desc: "导入 txt / epub 小说，可以分离成不起眼的小窗",
 			Keywords: []string{"my", "moyu", "read", "xs", "xiaoshuo", "阅读", "小说"}},
 		{ID: "calc", Title: "计算器", Icon: "svg:calculator", Category: "效率工具", Desc: "多行计算、变量、单位和进制换算，带历史",
 			Keywords: []string{"calc", "jsq", "jisuanqi", "calculator", "计算器", "计算"}},
+		{ID: "hosts", Title: "Hosts 切换", Icon: "svg:network", Category: "开发工具", Desc: "几套 hosts 方案分环境管理，勾选几个就一起生效",
+			Keywords: []string{"hosts", "host", "qh", "qiehuan", "环境切换"}},
 		{ID: "clipboard", Title: "剪贴板历史", Icon: "svg:clipboard", Category: "效率工具", Desc: "翻找复制过的文字、图片和文件，可以固定",
 			Keywords: []string{"cb", "clip", "clipboard", "jtb", "jianqieban", "剪贴板"},
 			Scope:    &core.Scope{ID: "clipboard", Title: "剪贴板历史", Icon: "svg:clipboard", Placeholder: "搜索剪贴板历史…"}},
 		{ID: "find", Title: "高级搜索", Icon: "svg:search", Category: "效率工具", Desc: "按类型筛选文件，预览内容和属性；装了 Everything 时用它搜全盘",
 			Keywords: []string{"find", "search", "gjss", "wjss", "everything", "本地搜索", "文件搜索", "高级搜索", "搜索"}},
+		{ID: "filetype", Title: "文件格式分析", Icon: "svg:file-search", Category: "效率工具", Desc: "看内容判断文件到底是什么格式，扩展名不对的可以一键改正",
+			Keywords: []string{"filetype", "wjgs", "gsfx", "geshi", "格式", "文件格式", "格式分析", "文件类型", "扩展名", "后缀"}},
 		{ID: "wintools", Title: "Windows 工具", Icon: "svg:wrench", Category: "效率工具", Desc: "常用的控制面板项和管理工具（.cpl / .msc），按名字或说明搜索", OS: "windows",
 			Keywords: []string{"wt", "wintools", "cpl", "msc", "控制面板", "管理工具", "系统工具"}},
+		{ID: "pin", Title: "窗口置顶", Icon: "svg:pin", Category: "效率工具", Desc: "按 Ctrl+Win+T 把当前窗口固定在最上面，四周画一圈边框，颜色和粗细可以改", OS: "windows",
+			Keywords: []string{"pin", "zd", "zhiding", "ontop", "alwaysontop", "置顶", "窗口置顶", "总在最前"}},
 		{ID: "clicker", Title: "鼠标连点器", Icon: "svg:mouse-click", Category: "效率工具", Desc: "按设定的间隔自动点击：单击、双击、长按，定次数或定时长，间隔可以随机",
 			Keywords: []string{"clicker", "autoclick", "ldq", "liandian", "连点", "连点器", "点击"}},
 		{ID: "macro", Title: "键盘宏", Icon: "svg:keyboard-macro", Category: "效率工具", Desc: "把一串按键存下来一键重放：长按、连击、组合键、输入文字，可以录制",
@@ -92,9 +101,12 @@ func FeatureDefs() []*FeatureDef {
 			Keywords: []string{"color", "rgb", "hsl", "颜色", "取色"}},
 		{ID: "urlparse", Title: "URL 解析", Icon: "svg:link", Category: "开发工具", Desc: "拆出协议、主机、路径和查询参数",
 			Keywords: []string{"urlp", "query", "params", "网址解析"}},
-		{ID: "text", Title: "文本处理", Icon: "svg:case-sensitive", Category: "开发工具", Desc: "大小写、命名风格、去重排序、字数统计",
-			Keywords: []string{"upper", "lower", "count", "case", "文本", "统计", "大小写"}, QuickTool: true,
-			Aliases: map[string]map[string]string{"upper": {"op": "upper"}, "lower": {"op": "lower"}, "count": {"op": "count"}}},
+		{ID: "text", Title: "文本处理", Icon: "svg:case-sensitive", Category: "开发工具", Desc: "简繁转换、大小写、命名风格、去重排序、字数统计",
+			Keywords: []string{"text", "upper", "lower", "count", "case", "fanti", "jianti", "jianfan", "文本", "统计", "大小写", "简繁", "繁体", "简体"}, QuickTool: true,
+			Aliases: map[string]map[string]string{
+				"upper": {"op": "upper"}, "lower": {"op": "lower"}, "count": {"op": "count"},
+				"fanti": {"op": "s2t"}, "繁体": {"op": "s2t"}, "jianti": {"op": "t2s"}, "简体": {"op": "t2s"},
+			}},
 	}
 }
 
@@ -115,8 +127,39 @@ type Features struct {
 	// Detach 把功能页直接以独立窗口打开。
 	Detach func(v *core.View) error
 	// Custom 查用户自己定的关键词（设置里可以改）。
-	Custom CustomKeywords
-	kws    keywordSet
+	Custom  CustomKeywords
+	kws     keywordSet
+	dynamic atomic.Pointer[[]*FeatureCommand]
+}
+
+// SetDynamic 换掉会变的那部分命令（例如每套 hosts 方案一条）。
+func (f *Features) SetDynamic(list []*FeatureCommand) {
+	for _, c := range list {
+		c.target = match.Prepare(c.Title)
+	}
+	f.dynamic.Store(&list)
+}
+
+// AllCommands 是固定的和会变的全部命令。
+func (f *Features) AllCommands() []*FeatureCommand {
+	if list := f.dynamic.Load(); list != nil {
+		return append(slices.Clip(f.Commands), *list...)
+	}
+	return f.Commands
+}
+
+// OwnerOf 返回一个命令所属的功能页（都是带 features: 的 ID）；不是命令时返回空。
+func (f *Features) OwnerOf(id string) string {
+	name, ok := strings.CutPrefix(id, "features:")
+	if !ok || f == nil {
+		return ""
+	}
+	for _, c := range f.AllCommands() {
+		if c.ID == name && c.Feature != "" {
+			return "features:" + c.Feature
+		}
+	}
+	return ""
 }
 
 // words 返回一个功能页或命令实际生效的关键词。
@@ -218,7 +261,7 @@ func (f *Features) Search(_ context.Context, req *core.Request) []core.Item {
 			out = append(out, it)
 		}
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		if r := match.Best(req.Query, c.target, f.kws.targets(f.words(c.ID, c.Keywords))...); r.OK && r.Score > 0 {
 			it := f.commandItem(c)
 			it.Score, it.Highlights = r.Score, r.Positions
@@ -249,7 +292,7 @@ func (f *Features) Resolve(id string) (core.Item, bool) {
 	if d := f.Def(name); d != nil {
 		return f.item(d, "", nil), true
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		if c.ID == name {
 			return f.commandItem(c), true
 		}
@@ -265,7 +308,7 @@ func (f *Features) CatalogItems() []core.Item {
 		it.SourceLabel = d.Category
 		out = append(out, it)
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		it := f.commandItem(c)
 		it.SourceLabel = c.Category
 		out = append(out, it)
@@ -285,7 +328,7 @@ func (f *Features) DefaultKeywordsOf(id string) []string {
 	if d := f.Def(name); d != nil {
 		return d.Keywords
 	}
-	for _, c := range f.Commands {
+	for _, c := range f.AllCommands() {
 		if c.ID == name {
 			return c.Keywords
 		}

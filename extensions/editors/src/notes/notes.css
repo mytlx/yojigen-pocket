@@ -697,6 +697,13 @@
   color: var(--text-3);
   font-size: 11px;
 }
+.fx-menu-blank {
+  flex: none;
+  width: 14px;
+}
+.fx-sort-anchor {
+  display: inline-flex;
+}
 .fx-menu-sep {
   height: 0.5px;
   margin: 4px 6px;

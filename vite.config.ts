@@ -15,9 +15,10 @@ export default defineConfig({
         launcher: resolve(import.meta.dirname, "index.html"),
         settings: resolve(import.meta.dirname, "settings.html"),
         feature: resolve(import.meta.dirname, "feature.html"),
-        catalog: resolve(import.meta.dirname, "catalog.html"),
         // 扩展的悬浮窗（桌面宠物这类）用的宿主页面
         float: resolve(import.meta.dirname, "float.html"),
+        // 截图时盖在屏幕上的框选界面
+        capture: resolve(import.meta.dirname, "capture.html"),
       },
     },
   },

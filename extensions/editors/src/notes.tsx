@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EditorView } from "@codemirror/view";
 import {
+  ArrowDownUp,
   Bold,
   Check,
   ChevronDown,
@@ -119,14 +120,21 @@ import {
   filterDirPaths,
   normalizeDeleteTargets,
   normalizePanelBounds,
+  normalizeSort,
   selectRange,
+  sortDirectionLabels,
+  sortTree,
+  SORT_KEYS,
   visibleTreePaths,
+  DEFAULT_SORT,
   type PanelBounds,
+  type SortSpec,
 } from "./notes/sidebar";
 import {
   DeleteConfirmModal,
   OutlineContextMenu,
   SideContextMenu,
+  SortMenu,
   type OutlineMenuTarget,
   type PendingDeleteItem,
   type SideMenuActions,
@@ -249,6 +257,8 @@ interface Prefs {
   timeFormat: string;
   imagePrefs: ImagePrefs;
   shortcuts: NoteShortcuts;
+  /** 文件栏的排序。 */
+  sort: SortSpec;
 }
 const defaultPrefs: Prefs = {
   spell: false,
@@ -271,6 +281,7 @@ const defaultPrefs: Prefs = {
   timeFormat: DEFAULT_TIME_FORMAT,
   imagePrefs: { ...defaultImagePrefs },
   shortcuts: { ...defaultShortcuts },
+  sort: { ...DEFAULT_SORT },
 };
 
 function positiveFontSize(val: unknown, fallback: number): number {
@@ -350,7 +361,7 @@ function fingerprint(text: string) {
 
 /** Markdown 笔记：左边是文件夹和笔记，右边编辑。笔记就是用户目录 notes 里的 .md 文件。 */
 export function NotesTool({ input, ctx }: FeatureProps) {
-  const [tree, setTree] = useState<Node[]>([]);
+  const [rawTree, setTree] = useState<Node[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [path, setPath] = useState("");
   const [content, setContent] = useState("");
@@ -374,6 +385,10 @@ export function NotesTool({ input, ctx }: FeatureProps) {
   const [cursor, setCursor] = useState({ line: 1, col: 1, selected: 0 });
   const [loaded, setLoaded] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(defaultPrefs);
+  // 文件栏按设置里的排序显示；搜索结果、Shift 多选的范围也都按这个顺序。
+  const tree = useMemo(() => sortTree(rawTree, prefs.sort), [rawTree, prefs.sort]);
+  const [sortMenu, setSortMenu] = useState<DOMRect | null>(null);
+  const sortButton = useRef<HTMLSpanElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId | null>(null);
   const [htmlPreview, setHtmlPreview] = useState(false);
@@ -576,6 +591,7 @@ export function NotesTool({ input, ctx }: FeatureProps) {
           timeFormat: savedPrefs.timeFormat || DEFAULT_TIME_FORMAT,
           imagePrefs: normalizeImagePrefs(savedPrefs.imagePrefs),
           shortcuts: normalizeShortcuts(savedPrefs.shortcuts),
+          sort: normalizeSort(savedPrefs.sort),
         }));
       }
       const list = t ?? [];
@@ -1752,6 +1768,18 @@ export function NotesTool({ input, ctx }: FeatureProps) {
             <PanelLeftClose size={15} />
           </Btn>
           <span class="fx-spacer" />
+          <span class="fx-sort-anchor" data-sort-button ref={sortButton}>
+            <Btn
+              small
+              ghost
+              icon
+              on={!!sortMenu}
+              title={`排序：${SORT_KEYS.find((k) => k.key === prefs.sort.key)?.label}（${sortDirectionLabels(prefs.sort.key)[prefs.sort.desc ? "desc" : "asc"]}）`}
+              onClick={() => setSortMenu(sortMenu ? null : (sortButton.current?.getBoundingClientRect() ?? null))}
+            >
+              <ArrowDownUp size={14} />
+            </Btn>
+          </span>
           <Btn small ghost icon title="新建文件夹" onClick={() => void newFolder()}>
             <FolderPlus size={14} />
           </Btn>
@@ -2292,6 +2320,7 @@ export function NotesTool({ input, ctx }: FeatureProps) {
           )}
         </div>
       </nav>
+      {sortMenu && <SortMenu spec={prefs.sort} anchor={sortMenu} onChange={(sort) => updatePrefs({ sort })} onClose={() => setSortMenu(null)} />}
       {sideMenu && (
         <SideContextMenu
           menu={sideMenu}

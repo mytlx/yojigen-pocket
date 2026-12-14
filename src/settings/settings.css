@@ -8,6 +8,8 @@ body,
   display: grid;
   grid-template-columns: 216px 1fr;
   height: 100%;
+  /* 「幻彩」主题的彩色底：铺在整个窗口上，侧栏和内容区一起透出来，色带连贯 */
+  background: var(--wash);
 }
 .st-loading {
   height: 100%;
@@ -24,9 +26,58 @@ body,
 }
 .st-titlebar {
   flex: none;
-  height: 52px;
+  height: max(var(--mygo-titlebar-height, 38px), 40px);
 }
-.st-sidebar nav {
+.st-sidebar-search-wrap {
+  flex: none;
+  padding: 0 10px 6px;
+}
+.st-sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  color: var(--text-3);
+  transition: box-shadow var(--speed), background var(--speed);
+}
+.st-sidebar-search:focus-within {
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.st-sidebar-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+}
+.st-sidebar-search input::placeholder {
+  color: var(--text-3);
+}
+.st-sidebar-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.st-sidebar-search-clear:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.st-search-list {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -34,15 +85,81 @@ body,
   padding: 0 10px;
   overflow-y: auto;
 }
+.st-search-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-bottom: 2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+}
+:root[data-theme="dark"] .st-search-back {
+  color: color-mix(in srgb, var(--accent) 65%, #fff);
+}
+.st-search-back:hover {
+  background: var(--hover);
+}
+.st-search-hit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--speed);
+}
+.st-search-hit-item:hover {
+  background: var(--hover);
+}
+.st-search-hit-item.is-active {
+  background: var(--sel-fill);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
+}
+.st-search-hit-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.3;
+}
+.st-search-hit-sec {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.st-search-empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.st-sidebar nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+  padding: 0 10px;
+  overflow-y: auto;
+}
 .st-nav {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 34px;
+  gap: 9px;
+  height: 30px;
   padding: 0 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
+  font-size: 13px;
   text-align: left;
   cursor: default;
   transition: background var(--speed);
@@ -63,6 +180,48 @@ body,
   position: relative;
   z-index: 1;
 }
+/* 侧栏的组名：小号灰字，和上一组之间留一点距离 */
+.st-nav-group {
+  margin: 9px 10px 2px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+/* 设置搜索定位高亮：用伪元素留足内外呼吸边距，绝不紧贴文字 */
+.is-search-hit {
+  position: relative;
+  z-index: 1;
+}
+.is-search-hit::after {
+  content: "";
+  position: absolute;
+  inset: 3px 5px;
+  border-radius: 9px;
+  pointer-events: none;
+  animation: st-search-pulse 2s ease-out forwards;
+}
+.st-section.is-search-hit::after,
+.ct-section.is-search-hit::after,
+[id^="source-panel-"].is-search-hit::after {
+  inset: -8px -10px;
+  border-radius: calc(var(--radius-card) + 6px);
+}
+@keyframes st-search-pulse {
+  0%,
+  24% {
+    background: var(--sel-fill);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 0px transparent;
+  }
+}
+/* 分区里的分段（翻译 · 识别文字 · 发音）：放在内容最上面 */
+.st-section-tabs {
+  margin-bottom: 16px;
+}
 /* 侧栏的选中块：滑到当前分区，带回弹 */
 .st-nav-cursor {
   position: absolute;
@@ -70,44 +229,10 @@ body,
   left: 10px;
   right: 10px;
   border-radius: 9px;
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim), inset 0 1px 0 var(--rim);
   transition: transform 320ms var(--spring), height 200ms var(--ease-out);
   pointer-events: none;
-}
-.st-catalog-btn {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 8px 10px 0;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 11px;
-  background: var(--card);
-  box-shadow: inset 0 0 0 0.5px var(--line), inset 0 1px 0 var(--rim);
-  text-align: left;
-  color: var(--accent);
-  cursor: default;
-}
-:root[data-theme="dark"] .st-catalog-btn {
-  color: #fff;
-}
-.st-catalog-btn span {
-  display: flex;
-  flex-direction: column;
-  color: var(--text);
-}
-.st-catalog-btn b {
-  font-size: 13px;
-}
-.st-catalog-btn em {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--text-2);
-}
-.st-catalog-btn:hover {
-  background: var(--sel);
 }
 .st-content {
   animation: q-fade-up var(--dur) var(--ease-out);
@@ -151,8 +276,8 @@ body,
 }
 .st-status {
   flex: none;
-  min-height: 34px;
-  padding: 8px 18px;
+  min-height: 28px;
+  padding: 5px 16px;
   font-size: 12px;
   color: var(--text-2);
 }
@@ -166,7 +291,7 @@ body,
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: rgba(var(--surface-rgb), max(var(--tint), 0.82));
+  background: var(--wash-soft), rgba(var(--surface-rgb), max(var(--tint), 0.82));
 }
 .st-main-titlebar {
   flex: none;
@@ -185,7 +310,21 @@ body,
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 28px 28px;
+  padding: 12px 28px 28px;
+}
+.st-content:has(.lg-console),
+.st-content:has(.st-snippets),
+.st-content:has(.ct-page) {
+  display: flex;
+  flex-direction: column;
+}
+.st-content:has(.ct-page) {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.st-content:has(.lg-console) > :not(.lg-console),
+.st-content:has(.ct-page) > :not(.ct-page) {
+  flex: none;
 }
 .st-banner {
   margin-bottom: 14px;
@@ -206,6 +345,13 @@ body,
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 8px;
+}
+.st-section-head:not(:has(h2)) {
+  align-items: center;
+  margin-bottom: 10px;
+}
+.st-section-head:not(:has(h2)) p {
+  margin: 0;
 }
 .st-section-head h2 {
   margin: 0;
@@ -251,6 +397,12 @@ body,
 }
 .st-row-label {
   font-weight: 500;
+}
+.st-row-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 .st-row-desc {
   margin-top: 1px;
@@ -313,10 +465,50 @@ body,
   transition: transform var(--dur) var(--spring), width var(--dur) var(--spring);
 }
 .st-toggle.is-on {
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 .st-toggle.is-on span {
   transform: translateX(16px);
+}
+.st-toggle.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.st-inline-link {
+  margin-left: 8px;
+  font-weight: 400;
+}
+.st-syntax-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--well);
+  font: 12px var(--font-mono);
+  color: var(--text-2);
+}
+.st-source-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--well);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.st-source-bar code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--card);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
 }
 .st-segmented {
   display: inline-flex;
@@ -432,7 +624,7 @@ body,
   opacity: 0.5;
 }
 .st-button.is-primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font-weight: 500;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
@@ -461,14 +653,48 @@ body,
 }
 .st-link {
   border: 0;
-  background: none;
-  padding: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
   font-size: 12px;
-  color: var(--text-2);
-  cursor: default;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background var(--speed), color var(--speed);
+}
+:root[data-theme="dark"] .st-link {
+  color: color-mix(in srgb, var(--accent) 62%, #fff);
 }
 .st-link:hover {
-  color: var(--text);
+  background: var(--sel-fill);
+}
+.st-pill-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--sel-fill);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background var(--speed), filter var(--speed);
+}
+:root[data-theme="dark"] .st-pill-link {
+  color: #fff;
+}
+.st-pill-link:hover {
+  filter: brightness(1.06);
+  background: rgba(var(--accent-rgb), 0.24);
+}
+:root[data-theme="dark"] .st-pill-link:hover {
+  background: rgba(var(--accent-rgb), 0.48);
 }
 .st-hotkey-wrap {
   display: inline-flex;
@@ -528,15 +754,49 @@ body,
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   cursor: default;
 }
+.st-swatch-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--line-strong);
+}
+.st-swatch-rainbow {
+  background: conic-gradient(from 200deg, #ff3d68, #ff8a1f, #f2b705, #1fbf65, #149ee6, #5b63ff, #b04dff, #ff3d68);
+}
+/* 幻彩：斜着铺满的彩虹，左上一点高光，像一整片底色 */
+.st-swatch-prism {
+  background:
+    radial-gradient(circle at 28% 24%, rgba(255, 255, 255, 0.55), transparent 46%),
+    linear-gradient(135deg, #ff3d68, #ff8a1f 18%, #f2b705 34%, #1fbf65 50%, #149ee6 66%, #5b63ff 83%, #b04dff);
+}
+.st-swatch-aurora {
+  background: linear-gradient(90deg, #ff5c93, #ff9550, #e0b22e, #3fc98a, #36a9ef, #7d6bff, #d468f0, #ff5c93, #ff9550, #e0b22e, #3fc98a, #36a9ef, #7d6bff, #d468f0, #ff5c93) 0 0 / 200% 100%;
+  animation: st-swatch-flow 4s linear infinite;
+}
+@keyframes st-swatch-flow {
+  to {
+    background-position: 100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-swatch-aurora {
+    animation: none;
+  }
+}
 .st-swatch-custom {
+  position: relative;
   overflow: hidden;
-  background: conic-gradient(#e5484d, #f7b500, #16a34a, #0ea5a4, #2f6bff, #d6409f, #e5484d);
+  background: var(--well);
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .st-swatch-custom.is-on {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 .st-swatch-custom input {
+  position: absolute;
+  inset: 0;
   opacity: 0;
   width: 100%;
   height: 100%;
@@ -551,7 +811,7 @@ body,
   cursor: default;
 }
 .st-chip.is-on {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 
@@ -585,7 +845,10 @@ body,
   width: 100%;
 }
 .st-web-grid {
-  grid-template-columns: 72px 120px minmax(0, 1fr) 40px 28px;
+  grid-template-columns: 40px 150px 120px minmax(0, 1fr) 56px 28px;
+}
+.st-web-grid.is-off .st-input {
+  opacity: 0.5;
 }
 .st-module-name {
   display: flex;
@@ -605,6 +868,48 @@ body,
 .st-item-text {
   flex: 1;
   min-width: 0;
+}
+/* 快捷键表：停用的、找不到的灰一点；从别处跳过来的那一行描一圈 */
+.st-hotkey-row {
+  border-radius: 10px;
+  transition: box-shadow var(--speed);
+}
+.st-hotkey-row.is-off > svg,
+.st-hotkey-row.is-off > img,
+.st-hotkey-row.is-off .st-row-label {
+  opacity: 0.55;
+}
+.st-hotkey-row.is-focus {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.st-hotkey-move {
+  margin-top: 6px;
+}
+/* 只显示、点一下跳去改的快捷键（脚本列表、连点器和键盘宏） */
+.st-kbd-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: default;
+}
+button.st-kbd-link:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.st-kbd-link.is-empty {
+  background: transparent;
+  color: var(--text-3);
+}
+.st-kbd-link kbd {
+  font: inherit;
+  font-family: var(--font-mono);
 }
 .st-tag {
   display: inline-block;
@@ -647,6 +952,51 @@ body,
 .st-found:hover {
   background: var(--hover);
 }
+.st-found:disabled {
+  opacity: 0.5;
+}
+.st-found img {
+  flex: none;
+  object-fit: contain;
+}
+.st-block-pick {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.st-block-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.st-block-list .st-input {
+  width: 200px;
+}
+.st-block-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border-radius: 13px;
+  background: var(--well);
+  font-size: 12.5px;
+}
+.st-block-item button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+}
+.st-block-item button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 .st-found em {
   flex: 1;
   min-width: 0;
@@ -673,13 +1023,118 @@ body,
   color: #d97706;
 }
 
+/* --- 翻译：词库和服务列表 --- */
+.st-dict,
+.st-svc {
+  position: relative;
+  border-bottom: 0.5px solid var(--line);
+}
+.st-dict > .st-row {
+  border-bottom: 0;
+}
+.st-dict .st-row-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-progress {
+  height: 3px;
+  margin: 0 14px 10px;
+  border-radius: 3px;
+  background: var(--well);
+  overflow: hidden;
+}
+.st-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent-fill);
+  transition: width var(--dur) linear;
+}
+.st-progress.is-busy span {
+  width: 30%;
+  animation: st-progress 1.2s ease-in-out infinite alternate;
+}
+@keyframes st-progress {
+  to {
+    transform: translateX(234%);
+  }
+}
+.st-svc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px 9px 8px;
+}
+.st-svc-order {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.st-svc-order button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-2);
+}
+.st-svc-order button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.st-svc-order button:disabled {
+  opacity: 0.25;
+}
+.st-svc-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.st-svc-name strong {
+  font-weight: 500;
+}
+.st-svc-name .st-row-desc {
+  display: block;
+}
+.st-svc-state {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--well);
+  font-size: 11px;
+  color: var(--text-2);
+}
+.st-svc-state.is-ready {
+  color: var(--ok);
+}
+.st-svc.is-off .st-svc-name {
+  opacity: 0.5;
+}
+.st-svc-body {
+  margin-left: 22px;
+  border-top: 0.5px solid var(--line);
+  animation: q-fade-up var(--dur) var(--ease-out);
+}
+.st-svc-body > :last-child {
+  border-bottom: 0;
+}
+
 /* --- 文本片段 --- */
 .st-snippets {
+  flex: 1;
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
   gap: 12px;
-  height: 100%;
-  min-height: 380px;
+  min-height: 360px;
 }
 .st-snippet-list,
 .st-snippet-editor {
@@ -720,7 +1175,7 @@ body,
   background: var(--hover);
 }
 .st-snippet.is-active {
-  background: var(--sel);
+  background: var(--sel-fill);
   font-weight: 500;
 }
 .st-snippet-name {
@@ -760,4 +1215,112 @@ body,
 }
 :root[data-theme="dark"] .st-warn-text {
   color: #ffc56b;
+}
+
+/* --- 路径框：能写、能从找到的程序里选、能浏览 --- */
+.st-card:has(.st-combo.is-open) {
+  overflow: visible;
+}
+.st-combo {
+  position: relative;
+  flex: none;
+}
+.st-combo-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.st-combo-field .st-input {
+  flex: 1;
+  min-width: 0;
+}
+.st-combo-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+}
+.st-combo-btn:hover,
+.st-combo.is-open .st-combo-btn:first-of-type {
+  background: var(--hover);
+  color: var(--text);
+}
+.st-combo-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  width: max(100%, 420px);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  background: #ffffff; /* 不透明，免得下面的设置透上来；和右键菜单一样的底色 */
+  box-shadow: 0 0 0 0.5px var(--line), 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+:root[data-theme="dark"] .st-combo-menu {
+  background: #2d3038;
+}
+.st-combo.is-up .st-combo-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.st-combo-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  cursor: default;
+}
+.st-combo-item.is-active {
+  background: var(--hover);
+}
+.st-combo-item.is-current {
+  background: var(--sel-fill);
+}
+.st-combo-item img {
+  flex: none;
+  object-fit: contain;
+}
+.st-combo-name {
+  flex: none;
+}
+.st-combo-item em {
+  flex: 1;
+  min-width: 0;
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-combo-item.is-clear {
+  color: var(--text-2);
+  border-top: 0.5px solid var(--line);
+  border-radius: 0 0 7px 7px;
+}
+.st-combo-dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--well);
+}
+.st-combo-empty {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
 }

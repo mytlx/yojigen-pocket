@@ -1,0 +1,334 @@
+# 文件格式的特征。每行：扩展名 ; 名称 ; 规则 ; MIME（可省略）。[方括号] 是后面这些格式的分类。
+#
+# 规则由一项或几项组成，& 连接的要同时满足，| 分开的满足一个就行：
+#   89504E47       开头是这几个字节（十六进制，?? 是任意字节）
+#   "RIFF"         开头是这段文字；文字和字节可以连着写："PK" 0304
+#   @8 "WAVE"      从第 8 个字节开始；负数从文件末尾往前数
+#   ~64 "webm"     前 64 个字节里的某个地方
+# 十六进制里单个 ? 是任意的一位，比如 0? 是 00 到 0F。
+# 同一个特征可能对应几种格式（比如 ZIP），要看里面有什么才能分清，那部分在 refine.go。
+
+[图片]
+png ; PNG 图片 ; 89504E470D0A1A0A ; image/png
+jpg jpeg jpe jfif ; JPEG 图片 ; FFD8FF ; image/jpeg
+gif ; GIF 图片 ; "GIF87a" | "GIF89a" ; image/gif
+webp ; WebP 图片 ; "RIFF" & @8 "WEBP" ; image/webp
+bmp dib ; BMP 位图 ; "BM" & @14 28000000 | "BM" & @14 6C000000 | "BM" & @14 7C000000 | "BM" & @14 0C000000 ; image/bmp
+tif tiff ; TIFF 图片 ; "II" 2A00 | "MM" 002A | "II" 2B00 | "MM" 002B ; image/tiff
+heic heif hif ; HEIC 图片（苹果设备的照片） ; @4 "ftyphei" | @4 "ftyphev" | @4 "ftypmif1" | @4 "ftypmsf1" ; image/heic
+avif ; AVIF 图片 ; @4 "ftypavif" | @4 "ftypavis" ; image/avif
+jxl ; JPEG XL 图片 ; 0000000C4A584C200D0A870A | FF0A ; image/jxl
+jp2 jpx j2k jpf ; JPEG 2000 图片 ; 0000000C6A5020200D0A870A | FF4FFF51 ; image/jp2
+jxr wdp hdp ; JPEG XR 图片 ; "II" BC01 ; image/jxr
+ico ; 图标 ; 00000100 ??00 & @9 00 ; image/x-icon
+cur ; 鼠标指针 ; 00000200 ??00 & @9 00
+ani ; 动态鼠标指针 ; "RIFF" & @8 "ACON"
+icns ; macOS 图标 ; "icns" ; image/icns
+psd ; Photoshop 文档 ; "8BPS" 0001 ; image/vnd.adobe.photoshop
+psb ; Photoshop 大型文档 ; "8BPS" 0002
+xcf ; GIMP 图像 ; "gimp xcf"
+clip ; Clip Studio Paint 画稿 ; "CSFCHUNK"
+pdn ; Paint.NET 图像 ; "PDN3"
+fig ; Figma 设计稿 ; "fig-kiwi" | "fig-deck"
+ase aseprite ; Aseprite 像素画 ; @4 E0A5 & @14 0000
+cr2 ; 佳能 RAW 照片 ; "II" 2A0010000000 "CR"
+cr3 ; 佳能 RAW 照片 ; @4 "ftypcrx "
+raf ; 富士 RAW 照片 ; "FUJIFILMCCD-RAW"
+rw2 ; 松下 RAW 照片 ; "II" 55001800
+orf ; 奥林巴斯 RAW 照片 ; "IIRO" | "IIRS" | "MMOR"
+x3f ; 适马 RAW 照片 ; "FOVb"
+mrw ; 美能达 RAW 照片 ; 00 "MRM"
+dds ; DirectX 纹理 ; "DDS " 7C000000 ; image/vnd.ms-dds
+ktx ; Khronos 纹理 ; AB "KTX 11" BB0D0A1A0A
+ktx2 ; Khronos 纹理 2 ; AB "KTX 20" BB0D0A1A0A
+astc ; ASTC 纹理 ; 13ABA15C
+pvr ; PowerVR 纹理 ; "PVR" 03
+tga ; TGA 图片 ; @-18 "TRUEVISION-XFILE"
+exr ; OpenEXR 高动态范围图像 ; 762F3101 ; image/x-exr
+hdr ; Radiance 高动态范围图像 ; "#?RADIANCE" | "#?RGBE"
+qoi ; QOI 图片 ; "qoif"
+flif ; FLIF 图片 ; "FLIF"
+bpg ; BPG 图片 ; "BPG" FB
+pcx ; PCX 图片 ; 0A0501 | 0A0301 | 0A0201
+wmf ; Windows 图元文件 ; D7CDC69A0000
+emf ; Windows 增强型图元文件 ; 01000000 & @40 " EMF"
+cdr ; CorelDRAW 矢量图 ; "RIFF" & @8 "CDR"
+eps ; EPS 矢量图 ; C5D0D3C6 | "%!PS-Adobe-" & ~40 "EPSF"
+djvu djv ; DjVu 扫描文档 ; "AT&TFORM" ; image/vnd.djvu
+pbm ; PBM 图片 ; "P1" 0A | "P4" 0A
+pgm ; PGM 图片 ; "P2" 0A | "P5" 0A
+ppm ; PPM 图片 ; "P3" 0A | "P6" 0A
+pam ; PAM 图片 ; "P7" 0A
+xpm ; XPM 图片 ; "/* XPM */"
+fits fit ; FITS 天文图像 ; "SIMPLE  =" ; image/fits
+dcm dicom ; DICOM 医学影像 ; @128 "DICM" ; application/dicom
+mng ; MNG 动画 ; 8A "MNG" 0D0A1A0A
+jng ; JNG 图片 ; 8B "JNG" 0D0A1A0A
+icc icm ; 颜色配置文件 ; @36 "acsp"
+
+[音频]
+mp3 ; MP3 音频 ; "ID3" 02 | "ID3" 03 | "ID3" 04 | FFFB | FFF3 | FFF2 | FFFA ; audio/mpeg
+flac ; FLAC 无损音频 ; "fLaC" ; audio/flac
+wav ; WAV 音频 ; "RIFF" & @8 "WAVE" | "RF64" & @8 "WAVE" ; audio/wav
+m4a ; M4A 音频 ; @4 "ftypM4A " ; audio/mp4
+m4b ; M4B 有声书 ; @4 "ftypM4B "
+aac ; AAC 音频 ; FFF1 | FFF9 | "ADIF" ; audio/aac
+opus ; Opus 音频 ; "OggS" & ~64 "OpusHead" ; audio/ogg
+ogg oga ; Ogg Vorbis 音频 ; "OggS" & ~64 "vorbis" ; audio/ogg
+spx ; Speex 语音 ; "OggS" & ~64 "Speex   "
+ape ; APE 无损音频 ; "MAC " ; audio/x-ape
+wv ; WavPack 无损音频 ; "wvpk"
+tta ; TTA 无损音频 ; "TTA1" | "TTA2"
+tak ; TAK 无损音频 ; "tBaK"
+dsf ; DSD 音频 ; "DSD " 1C00
+dff ; DSD 音频 ; "FRM8" & @12 "DSD "
+aif aiff aifc ; AIFF 音频 ; "FORM" & @8 "AIFF" | "FORM" & @8 "AIFC" ; audio/aiff
+caf ; Core Audio 音频 ; "caff" 0001
+au snd ; AU 音频 ; ".snd" 0000
+mid midi ; MIDI 乐谱 ; "MThd" 00000006 ; audio/midi
+rmi ; MIDI 乐谱（RIFF 封装） ; "RIFF" & @8 "RMID"
+amr ; AMR 语音 ; "#!AMR" 0A | "#!AMR_MC" ; audio/amr
+awb ; AMR 宽带语音 ; "#!AMR-WB"
+silk slk ; SILK 语音（微信、QQ 的语音消息） ; "#!SILK_V3" | ?? "#!SILK_V3"
+ac3 ; 杜比数字音频 ; 0B77
+dts ; DTS 音频 ; 7FFE8001
+mpc ; Musepack 音频 ; "MPCK" | "MP+"
+voc ; Creative 语音 ; "Creative Voice File"
+sf2 ; SoundFont 音色库 ; "RIFF" & @8 "sfbk"
+xm ; XM 模块音乐 ; "Extended Module: "
+it ; Impulse Tracker 模块音乐 ; "IMPM"
+s3m ; Scream Tracker 模块音乐 ; @44 "SCRM"
+mod ; MOD 模块音乐 ; @1080 "M.K." | @1080 "M!K!" | @1080 "FLT4"
+spc ; SNES 音乐 ; "SNES-SPC700 Sound File Data"
+nsf ; NES 音乐 ; "NESM" 1A
+vgm ; 游戏机音乐 ; "Vgm "
+ncm ; 网易云音乐加密音频 ; "CTENFDAM"
+kgm kgma ; 酷狗音乐加密音频 ; 7CD532EB86027F4BA8AFA68E0FFF9914
+kwm ; 酷我音乐加密音频 ; "yeelion-kuwo"
+flp ; FL Studio 工程 ; "FLhd" 06000000
+
+[视频]
+mp4 m4a m4v m4s ; MP4 视频 ; @4 "ftypisom" | @4 "ftypiso" | @4 "ftypmp4" | @4 "ftypavc1" | @4 "ftypMSNV" | @4 "ftypdash" | @4 "ftypXAVC" | @4 "ftyphvc1" | @4 "styp" & ~64 "moof" ; video/mp4
+m4v ; M4V 视频 ; @4 "ftypM4V" ; video/x-m4v
+mov qt ; QuickTime 视频 ; @4 "ftypqt  " | @4 "moov" & ~32 "mvhd" | @4 "wide" & ~32 "mdat" ; video/quicktime
+3gp ; 3GP 视频 ; @4 "ftyp3gp" ; video/3gpp
+3g2 ; 3G2 视频 ; @4 "ftyp3g2"
+f4v ; Flash 视频 ; @4 "ftypf4v "
+mkv mka mks ; Matroska 视频 ; 1A45DFA3 & ~64 "matroska" ; video/x-matroska
+webm ; WebM 视频 ; 1A45DFA3 & ~64 "webm" ; video/webm
+avi ; AVI 视频 ; "RIFF" & @8 "AVI " ; video/x-msvideo
+wmv wma asf ; Windows Media 音视频 ; 3026B2758E66CF11A6D900AA0062CE6C ; video/x-ms-wmv
+flv ; FLV 视频 ; "FLV" 01 ; video/x-flv
+rmvb rm ; RealMedia 音视频 ; ".RMF" ; application/vnd.rn-realmedia
+mpg mpeg vob dat ; MPEG 视频 ; 000001BA | 000001B3 ; video/mpeg
+ts mts ; MPEG 传输流 ; 47 & @188 47 & @376 47 & @564 47 ; video/mp2t
+m2ts mts ; 蓝光、摄像机的 MPEG 传输流 ; @4 47 & @196 47 & @388 47 & @580 47 ; video/mp2t
+ogv ; Ogg Theora 视频 ; "OggS" & ~64 "theora" ; video/ogg
+swf ; Flash 动画 ; "FWS" | "CWS" | "ZWS" ; application/x-shockwave-flash
+mxf ; MXF 广播级视频 ; 060E2B34020501010D010201
+ivf ; IVF 视频 ; "DKIF" 0000
+y4m ; YUV4MPEG2 原始视频 ; "YUV4MPEG2 "
+bik bk2 ; Bink 游戏视频 ; "BIKi" | "BIKf" | "BIKh" | "KB2g" | "KB2j"
+smk ; Smacker 游戏视频 ; "SMK2" | "SMK4"
+wtv ; Windows 录制的电视节目 ; B7D800203749DA11A64E0007E95EAD8D
+dv ; DV 视频 ; 1F0700
+nut ; NUT 视频 ; "nut/multimedia container"
+
+[压缩包]
+zip ; ZIP 压缩包 ; "PK" 0304 | "PK" 0506 | "PK" 0708 ; application/zip
+rar ; RAR 压缩包 ; "Rar!" 1A0700 | "Rar!" 1A070100 ; application/vnd.rar
+7z ; 7-Zip 压缩包 ; "7z" BCAF271C ; application/x-7z-compressed
+gz gzip ; GZIP 压缩文件 ; 1F8B08 ; application/gzip
+tar ; TAR 归档 ; @257 "ustar" ; application/x-tar
+bz2 ; BZIP2 压缩文件 ; "BZh" & @4 314159265359 ; application/x-bzip2
+xz ; XZ 压缩文件 ; FD "7zXZ" 00 ; application/x-xz
+zst ; Zstandard 压缩文件 ; 28B52FFD ; application/zstd
+lz4 ; LZ4 压缩文件 ; 04224D18
+lzma ; LZMA 压缩文件 ; 5D000080 | 5D000004 | 5D000010
+lz ; LZIP 压缩文件 ; "LZIP" 01
+lzo ; LZO 压缩文件 ; 89 "LZO" 000D0A1A0A
+z ; compress 压缩文件 ; 1F9D | 1FA0
+sz ; Snappy 压缩文件 ; FF060000 "sNaPpY"
+cab ; CAB 安装包 ; "MSCF" 00000000 ; application/vnd.ms-cab-compressed
+arj ; ARJ 压缩包 ; 60EA
+lzh lha ; LZH 压缩包 ; @2 "-lh" & @6 "-"
+ace ; ACE 压缩包 ; @7 "**ACE**"
+alz ; ALZip 压缩包 ; "ALZ" 01
+egg ; ALZip EGG 压缩包 ; "EGGA"
+sit ; StuffIt 压缩包 ; "StuffIt " | "SIT!"
+zpaq ; ZPAQ 压缩包 ; "7kSt" A03183D38CB228B0D3 | "zPQ"
+cpio ; CPIO 归档 ; "070701" | "070702" | "070707" | C771
+a lib ; 静态库或 AR 归档 ; "!<arch>" 0A
+deb ; Debian 安装包 ; "!<arch>" 0A "debian-binary" ; application/vnd.debian.binary-package
+rpm ; RPM 安装包 ; EDABEEDB ; application/x-rpm
+pkg xar xip ; macOS 安装包（XAR 归档） ; "xar!" 001C
+crx ; Chrome 扩展 ; "Cr24"
+asar ; Electron 应用资源包 ; 04000000 & @16 7B2266696C6573223A
+wim esd swm ; Windows 映像 ; "MSWIM" 000000
+squashfs sfs snap ; SquashFS 只读文件系统 ; "hsqs" | "sqsh"
+unity3d assetbundle bundle ; Unity 资源包 ; "UnityFS" 00 | "UnityWeb" 00 | "UnityRaw" 00
+pak ; 虚幻引擎资源包 ; @-44 E1126F5A | @-204 E1126F5A | @-221 E1126F5A
+rpa ; RenPy 游戏资源包 ; "RPA-3.0 " | "RPA-2.0 "
+mpq ; 暴雪游戏资源包 ; "MPQ" 1A
+vpk ; Valve 游戏资源包 ; 3412AA55
+hdr cab ; InstallShield 安装包 ; "ISc("
+ex_ dl_ ; Windows 压缩的安装文件 ; "SZDD" 88F02733 | "KWAJ" 88F027D1
+
+[文档]
+pdf ; PDF 文档 ; "%PDF-" | EFBBBF "%PDF-" ; application/pdf
+ps ; PostScript 文档 ; "%!PS" ; application/postscript
+rtf ; RTF 文档 ; "{\rtf" ; application/rtf
+doc ; 旧版 Office 文档 ; D0CF11E0A1B11AE1 ; application/x-ole-storage
+chm ; CHM 帮助文档 ; "ITSF" 03000000 ; application/vnd.ms-htmlhelp
+hlp ; Windows 帮助文件 ; 3F5F0300
+mobi azw azw3 prc ; Kindle 电子书 ; @60 "BOOKMOBI" ; application/x-mobipocket-ebook
+pdb ; PalmDoc 电子书 ; @60 "TEXtREAd"
+lit ; 微软电子书 ; "ITOLITLS"
+one ; OneNote 笔记 ; E4525C7B8CD8A74DAEB15378D02996D3
+wpd ; WordPerfect 文档 ; FF "WPC"
+wri ; Windows 写字板文档 ; 31BE000000AB
+indd ; InDesign 文档 ; 0606EDF5D81D46E5BD31EFE7FE74B71D
+caj ; 知网 CAJ 文献 ; "CAJ" 00 | "HN" 00000000
+kdh ; 知网 KDH 文献 ; "KDH "
+ceb ; 方正 CEB 公文 ; "Founder CEB"
+pst ost ; Outlook 邮件数据 ; "!BDN"
+dbx ; Outlook Express 邮件 ; CFAD12FE
+dwg ; AutoCAD 图纸 ; "AC10" ; image/vnd.dwg
+enex ; 印象笔记导出 ; ~300 "<!DOCTYPE en-export"
+
+[三维模型]
+glb ; glTF 三维模型 ; "glTF" 02000000 ; model/gltf-binary
+fbx ; FBX 三维模型 ; "Kaydara FBX Binary"
+blend ; Blender 工程 ; "BLENDER"
+skp ; SketchUp 模型 ; FFFEFF0E53006B006500740063006800
+3ds ; 3DS 三维模型 ; 4D4D & @6 0200
+3dm ; Rhino 三维模型 ; "3D Geometry File Format"
+ply ; PLY 三维模型 ; "ply" 0A "format " | "ply" 0D0A "format "
+stl ; STL 三维模型（文本） ; "solid " & ~400 "facet normal"
+stp step ; STEP 三维模型 ; "ISO-10303-21"
+c4d ; Cinema 4D 工程 ; "QC4DC4D6"
+ma ; Maya 工程（文本） ; "//Maya ASCII"
+usdc usd ; USD 三维场景 ; "PXR-USDC"
+las ; LiDAR 点云 ; "LASF"
+
+[程序]
+exe dll ; Windows 程序 ; "MZ" ; application/vnd.microsoft.portable-executable
+elf so o bin axf ; Linux 程序 ; 7F "ELF" ; application/x-elf
+dylib o macho bundle so node ; macOS 程序 ; CFFAEDFE | CEFAEDFE | FEEDFACF | FEEDFACE ; application/x-mach-binary
+dylib macho bundle so node ; macOS 通用程序（几种芯片合在一起） ; CAFEBABE000000 | CAFEBABF000000
+bc ; LLVM 中间代码 ; "BC" C0DE | DEC0170B
+class ; Java 字节码 ; CAFEBABE0000 & @6 00 | CAFEBABE0003 & @6 002D ; application/java-vm
+dex ; Android 字节码 ; "dex" 0A ; application/vnd.android.dex
+odex ; 优化过的 Android 字节码 ; "dey" 0A
+wasm ; WebAssembly 程序 ; 00 "asm" 01000000 ; application/wasm
+pyc ; Python 字节码 ; ??0D0D0A
+luac ; Lua 字节码 ; 1B "Lua" | 1B "LJ"
+bc ; LLVM 中间码 ; "BC" C0DE
+lnk ; Windows 快捷方式 ; 4C0000000114020000000000C000000000000046 ; application/x-ms-shortcut
+arsc ; Android 资源表 ; 02000C00
+axml xml ; Android 二进制 XML ; 03000800
+jks keystore ; Java 密钥库 ; FEEDFEED00000002
+car ; macOS 资源目录 ; "BOMStore"
+nib ; macOS 界面文件 ; "NIBArchive"
+
+[游戏与模拟器]
+nes ; 红白机游戏 ; "NES" 1A
+fds ; 红白机磁碟机游戏 ; "FDS" 1A
+gb gbc ; Game Boy 游戏 ; @260 CEED6666CC0D000B
+gba ; GBA 游戏 ; @4 24FFAE51699AA221
+nds ; 任天堂 DS 游戏 ; @192 24FFAE51699AA221
+3ds cci ; 任天堂 3DS 游戏 ; @256 "NCSD"
+n64 z64 v64 ; 任天堂 64 游戏 ; 80371240 | 37804012 | 40123780
+gcm iso ; GameCube 光盘 ; @28 C2339F3D
+wbfs ; Wii 备份 ; "WBFS"
+rvz wia ; Wii、GameCube 压缩镜像 ; "RVZ" 01 | "WIA" 01
+xci ; Switch 卡带镜像 ; @256 "HEAD"
+nsp ; Switch 安装包 ; "PFS0"
+nro ; Switch 自制程序 ; @16 "NRO0"
+md gen bin ; 世嘉 MD 游戏 ; @256 "SEGA"
+cso ; PSP 压缩镜像 ; "CISO" 00000000
+pbp ; PSP 程序 ; 00 "PBP"
+xbe ; Xbox 程序 ; "XBEH"
+xex ; Xbox 360 程序 ; "XEX2"
+chd ; MAME 压缩光盘镜像 ; "MComprHD"
+
+[磁盘映像]
+iso ; ISO 光盘映像 ; @32769 "CD001" | @34817 "CD001" | @36865 "CD001" ; application/x-iso9660-image
+dmg ; macOS 磁盘映像 ; @-512 "koly" ; application/x-apple-diskimage
+sparseimage ; macOS 稀疏磁盘映像 ; "sprs" 0000
+vmdk ; VMware 虚拟磁盘 ; "KDMV" | "# Disk DescriptorFile"
+vhdx ; Hyper-V 虚拟磁盘 ; "vhdxfile"
+vhd ; Hyper-V 虚拟磁盘（旧版） ; "conectix" | @-512 "conectix"
+vdi ; VirtualBox 虚拟磁盘 ; @64 7F10DABE
+qcow2 qcow ; QEMU 虚拟磁盘 ; "QFI" FB
+img ; FAT 磁盘映像 ; @510 55AA & @54 "FAT1" | @510 55AA & @82 "FAT32"
+img ; NTFS 磁盘映像 ; @3 "NTFS    "
+img ; exFAT 磁盘映像 ; @3 "EXFAT   "
+img ; GPT 分区的磁盘映像 ; @512 "EFI PART"
+img ; ext 文件系统映像 ; @1080 53EF & @1082 0?00
+img ; XFS 文件系统映像 ; "XFSB"
+img ; APFS 文件系统映像 ; @32 "NXSB"
+img ; LUKS 加密磁盘 ; "LUKS" BABE
+img ; Android 启动映像 ; "ANDROID!" | "VNDRBOOT"
+img ; Android 稀疏映像 ; 3AFF26ED
+img ; Android 验证信息 ; "AVB0" 0000
+bin ; Android 升级包 ; "CrAU"
+ab ; Android 备份 ; "ANDROID BACKUP"
+dtb ; 设备树 ; D00DFEED
+img ; U-Boot 映像 ; 27051956
+gho ; Ghost 备份 ; FEEF01 | FEEF02
+mds ; Alcohol 光盘描述 ; "MEDIA DESCRIPTOR"
+nrg ; Nero 光盘映像 ; @-12 "NER5" | @-8 "NERO"
+isz ; 压缩的 ISO 映像 ; "IsZ!"
+e01 ; EnCase 取证镜像 ; "EVF" 090D0AFF00
+
+[字体]
+ttf ; TrueType 字体 ; 0001000000 & ~400 "cmap" | "true" 00 ; font/ttf
+otf ; OpenType 字体 ; "OTTO" 00 ; font/otf
+ttc otc ; 字体合集 ; "ttcf" 00 ; font/collection
+woff ; WOFF 网页字体 ; "wOFF" ; font/woff
+woff2 ; WOFF2 网页字体 ; "wOF2" ; font/woff2
+eot ; EOT 网页字体 ; @34 "LP" & @8 01000200 | @34 "LP" & @8 02000200 ; application/vnd.ms-fontobject
+pfb ; PostScript 字体 ; 8001 & @6 "%!PS-AdobeFont" | 8001 & @6 "%!FontType1"
+pcf ; X11 位图字体 ; 01 "fcp"
+
+[数据]
+db sqlite sqlite3 db3 ; SQLite 数据库 ; "SQLite format 3" 00 ; application/vnd.sqlite3
+mdb ; Access 数据库 ; 00010000 "Standard Jet DB"
+accdb ; Access 数据库 ; 00010000 "Standard ACE DB"
+mdf ndf ; SQL Server 数据文件 ; 010F0000
+rdb ; Redis 数据快照 ; "REDIS00"
+parquet ; Parquet 列式数据 ; "PAR1" & @-4 "PAR1"
+orc ; ORC 列式数据 ; "ORC" 0?
+avro ; Avro 数据 ; "Obj" 01
+arrow feather ; Arrow 列式数据 ; "ARROW1" 0000 | "FEA1"
+h5 hdf5 hdf ; HDF5 科学数据 ; 89 "HDF" 0D0A1A0A
+nc ; NetCDF 科学数据 ; "CDF" 01 | "CDF" 02
+mat ; MATLAB 数据 ; "MATLAB 5.0 MAT-file" | "MATLAB 7.3 MAT-file"
+npy ; NumPy 数组 ; 93 "NUMPY"
+gguf ; GGUF 大模型权重 ; "GGUF" 0?000000
+safetensors ; Safetensors 模型权重 ; @8 7B22 & @3 00000000
+tflite ; TensorFlow Lite 模型 ; @4 "TFL3"
+scpt ; AppleScript 脚本（编译过） ; "FasdUAS "
+metallib ; Metal 着色器库 ; "MTLB"
+der cer crt ; 证书（DER） ; 3082???? 3082
+idx ; Git 对象索引 ; FF "tOc"
+plist strings stringsdict loctable mom webarchive nib ; macOS 属性列表（二进制） ; "bplist0"
+hiv dat ; Windows 注册表文件 ; "regf"
+evtx ; Windows 事件日志 ; "ElfFile" 00
+evt ; Windows 事件日志（旧版） ; @4 "LfLe"
+dmp ; Windows 崩溃转储 ; "MDMP" | "PAGEDU64" | "PAGEDUMP"
+pf ; Windows 预读取文件 ; @4 "SCCA" | "MAM" 04
+pcap cap ; 网络抓包 ; D4C3B2A1 | A1B2C3D4 | 4D3CB2A1 | A1B23C4D ; application/vnd.tcpdump.pcap
+pcapng ; 网络抓包（新版） ; 0A0D0D0A & @8 4D3C2B1A | 0A0D0D0A & @8 1A2B3C4D
+torrent ; BT 种子 ; "d8:announce" | "d13:announce-list" | "d7:comment" | "d4:infod" | "d10:created by" ; application/x-bittorrent
+kdbx ; KeePass 密码库 ; 03D9A29A67FB4BB5
+kdb ; KeePass 密码库（旧版） ; 03D9A29A65FB4BB5
+ds_store ; macOS 文件夹设置 ; 00000001 "Bud1"
+pack ; Git 对象包 ; "PACK" 00000002
+index ; Git 暂存区 ; "DIRC" 0000000?
+mo ; 翻译数据 ; DE12049500000000 | 950412DE00000000
+shp ; 地图矢量数据 ; 0000270A00000000
+grib grb ; 气象数据 ; "GRIB"
+gpg ; GPG 加密文件 ; 8501 | 8502 | 8C0D04
+journal ; systemd 日志 ; "LPKSHHRH"

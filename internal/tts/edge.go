@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -230,22 +231,61 @@ func edgeDate() string {
 
 func rateText(rate int) string { return fmt.Sprintf("%+d%%", max(-90, min(rate, 200))) }
 
-// synthesize 合成一段文字（一次连接）。
+// synthesize 合成一段文字。优先用现成的连接；它要是已经被服务器断开了，换一条新的再来一次。
 func (p EdgeProfile) synthesize(ctx context.Context, text, voice string, rate int) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	conn, reused, err := edgeConns.take(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	wait := 45 * time.Second
+	if reused {
+		wait = edgeFirst
+	}
+	audio, err := p.speak(ctx, conn, wait, text, voice, rate)
+	if errors.Is(err, errDropped) && reused && ctx.Err() == nil {
+		conn.CloseNow()
+		if conn, err = p.open(ctx); err != nil {
+			return nil, err
+		}
+		audio, err = p.speak(ctx, conn, 45*time.Second, text, voice, rate)
+	}
+	if err != nil {
+		conn.CloseNow()
+		return nil, err
+	}
+	edgeConns.put(p, conn)
+	return audio, nil
+}
+
+// errDropped 表示还没有收到音频，连接就断了。
+var errDropped = errors.New("连接中断")
+
+// open 握手，并说明要什么格式的音频。格式一条连接只用说一次。
+func (p EdgeProfile) open(ctx context.Context) (*websocket.Conn, error) {
 	conn, err := p.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.CloseNow()
 	conn.SetReadLimit(8 << 20)
-
 	config := "X-Timestamp:" + edgeDate() + "\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n" +
 		`{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"` + p.Format + `"}}}}` + "\r\n"
 	if err := conn.Write(ctx, websocket.MessageText, []byte(config)); err != nil {
+		conn.CloseNow()
 		return nil, shortError(err)
 	}
+	return conn, nil
+}
+
+// speak 在一条连接上合成一段文字。成功之后连接还能接着用。
+// 过了 wait 还没有任何回应，就当作连接已经断了：服务器断开闲置的连接时不一定会通知。
+func (p EdgeProfile) speak(ctx context.Context, conn *websocket.Conn, wait time.Duration, text, voice string, rate int) ([]byte, error) {
+	caller := ctx
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	first := time.AfterFunc(wait, cancel)
+	defer first.Stop()
 	locale := "en-US"
 	if parts := strings.SplitN(voice, "-", 3); len(parts) == 3 {
 		locale = parts[0] + "-" + parts[1]
@@ -254,22 +294,25 @@ func (p EdgeProfile) synthesize(ctx context.Context, text, voice string, rate in
 		"<voice name='" + html.EscapeString(voice) + "'><prosody pitch='+0Hz' rate='" + rateText(rate) + "' volume='+0%'>" +
 		html.EscapeString(text) + "</prosody></voice></speak>"
 	msg := "X-RequestId:" + randomHex(16) + "\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:" + edgeDate() + "Z\r\nPath:ssml\r\n\r\n" + ssml
-	if err := conn.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
-		return nil, shortError(err)
-	}
-
 	var audio bytes.Buffer
+	broken := func(err error) error {
+		if caller.Err() != nil {
+			return errors.New("合成超时")
+		}
+		if audio.Len() == 0 {
+			return fmt.Errorf("%w（%v）", errDropped, err)
+		}
+		return fmt.Errorf("连接中断（%v）", err)
+	}
+	if err := conn.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+		return nil, broken(err)
+	}
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil {
-			if audio.Len() > 0 && websocket.CloseStatus(err) == websocket.StatusNormalClosure {
-				break
-			}
-			if ctx.Err() != nil {
-				return nil, errors.New("合成超时")
-			}
-			return nil, fmt.Errorf("连接中断（%v）", err)
+			return nil, broken(err)
 		}
+		first.Stop()
 		if kind == websocket.MessageText {
 			if bytes.Contains(data, []byte("Path:turn.end")) {
 				break
@@ -288,7 +331,6 @@ func (p EdgeProfile) synthesize(ctx context.Context, text, voice string, rate in
 			audio.Write(data[2+n:])
 		}
 	}
-	_ = conn.Close(websocket.StatusNormalClosure, "")
 	if audio.Len() == 0 {
 		return nil, errors.New("没有收到音频，可能是这个音色不存在：" + voice)
 	}
@@ -311,7 +353,30 @@ func EdgeVoice(cfg store.EdgeTTS, lang string) string {
 }
 
 // Split 把长文本按句子切成不超过 limit 字节的几段。
-func Split(text string, limit int) []string { return splitText(text, limit) }
+//
+// quick 表示引擎要合成完一整段才给声音（OpenAI 兼容接口、Kokoro）：第一段在靠前的标点处切开，早点出声。
+func Split(text string, limit int, quick bool) []string {
+	text = strings.TrimSpace(text)
+	if n := firstPause(text); quick && n > 0 {
+		return append([]string{text[:n]}, splitText(text[n:], limit)...)
+	}
+	return splitText(text, limit)
+}
+
+// firstPause 找第一个适合断开的标点，返回它后面的位置。太靠前会一顿一顿的，太靠后就没有意义了；没有合适的返回 0。
+func firstPause(text string) int {
+	for i, r := range text {
+		end := i + utf8.RuneLen(r)
+		switch {
+		case i > 200 || len(text)-end < 40:
+			return 0
+		case i < 40:
+		case strings.ContainsRune("。！？；，、\n", r), strings.ContainsRune(".!?;,", r) && text[end] == ' ':
+			return end
+		}
+	}
+	return 0
+}
 
 // WriteEdgeProfile 把参数写到数据目录（给用户一份可以改的底稿）。
 func WriteEdgeProfile(dataDir string, p EdgeProfile) error {

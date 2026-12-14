@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"strings"
 
@@ -18,6 +19,7 @@ type sysCommand struct {
 	confirm  string
 	line     string // 用 shell 执行的命令行
 	argv     []string
+	direct   func() error // 不用起进程就能做的（比如 macOS 锁屏）；失败了再用 argv
 	target   *match.Target
 	kw       []*match.Target
 }
@@ -78,11 +80,28 @@ func (s *System) item(c *sysCommand) core.Item {
 			Type: core.ActionFunc, Title: "执行", Confirm: c.confirm,
 			Fn: func(ctx context.Context, r *core.Run) error {
 				r.Hide()
-				bg := context.WithoutCancel(ctx)
-				if len(cmd.argv) > 0 {
-					return platform.Command(bg, cmd.argv[0], cmd.argv[1:]...).Start()
+				if cmd.direct != nil && cmd.direct() == nil {
+					return nil
 				}
-				return platform.ShellCommand(bg, cmd.line).Start()
+				bg := context.WithoutCancel(ctx)
+				c := platform.ShellCommand(bg, cmd.line)
+				if len(cmd.argv) > 0 {
+					c = platform.Command(bg, cmd.argv[0], cmd.argv[1:]...)
+				}
+				var out bytes.Buffer
+				c.Stdout, c.Stderr = &out, &out
+				if err := c.Start(); err != nil {
+					return err
+				}
+				// 系统不让做（比如没有「自动化」权限）时说清楚缺的是什么，不让它悄悄失败。
+				go func() {
+					if err := c.Wait(); err != nil {
+						if d := platform.ExplainDenied(out.String() + err.Error()); d != nil {
+							r.Host.Notify("「"+cmd.title+"」没有执行", d.Hint)
+						}
+					}
+				}()
+				return nil
 			},
 		}},
 	}

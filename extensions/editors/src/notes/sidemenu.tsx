@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import {
+  Check,
   ChevronsDownUp,
   ChevronsUpDown,
   Copy,
@@ -18,6 +19,7 @@ import {
   Trash2,
 } from "lucide-preact";
 import type { Node as FileNode } from "../host";
+import { defaultDesc, SORT_KEYS, sortDirectionLabels, type SortSpec } from "./sidebar";
 import { Btn } from "../../../../src/features/ui";
 
 export type SideMenuTarget =
@@ -60,6 +62,57 @@ function MenuItem(props: { icon: ComponentChildren; label: string; hint?: string
       <span>{props.label}</span>
       {props.hint && <kbd class="fx-menu-kbd">{props.hint}</kbd>}
     </button>
+  );
+}
+
+/** 文件栏顶上排序按钮的菜单：按什么排、哪个方向、文件夹是不是放在前面。 */
+export function SortMenu(props: { spec: SortSpec; anchor: DOMRect; onChange: (spec: SortSpec) => void; onClose: () => void }) {
+  const { spec, anchor, onChange, onClose } = props;
+  const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: anchor.left, top: anchor.bottom + 4 });
+  useLayoutEffect(() => {
+    const r = box.current?.getBoundingClientRect();
+    if (!r) return;
+    setPlace({ left: Math.max(6, Math.min(anchor.left, window.innerWidth - r.width - 6)), top: Math.min(anchor.bottom + 4, window.innerHeight - r.height - 6) });
+  }, [anchor]);
+  useEffect(() => {
+    const away = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node) && !(e.target as Element)?.closest?.("[data-sort-button]")) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener("mousedown", away, true);
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("blur", onClose);
+    return () => {
+      document.removeEventListener("mousedown", away, true);
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", onClose);
+    };
+  }, [onClose]);
+  const mark = (on: boolean) => (on ? <Check size={14} class="fx-menu-check" /> : <i class="fx-menu-blank" />);
+  const set = (next: Partial<SortSpec>) => {
+    onChange({ ...spec, ...next });
+    onClose();
+  };
+  const dir = sortDirectionLabels(spec.key);
+  return (
+    <div class="fx-menu fx-side-menu fx-sort-menu" ref={box} role="menu" style={{ left: `${place.left}px`, top: `${place.top}px` }} onContextMenu={(e) => e.preventDefault()}>
+      <div class="fx-menu-label">排序方式</div>
+      {SORT_KEYS.map((k) => (
+        <MenuItem key={k.key} icon={mark(spec.key === k.key)} label={k.label} onClick={() => set({ key: k.key, desc: spec.key === k.key ? spec.desc : defaultDesc(k.key) })} />
+      ))}
+      <div class="fx-menu-sep" />
+      <MenuItem icon={mark(!spec.desc)} label={dir.asc} onClick={() => set({ desc: false })} />
+      <MenuItem icon={mark(spec.desc)} label={dir.desc} onClick={() => set({ desc: true })} />
+      <div class="fx-menu-sep" />
+      <MenuItem icon={mark(spec.foldersFirst)} label="文件夹在前" onClick={() => set({ foldersFirst: !spec.foldersFirst })} />
+    </div>
   );
 }
 

@@ -243,18 +243,30 @@ func (e *autoEngine) snapshot() (ClickerConfig, []Macro, AutoStatus) {
 	return e.data.Clicker, append([]Macro{}, e.data.Macros...), e.status
 }
 
-// hotkeys 返回要注册的全局快捷键：ID → 组合键。
-func (e *autoEngine) hotkeys() map[string]string {
+// autoHotkey 是设置里快捷键表上的一行：连点器或某个键盘宏。
+type autoHotkey struct{ id, name, accel string }
+
+// hotkeyList 按连点器、键盘宏的顺序列出设了快捷键的项，带着给人看的名字。
+func (e *autoEngine) hotkeyList() []autoHotkey {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	out := map[string]string{}
+	var out []autoHotkey
 	if e.data.Clicker.Hotkey != "" {
-		out["auto:clicker"] = e.data.Clicker.Hotkey
+		out = append(out, autoHotkey{"auto:clicker", "鼠标连点器", e.data.Clicker.Hotkey})
 	}
 	for _, m := range e.data.Macros {
 		if m.Hotkey != "" {
-			out["macro:"+m.ID] = m.Hotkey
+			out = append(out, autoHotkey{"macro:" + m.ID, "键盘宏：" + m.Name, m.Hotkey})
 		}
+	}
+	return out
+}
+
+// hotkeys 返回要注册的全局快捷键：ID → 组合键。
+func (e *autoEngine) hotkeys() map[string]string {
+	out := map[string]string{}
+	for _, h := range e.hotkeyList() {
+		out[h.id] = h.accel
 	}
 	return out
 }

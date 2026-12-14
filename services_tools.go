@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -37,7 +36,7 @@ type mediaServer struct {
 func (a *App) startMedia() {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		log.Printf("[ERROR] 启动本机回环服务失败：%v", err)
+		logError("loopback", "启动本机回环服务失败：%v", err)
 		return
 	}
 	raw := make([]byte, 16)
@@ -107,18 +106,20 @@ type FinderKind struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Icon  string `json:"icon"`
+	// Exts 是这个类型包含的扩展名（不带点），右键菜单里可以复制。
+	Exts []string `json:"exts,omitempty"`
 }
 
-// Info 返回类型筛选、当前引擎和界面偏好。
 // OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。
 func (f *Finder) OpenFullDisk() { platform.OpenFullDiskAccessSettings() }
 
+// Info 返回类型筛选、当前引擎和界面偏好。
 func (f *Finder) Info() FinderInfo {
 	cfg := f.a.config.Get()
 	out := FinderInfo{Preview: cfg.Files.FindPreview, Meta: cfg.Files.FindMeta, Scope: cfg.Files.FindScope, Scopes: isDarwin}
 	out.Engine, out.Note = f.a.files.FindEngine()
 	for _, k := range providers.FileKinds {
-		out.Kinds = append(out.Kinds, FinderKind{ID: k.ID, Title: k.Title, Icon: f.a.engine.NormalizeIcon(k.Icon)})
+		out.Kinds = append(out.Kinds, FinderKind{ID: k.ID, Title: k.Title, Icon: f.a.engine.NormalizeIcon(k.Icon), Exts: providers.KindExts(k.ID)})
 	}
 	return out
 }
@@ -184,6 +185,7 @@ func (f *Finder) Thumbnail(ctx context.Context, path string) string {
 	if err != nil {
 		return ""
 	}
+	store.TouchCache(out) // 记下最近用过，清理缓存时留着它
 	return f.a.media.url(out)
 }
 
@@ -216,11 +218,50 @@ func (f *Finder) Open(path string) error { return f.a.host.OpenTarget(path) }
 // Reveal 在文件夹中显示。
 func (f *Finder) Reveal(path string) { f.a.host.Reveal(path) }
 
+// RunAsAdmin 以管理员身份运行程序、脚本或快捷方式（只在 Windows 上）。用户在确认框里点“否”不算出错。
+func (f *Finder) RunAsAdmin(path string) error {
+	if !providers.CanRunAsAdmin(path) {
+		return errors.New("这个文件不能以管理员身份运行")
+	}
+	if err := platform.StartFileAsAdmin(path); err != nil && !errors.Is(err, platform.ErrAdminCanceled) {
+		return err
+	}
+	return nil
+}
+
+// Properties 打开系统的“属性”窗口（只在 Windows 上）。
+func (f *Finder) Properties(path string) error { return platform.ShowProperties(path) }
+
 // CopyPath 复制路径。
 func (f *Finder) CopyPath(path string) { f.a.host.CopyText(path) }
 
 // CopyFile 复制文件本身。
 func (f *Finder) CopyFile(path string) error { return f.a.host.CopyFiles([]string{path}) }
+
+// CopyImage 把图片的内容放进剪贴板，可以直接贴进聊天窗口或文档。
+func (f *Finder) CopyImage(path string) error { return f.a.host.CopyImageFile(path) }
+
+// OpenWith 让用户选一个应用来打开。
+func (f *Finder) OpenWith(path string) error {
+	f.a.blurPaused.Store(true)
+	defer f.a.blurPaused.Store(false)
+	return openWith(path)
+}
+
+// Trash 把文件移到废纸篓（回收站）。移不了就报错，不会退而求其次直接删除。
+func (f *Finder) Trash(path string) error {
+	if !filepath.IsAbs(path) || filepath.Dir(path) == path {
+		return errors.New("没有指定文件")
+	}
+	if err := mygo.Shell.TrashItem(path); err != nil {
+		logWarn("finder", "移到废纸篓失败：%v", err)
+		return errors.New("移到废纸篓失败：" + err.Error())
+	}
+	return nil
+}
+
+// ClipboardText 返回剪贴板里的文字（搜索框右键菜单的“粘贴”）。
+func (f *Finder) ClipboardText() string { return f.a.host.ReadClipboardText() }
 
 // --- 计算器 ---
 
@@ -336,12 +377,27 @@ func (c *Calc) Clear() { c.a.calcHistory.clear() }
 // Clips 是剪贴板页的服务。
 type Clips struct{ a *App }
 
-// List 列出历史。kind：空 | text | image | files。
-func (c *Clips) List(query, kind string) []providers.ClipView {
-	list := c.a.clipboard.Entries(query, kind, 500)
+// List 列出历史。kind：空 | favorite | text | image | files。
+// since、until 是毫秒时间戳，只列这段时间里复制的；0 表示不限。
+func (c *Clips) List(query, kind string, since, until int64) []providers.ClipView {
+	var from, to time.Time
+	if since > 0 {
+		from = time.UnixMilli(since)
+	}
+	if until > 0 {
+		to = time.UnixMilli(until)
+	}
+	list := c.a.clipboard.EntriesBetween(query, kind, from, to, 1000)
 	for i := range list {
-		if list[i].Image != "" {
-			list[i].Image = c.a.engine.NormalizeIcon("image:" + list[i].Image)
+		if p := list[i].Image; p != "" {
+			list[i].Image = iconURL("image", p)
+			list[i].Thumb = iconURL("thumb", p)
+		}
+		if list[i].AppPath != "" {
+			list[i].AppIcon = iconURL("file", list[i].AppPath)
+		}
+		for _, f := range list[i].Files[:min(len(list[i].Files), 3)] {
+			list[i].FileIcons = append(list[i].FileIcons, iconURL("file", f))
 		}
 	}
 	return list
@@ -387,14 +443,54 @@ func (c *Clips) Text(id string) string {
 	return e.Text
 }
 
-// TogglePin 固定或取消固定。
-func (c *Clips) TogglePin(id string) { c.a.clipboard.TogglePin(id) }
+// ToggleFavorite 收藏或取消收藏，返回切换后是不是收藏着。
+func (c *Clips) ToggleFavorite(id string) bool { return c.a.clipboard.ToggleFavorite(id) }
+
+// SetNote 写备注（同时收藏）；空字符串清掉备注。
+func (c *Clips) SetNote(id, note string) { c.a.clipboard.SetNote(id, note) }
 
 // Remove 删除一条。
 func (c *Clips) Remove(id string) { c.a.clipboard.Remove(id) }
 
-// Clear 清空历史（固定的保留）。
+// Clear 清空历史（收藏的保留）。
 func (c *Clips) Clear() { c.a.clipboard.Clear() }
+
+// ImageFile 返回一张图片存在哪里（交给文字识别）。
+func (c *Clips) ImageFile(id string) string {
+	e, _ := c.a.clipboard.Entry(id)
+	return e.Image
+}
+
+// Reveal 在文件夹里显示这一条的文件（文件取第一个）。
+func (c *Clips) Reveal(id string) {
+	if e, ok := c.a.clipboard.Entry(id); ok && len(e.Files) > 0 {
+		c.a.host.HidePanel()
+		revealPath(e.Files[0])
+	}
+}
+
+// SaveImage 把一张图片另存到别处。返回存到了哪里，取消时是空字符串。
+func (c *Clips) SaveImage(ctx context.Context, id string) (string, error) {
+	e, ok := c.a.clipboard.Entry(id)
+	if !ok || e.Image == "" {
+		return "", errors.New("这条记录已经不在了")
+	}
+	c.a.blurPaused.Store(true)
+	defer c.a.blurPaused.Store(false)
+	dir, _ := mygo.App.Path(mygo.PathPictures)
+	dst, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent: mygo.CallerWindow(ctx), Title: "保存图片", DefaultPath: filepath.Join(dir, "图片 "+e.Time.Format("2006-01-02 15.04.05")+".png"),
+		Filters: []mygo.FileFilter{{Name: "PNG 图片", Extensions: []string{"png"}}},
+	})
+	if err != nil || dst == "" {
+		return "", err
+	}
+	data, err := os.ReadFile(e.Image)
+	if err != nil {
+		return "", err
+	}
+	return dst, store.WriteFileAtomic(dst, data)
+}
 
 // --- Windows 工具 ---
 
@@ -414,3 +510,6 @@ func (w *WinTools) Search(query string) []providers.WinTool { return w.a.wintool
 
 // Run 打开一个工具。
 func (w *WinTools) Run(name string) error { return w.a.wintools.Launch(name) }
+
+// RunAs 运行一个工具，admin 为 true 时以管理员身份（Windows 会弹出用户账户控制的确认框）。
+func (w *WinTools) RunAs(name string, admin bool) error { return w.a.wintools.LaunchAs(name, admin) }

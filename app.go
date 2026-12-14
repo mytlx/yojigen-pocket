@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	_ "embed"
-	"log"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -18,9 +18,12 @@ import (
 	"github.com/egoist/mygo"
 
 	"yojigen-pocket/internal/core"
+	"yojigen-pocket/internal/dict"
+	"yojigen-pocket/internal/hosts"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/reader"
+	"yojigen-pocket/internal/reminders"
 	"yojigen-pocket/internal/scripts"
 	"yojigen-pocket/internal/seed"
 	"yojigen-pocket/internal/store"
@@ -34,13 +37,13 @@ var trayIconColor []byte
 
 // App 把引擎、窗口和系统能力粘在一起。
 type App struct {
-	diagnostic diagnosticLog
-	paths      store.Paths
-	config     *store.ConfigStore
-	usage      *store.Usage
-	engine     *core.Engine
-	host       *host
-	version    string
+	log     *appLogger // 测试用自己的日志；正式运行时为空，用全局的 appLog
+	paths   store.Paths
+	config  *store.ConfigStore
+	usage   *store.Usage
+	engine  *core.Engine
+	host    *host
+	version string
 
 	apps      *providers.Apps
 	clipboard *providers.Clipboard
@@ -51,14 +54,19 @@ type App struct {
 
 	panel    *mygo.Window
 	settings *mygo.Window
-	catalog  *mygo.Window
 	tray     *mygo.Tray
+	// trayItems 是托盘菜单现在的各项（端到端测试读它、点它）；trayHotkeysOff 是菜单上「禁用全部快捷键」勾着没有。
+	trayMu         sync.Mutex
+	trayItems      []*mygo.MenuItem
+	trayHotkeysOff atomic.Bool
 
 	features *providers.Features
 	system   *providers.System
 	self     *providers.Self
 	web      *providers.Web
 	library  *reader.Library
+	dict     *dict.Manager
+	hosts    *hosts.Manager
 
 	detachedMu  sync.Mutex
 	detached    map[int]*detachedWindow
@@ -67,6 +75,7 @@ type App struct {
 	payloads          payloadStore
 	auto              *autoEngine
 	pluginHost        *pluginHost
+	reminders         *reminders.Scheduler
 	media             *mediaServer
 	calcHistory       *calcHistory
 	wintools          *providers.WinTools
@@ -84,6 +93,10 @@ type App struct {
 	blurGrace  atomic.Int64 // 这个时间点之前失去焦点不隐藏（截图结束后系统会把焦点还给之前的应用）
 	dragMu     sync.Mutex
 	dragOrigin map[int]mygo.Point
+	shooter    *shooter
+	// 正在拖主窗口的边缘调整大小：期间的位置不算用户挪动了主窗口。
+	resizing     atomic.Bool
+	resizeOrigin mygo.Rectangle // 由 dragMu 保护
 
 	queryMu     sync.Mutex
 	queryCancel context.CancelFunc
@@ -93,7 +106,11 @@ type App struct {
 	registered   []string
 	// hotkeysSuspended 为真时不注册任何全局热键：设置里正在录快捷键，按下的组合要交给页面，而不是触发它。
 	hotkeysSuspended bool
-	hotkeyCapture    atomic.Bool
+	// blockedBy 是现在在前台的、屏蔽名单上的程序；不为空时不注册任何全局快捷键。
+	blockedBy     string
+	blockWatch    sync.Once
+	frontHook     atomic.Pointer[platform.App] // 端到端测试里假装前台是某个程序
+	hotkeyCapture atomic.Bool
 
 	urlMu      sync.Mutex
 	pendingURL string
@@ -112,20 +129,23 @@ func (a *App) ready() {
 	a.version = mygo.App.Version()
 	a.paths = store.ResolvePaths(mygo.IsDev())
 	if err := a.paths.Ensure(); err != nil {
-		log.Printf("[ERROR] 创建用户目录失败：%v", err)
+		logError("app", "创建用户目录失败：%v", err)
 	}
 	if _, err := os.Stat(a.paths.Config); os.IsNotExist(err) {
 		if err := seed.Install(a.paths.Home); err != nil {
-			log.Printf("[ERROR] 写入示例文件失败：%v", err)
+			logError("app", "写入示例文件失败：%v", err)
 		}
 	}
 	a.config = store.NewConfigStore(a.paths.Config)
 	a.configureLog()
-	log.Printf("启动版本 %s", a.version)
+	logInfo("app", "启动 Yojigen Pocket %s（%s/%s）", a.version, runtime.GOOS, runtime.GOARCH)
+	logDebug("app", "用户目录：%s", a.paths.Home)
 	a.detached = map[int]*detachedWindow{}
 	a.dragOrigin = map[int]mygo.Point{}
+	a.shooter = newShooter(a)
 	a.loadState()
 	a.library = reader.Open(filepath.Join(a.paths.Data, "reader"))
+	a.openDict()
 	a.usage = store.NewUsage(a.paths.Data + "/usage.json")
 	a.host = &host{a: a}
 
@@ -141,6 +161,7 @@ func (a *App) ready() {
 	a.createPanel(cfg)
 	a.createTray()
 	a.pluginHost.restoreFloats()
+	a.startReminders()
 	a.applyHotkeys(cfg)
 	a.watchHome(ctx)
 	mygo.Theme.OnUpdated(func() { ThemeChanged.Broadcast(mygo.Theme.IsDark()) })
@@ -168,8 +189,13 @@ func (a *App) buildEngine(ctx context.Context) {
 			}
 			out := make([]providers.AppEntry, len(list))
 			chinese := platform.PrefersChinese()
+			// Windows：查出每个应用实际运行的程序和开始菜单里的快捷方式，右键菜单才有“在文件夹中显示”等。
+			files, _ := platform.AppFiles()
 			for i, x := range list {
 				e := providers.AppEntry{ID: x.ID, Name: x.Name, Path: x.Path}
+				if f, ok := files[x.ID]; ok {
+					e.Program, e.Shortcut = f.Program, f.Shortcut
+				}
 				// macOS 只按本进程的语言给一个名字。把中英文名都读出来：
 				// 显示跟系统语言走，另一个留作别名，两种写法都搜得到。
 				if zh, en := platform.AppNames(x.Path); zh != "" || en != "" {
@@ -188,7 +214,7 @@ func (a *App) buildEngine(ctx context.Context) {
 	}
 	go func() {
 		if err := a.apps.Refresh(); err != nil {
-			log.Printf("[ERROR] 读取应用列表失败：%v", err)
+			logError("apps", "读取应用列表失败：%v", err)
 		}
 	}()
 
@@ -197,6 +223,7 @@ func (a *App) buildEngine(ctx context.Context) {
 		Changed: func() { ClipboardChanged.Broadcast(struct{}{}) }}
 	a.clipboard.Load()
 	a.clipboard.Start(ctx)
+	go a.pruneCachesLoop(ctx)
 
 	a.snippets = &providers.Snippets{Dir: a.paths.Snippets}
 	a.snippets.Reload()
@@ -241,6 +268,7 @@ func (a *App) buildEngine(ctx context.Context) {
 	})
 	a.features.PayloadCommands = a.payloadCommands()
 	a.features.Custom = a.customKeywords
+	a.openHosts()
 	windows := &providers.Windows{
 		List: func() []providers.WindowEntry {
 			var out []providers.WindowEntry
@@ -270,39 +298,82 @@ func (a *App) buildEngine(ctx context.Context) {
 		a.wintools,
 		a.web,
 	)
+	a.engine.OwnerOf = a.features.OwnerOf
 	a.engine.IconURL = iconURL
 }
 
 func (a *App) selfCommands() []*providers.SelfCommand {
 	return []*providers.SelfCommand{
-		{ID: "settings", Title: "打开设置", Subtitle: "快捷键、外观、功能模块", Icon: "svg:settings",
+		{ID: "settings", Title: "打开设置", Subtitle: "通用、外观、快捷键、道具库与扩展", Icon: "svg:settings",
 			Keywords: []string{"settings", "preferences", "config", "偏好设置"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				a.openSettings("", "")
 				return nil
 			}},
-		{ID: "catalog", Title: "道具库", Subtitle: "分类查看全部功能、插件和脚本", Icon: "svg:layout-grid",
+		{ID: "catalog", Title: "道具库", Subtitle: "分类查看全部功能、扩展和脚本", Icon: "svg:layout-grid",
 			Keywords: []string{"djk", "catalog", "gadgets", "all", "全部功能"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				a.openCatalog()
 				return nil
 			}},
+		{ID: "extensions", Title: "扩展商店", Subtitle: "安装、更新、停用和卸载扩展", Icon: "svg:puzzle",
+			Keywords: []string{"kzsd", "kz", "extensions", "store", "plugins", "扩展", "插件"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("extensions", "store")
+				return nil
+			}},
+		{ID: "hotkeys", Title: "快捷键设置", Subtitle: "唤出热键、各项直达快捷键与冲突检查", Icon: "svg:keyboard",
+			Keywords: []string{"hotkeys", "shortcuts", "keymap", "快捷键", "热键"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("hotkeys", "")
+				return nil
+			}},
+		{ID: "translate-settings", Title: "翻译设置", Subtitle: "翻译服务接口、密钥与自动朗读", Icon: "svg:languages",
+			Keywords: []string{"translate settings", "翻译设置"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("translate", "")
+				return nil
+			}},
+		{ID: "ocr-settings", Title: "文字识别设置", Subtitle: "截图文字识别引擎与识别语言", Icon: "svg:scan-text",
+			Keywords: []string{"ocr settings", "识别设置", "文字识别设置"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("ocr", "")
+				return nil
+			}},
+		{ID: "speech-settings", Title: "语音朗读设置", Subtitle: "单词词典发音、语音合成引擎与音色", Icon: "svg:volume",
+			Keywords: []string{"tts", "speech", "发音设置", "语音设置", "朗读设置"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("speech", "")
+				return nil
+			}},
+		{ID: "logs", Title: "运行日志", Subtitle: "查看或导出软件运行与错误日志", Icon: "svg:file",
+			Keywords: []string{"logs", "diagnostic", "日志", "报错"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("logs", "")
+				return nil
+			}},
 		{ID: "new-command", Title: "新建脚本命令", Subtitle: "选一种语言，用模板写一个自己的工具", Icon: "svg:plus",
 			Keywords: []string{"new command", "new script", "create"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
-				a.openSettings("commands", "new")
+				a.openSettings("scripts", "new")
 				return nil
 			}},
-		{ID: "open-home", Title: "打开配置目录", Subtitle: "所有配置、脚本和插件都在这里", Icon: "svg:folder",
+		{ID: "open-home", Title: "打开配置目录", Subtitle: "所有配置、脚本和扩展都在这里", Icon: "svg:folder",
 			Keywords: []string{"config folder", "home", "data"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				return openPath(a.paths.Home)
 			}},
-		{ID: "reload", Title: "重新加载", Subtitle: "重新读取配置、脚本和插件", Icon: "svg:refresh",
+		{ID: "reload", Title: "重新加载", Subtitle: "重新读取配置、脚本和扩展", Icon: "svg:refresh",
 			Keywords: []string{"reload", "refresh"}, KeepOpen: true,
 			Run: func(_ context.Context, r *core.Run) error {
 				a.reloadAll()
@@ -331,6 +402,7 @@ func (a *App) reloadAll() {
 	a.config.Reload()
 	a.commands.Reload()
 	a.plugins.Reload()
+	a.pluginHost.prune()
 	a.snippets.Reload()
 	go func() { _ = a.apps.Refresh() }()
 	a.configApplied()
@@ -388,7 +460,7 @@ func (a *App) createPanel(cfg *store.Config) {
 	} else {
 		opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
 	}
-	a.panel = mygo.NewWindow(opts)
+	a.panel = newWindow(opts)
 	// 手动打开时直接显示主窗口，让人知道它已经在运行了；开机启动时安静地待在后台。
 	if !mygo.App.WasOpenedAtLogin() && os.Getenv("POCKET_HIDDEN") == "" {
 		a.panel.OnReadyToShow(func() {
@@ -435,7 +507,7 @@ const (
 // macOS 上不可调整大小的窗口 isZoomed 恒为真，mygo 会把它当成最大化而不再跟随。
 // 窗口的左上角保持不动，内容变化时输入框不会跳。
 func (a *App) resizePanel(width, height int) {
-	if a.panel == nil || width <= 0 || height <= 0 {
+	if a.panel == nil || width <= 0 || height <= 0 || a.resizing.Load() {
 		return
 	}
 	x, y := a.panel.Position()
@@ -466,6 +538,9 @@ func (a *App) showPanelWith(query string, activate bool) {
 		return
 	}
 	cfg := a.config.Get()
+	if a.resizing.Load() { // 拖边缘拖到一半被收起来了
+		a.endResize()
+	}
 	platform.CaptureFront()
 
 	payload := a.pendingPayload.Swap(nil)
@@ -563,6 +638,9 @@ func (a *App) togglePanel() {
 
 // openSettings 打开设置窗口。窗口只有一个，已打开时跳到指定分区。
 func (a *App) openSettings(section, arg string) {
+	if section == "hotkeys" {
+		arg = hotkeyID(arg)
+	}
 	if a.settings != nil && !a.settings.IsDestroyed() {
 		a.settings.Show()
 		a.settings.Focus()
@@ -580,8 +658,8 @@ func (a *App) openSettings(section, arg string) {
 	cfg := a.config.Get()
 	opts := mygo.WindowOptions{
 		Title:         "Yojigen Pocket 设置",
-		Width:         960,
-		Height:        660,
+		Width:         1040, // 道具库的卡片网格要这么宽
+		Height:        700,
 		MinWidth:      780,
 		MinHeight:     520,
 		StateKey:      "settings",
@@ -595,7 +673,7 @@ func (a *App) openSettings(section, arg string) {
 	} else {
 		opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
 	}
-	win := mygo.NewWindow(opts)
+	win := newWindow(opts)
 	a.settings = win
 	win.OnReadyToShow(func() {
 		a.registerHotkeyCapture(win)
@@ -623,7 +701,7 @@ func (a *App) createTray() {
 		Menu:           a.trayMenu(nil),
 	})
 	if err != nil {
-		log.Printf("[ERROR] 创建托盘图标失败：%v", err)
+		logError("tray", "创建托盘图标失败：%v", err)
 		return
 	}
 	// Windows 托盘左键触发 OnClick、右键弹出 Menu；macOS/Linux 有 Menu 时左键直接展开菜单（Linux 注册 OnClick 还会拖慢菜单响应）。
@@ -655,7 +733,64 @@ func (a *App) configApplied() {
 		a.panel.SetVibrancy(material(cfg))
 	}
 	a.applyHotkeys(cfg)
+	a.applyPin(cfg)
+	if len(cfg.BlockApps) > 0 {
+		a.blockWatch.Do(func() { go a.watchBlockedApps() })
+	}
+	if a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff {
+		a.refreshTray(a.windowList()) // 托盘菜单里「禁用全部快捷键」的勾跟着变
+	}
 	ConfigChanged.Broadcast(a.configView())
+}
+
+// blockedApp 返回在前台的、屏蔽名单上的那一项，没有就是空。
+func (a *App) blockedApp(cfg *store.Config) string {
+	if len(cfg.BlockApps) == 0 {
+		return ""
+	}
+	var front platform.App
+	if fake := a.frontHook.Load(); fake != nil {
+		front = *fake
+	} else {
+		front = platform.FrontAppQuick()
+	}
+	for _, n := range cfg.BlockApps {
+		if platform.AppMatches(n, front) {
+			return n
+		}
+	}
+	return ""
+}
+
+// watchBlockedApps 每半秒看一眼前台是谁：屏蔽名单上的程序到了前台，就把全局快捷键全部注销，
+// 按键原样交给它（只是不响应的话，按键还是被 Pocket 吞了）；它离开前台再注册回来。
+// 名单是空的时候不去读前台。
+func (a *App) watchBlockedApps() {
+	for range time.Tick(500 * time.Millisecond) {
+		name := a.blockedApp(a.config.Get())
+		a.hotkeyMu.Lock()
+		changed := a.blockedBy != name
+		a.blockedBy = name
+		a.hotkeyMu.Unlock()
+		if !changed {
+			continue
+		}
+		if name != "" {
+			logInfo("hotkey", "%s 在前台，暂停快捷键", name)
+		} else {
+			logInfo("hotkey", "屏蔽的程序离开前台，恢复快捷键")
+		}
+		a.applyHotkeys(a.config.Get())
+	}
+}
+
+// setHotkeysOff 打开或关掉「禁用全部快捷键」：托盘菜单和设置里的开关都走这里。
+func (a *App) setHotkeysOff(off bool) {
+	if err := a.config.Update(func(c *store.Config) { c.HotkeysOff = off }); err != nil {
+		logError("hotkey", "保存设置失败：%v", err)
+		return
+	}
+	a.configApplied()
 }
 
 // applyHotkeys 重新注册全部全局热键。注册失败的记下来显示在设置里。
@@ -669,6 +804,17 @@ func (a *App) suspendHotkeys(suspend bool) {
 	if changed {
 		a.applyHotkeys(a.config.Get())
 	}
+}
+
+// newWindow 创建窗口，并关掉 WebView 和系统自带的菜单：
+//   - 右键菜单由页面自己画（src/shared/contextmenu.js 和各功能的菜单）。在这里拦，嵌在页面里的
+//     PDF、扩展和脚本的页面也都管得到。
+//   - Windows 上单按 Alt 不再把焦点交给窗口的系统菜单，Alt 加数字这类快捷键松手后能接着打字。
+func newWindow(opts mygo.WindowOptions) *mygo.Window {
+	win := mygo.NewWindow(opts)
+	win.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
+	win.OnReadyToShow(func() { platform.KeepAltInPage(win.NativeHandle()) })
+	return win
 }
 
 func (a *App) registerHotkeyCapture(win *mygo.Window) {
@@ -687,30 +833,81 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 	if a.hotkeysSuspended {
 		return
 	}
+	if cfg.HotkeysOff {
+		a.hotkeyErrors = nil // 没注册，也就谈不上注册失败
+		logDebug("hotkey", "全部快捷键已禁用")
+		return
+	}
+	if a.blockedBy != "" {
+		logDebug("hotkey", "%s 在前台，快捷键先注销", a.blockedBy)
+		return
+	}
 	errs := map[string]string{}
+	owner := map[string]string{} // 已注册的组合键（统一写法）→ 用着它的那一项
 
 	register := func(id, accel string, fn func()) bool {
-		if accel == "" || slices.Contains(a.registered, accel) {
+		if accel == "" {
 			return false
 		}
-		if err := mygo.GlobalShortcut.Register(accel, fn); err != nil {
+		key := accelKey(accel)
+		if first, taken := owner[key]; taken {
+			// 同一个组合键只能给一项。以前这里直接跳过，后绑的那一项按了没反应，也没有任何提示。
+			errs[id] = "和「" + a.hotkeyOwnerName(first) + "」用了同一个快捷键"
+			return false
+		}
+		if err := mygo.GlobalShortcut.Register(accel, func() {
+			// 前台刚换成屏蔽的程序、还没来得及注销的那一下：不响应。
+			if a.blockedApp(a.config.Get()) != "" {
+				return
+			}
+			fn()
+		}); err != nil {
 			errs[id] = err.Error()
 			return false
 		}
+		owner[key] = id
 		a.registered = append(a.registered, accel)
 		return true
 	}
 
-	mainHotkey := cfg.Hotkey
-	if v := os.Getenv("POCKET_HOTKEY"); v != "" {
-		mainHotkey = v // 测试和开发时临时覆盖，不抢正式版的热键
-	}
+	mainHotkey := a.mainHotkey(cfg)
 	if !register("main", mainHotkey, a.togglePanel) {
 		// 主热键被占用时，退到一个备选组合，保证至少有一个入口；托盘图标也还能用。
 		if mainHotkey == store.DefaultHotkey && register("fallback", "Alt+Shift+Space", a.togglePanel) {
 			errs["main"] = "Alt+Space 已被其他程序占用，暂时改用 Alt+Shift+Space。可以在设置里换一个。"
 		}
 	}
+	for _, b := range a.hotkeyBindings(cfg) {
+		register(b.id, b.accel, b.run)
+	}
+	// 每次改设置都会重新注册一遍，只记新出现的问题，免得同一条警告反复刷。
+	for id, msg := range errs {
+		if a.hotkeyErrors[id] != msg {
+			logWarn("hotkey", "快捷键没有生效（%s）：%s", a.hotkeyOwnerName(id), msg)
+		}
+	}
+	logDebug("hotkey", "已注册 %d 个快捷键", len(a.registered))
+	a.hotkeyErrors = errs
+}
+
+// mainHotkey 是实际生效的唤出快捷键。
+func (a *App) mainHotkey(cfg *store.Config) string {
+	if v := os.Getenv("POCKET_HOTKEY"); v != "" {
+		return v // 测试和开发时临时覆盖，不抢正式版的热键
+	}
+	return cfg.Hotkey
+}
+
+// hotkeyBinding 是一个要注册的全局快捷键。
+type hotkeyBinding struct {
+	id, accel string
+	run       func()
+}
+
+// hotkeyBindings 按注册顺序列出唤出快捷键以外的全部全局快捷键：直达快捷键（含脚本头部写的）、连点器和键盘宏、摸鱼阅读。
+// 按 ID 排好序：两项撞了同一个组合键时，每次都是同一项生效，提示也稳定。
+func (a *App) hotkeyBindings(cfg *store.Config) []hotkeyBinding {
+	var out []hotkeyBinding
 	all := map[string]string{}
 	for id, k := range a.commands.Hotkeys() {
 		all[id] = k
@@ -718,18 +915,199 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 	for id, k := range cfg.Hotkeys {
 		all[id] = k
 	}
-	for id, accel := range all {
-		register(id, accel, func() { a.runByHotkey(id) })
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		if a.itemOff(cfg, id) {
+			continue // 停用的项不占快捷键
+		}
+		out = append(out, hotkeyBinding{id, all[id], func() { a.runByHotkey(id) }})
 	}
-	// 连点器和键盘宏的开始 / 停止键。
-	for id, accel := range a.auto.hotkeys() {
-		register(id, accel, func() { a.auto.toggle(id, a.host.Notify) })
+	autoKeys := a.auto.hotkeys()
+	for _, id := range slices.Sorted(maps.Keys(autoKeys)) {
+		if a.itemOff(cfg, id) {
+			continue
+		}
+		out = append(out, hotkeyBinding{id, autoKeys[id], func() { a.auto.toggle(id, a.host.Notify) }})
 	}
-	r := cfg.Reader
-	register("reader-boss", r.BossKey, a.toggleReader)
-	register("reader-prev", r.PrevKey, func() { a.readerCommand("prev") })
-	register("reader-next", r.NextKey, func() { a.readerCommand("next") })
-	a.hotkeyErrors = errs
+	// 窗口置顶只有 Windows 能做；别的系统上（测试时强制显示了设置页）不去占这个组合键。
+	if platform.PinSupported() && !a.itemOff(cfg, pinHotkeyID) {
+		// 放到后台做：目标程序卡死时，动它的窗口要一直等，不能拖住快捷键所在的线程。
+		out = append(out, hotkeyBinding{pinHotkeyID, cfg.Pin.Hotkey, func() { go a.togglePin() }})
+	}
+	for _, b := range []hotkeyBinding{
+		{"reader-boss", cfg.Reader.BossKey, a.toggleReader},
+		{"reader-prev", cfg.Reader.PrevKey, func() { a.readerCommand("prev") }},
+		{"reader-next", cfg.Reader.NextKey, func() { a.readerCommand("next") }},
+	} {
+		if !a.itemOff(cfg, b.id) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// itemOff 报告一项是不是被停用了：在道具库里关掉的、所属的功能或扩展整个停用了的、内置模块被关掉的。
+// 停用的项搜不到，快捷键不注册，从道具库、快捷键、URI 都打不开。软件自身命令（self:*）始终可用。
+func (a *App) itemOff(cfg *store.Config, id string) bool {
+	if strings.HasPrefix(id, "self:") {
+		return false
+	}
+	switch id {
+	case "reader-boss":
+		// 老板键就是「隐藏/显示阅读器」的快捷键，单独关掉那个命令它也不响应。
+		return slices.Contains(cfg.Disabled, "features:reader") || slices.Contains(cfg.Disabled, store.BossCommand)
+	case "reader-prev", "reader-next":
+		return slices.Contains(cfg.Disabled, "features:reader")
+	case "auto:clicker":
+		return slices.Contains(cfg.Disabled, "features:clicker")
+	case pinHotkeyID:
+		return slices.Contains(cfg.Disabled, "features:pin")
+	}
+	if strings.HasPrefix(id, "macro:") {
+		return slices.Contains(cfg.Disabled, "features:macro")
+	}
+	if slices.Contains(cfg.Disabled, id) {
+		return true
+	}
+	if owner := a.features.OwnerOf(id); owner != "" {
+		return slices.Contains(cfg.Disabled, owner)
+	}
+	if name, ok := strings.CutPrefix(id, "module:"); ok {
+		m, exists := cfg.Modules[name]
+		return exists && !m.Enabled
+	}
+	if plug, _, ok := a.plugins.OwnerOf(id); ok {
+		return slices.Contains(cfg.DisabledPlugins, plug)
+	}
+	return false
+}
+
+// accelKey 把组合键统一成一种规范写法（按当前系统展开 CmdOrCtrl、归一化修饰键别名与顺序），用来比较两个组合键是不是同一个。
+func accelKey(accel string) string {
+	s := strings.TrimSpace(accel)
+	if s == "" {
+		return ""
+	}
+	raw := strings.Split(s, "+")
+	var parts []string
+	for _, p := range raw {
+		if t := strings.TrimSpace(p); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	if strings.HasSuffix(s, "++") || s == "+" {
+		parts = append(parts, "+")
+	}
+	mac := runtime.GOOS == "darwin"
+	var mods []string
+	addMod := func(m string) {
+		if !slices.Contains(mods, m) {
+			mods = append(mods, m)
+		}
+	}
+	var keys []string
+	for _, p := range parts {
+		low := strings.ToLower(p)
+		switch low {
+		case "cmdorctrl":
+			if mac {
+				addMod("cmd")
+			} else {
+				addMod("ctrl")
+			}
+		case "cmd", "command", "⌘":
+			if mac {
+				addMod("cmd")
+			} else {
+				addMod("win")
+			}
+		case "win", "windows", "super", "meta":
+			if mac {
+				addMod("cmd")
+			} else {
+				addMod("win")
+			}
+		case "ctrl", "control", "⌃":
+			addMod("ctrl")
+		case "alt", "option", "opt", "⌥":
+			addMod("alt")
+		case "shift", "⇧":
+			addMod("shift")
+		case "return":
+			keys = append(keys, "enter")
+		case "esc":
+			keys = append(keys, "escape")
+		case "arrowup":
+			keys = append(keys, "up")
+		case "arrowdown":
+			keys = append(keys, "down")
+		case "arrowleft":
+			keys = append(keys, "left")
+		case "arrowright":
+			keys = append(keys, "right")
+		default:
+			keys = append(keys, low)
+		}
+	}
+	modOrder := map[string]int{"cmd": 0, "win": 1, "ctrl": 2, "alt": 3, "shift": 4}
+	slices.SortFunc(mods, func(a, b string) int { return modOrder[a] - modOrder[b] })
+	return strings.Join(append(mods, keys...), "+")
+}
+
+// hotkeyID 把「隐藏/显示阅读器」这个命令换成老板键：两个说的是同一个快捷键。
+func hotkeyID(id string) string {
+	if id == store.BossCommand {
+		return "reader-boss"
+	}
+	return id
+}
+
+// hotkeyTaken 返回已经用着这个组合键的另一项的 ID；没人用时返回空。
+func (a *App) hotkeyTaken(cfg *store.Config, id, accel string) string {
+	key := accelKey(accel)
+	if key == "" {
+		return ""
+	}
+	if id != "main" && key == accelKey(a.mainHotkey(cfg)) {
+		return "main"
+	}
+	for _, b := range a.hotkeyBindings(cfg) {
+		if hotkeyID(b.id) != hotkeyID(id) && b.accel != "" && accelKey(b.accel) == key {
+			return b.id
+		}
+	}
+	return ""
+}
+
+// hotkeyOwnerName 是一个快捷键使用者给人看的名字（提示“和谁重复了”用）。
+func (a *App) hotkeyOwnerName(id string) string {
+	switch id {
+	case "main", "fallback":
+		return "唤出 Yojigen Pocket"
+	case "reader-boss":
+		return "摸鱼阅读的老板键"
+	case "reader-prev":
+		return "摸鱼阅读的上一页"
+	case "reader-next":
+		return "摸鱼阅读的下一页"
+	case "auto:clicker":
+		return "连点器"
+	case pinHotkeyID:
+		return "窗口置顶"
+	}
+	if strings.HasPrefix(id, "macro:") {
+		return "键盘宏"
+	}
+	if name, ok := strings.CutPrefix(id, "module:"); ok {
+		if meta, ok := moduleMeta[name]; ok {
+			return meta.title
+		}
+	}
+	if a.engine != nil {
+		if it, ok := a.engine.Resolve(id); ok {
+			return it.Title
+		}
+	}
+	return id
 }
 
 func normalizeHotkeyInputMode(v string) string {
@@ -766,6 +1144,9 @@ func resolveHotkeyInput(mode string, readSelection, readClipboard func() string)
 func (a *App) runByHotkey(id string) {
 	go func() {
 		cfg := a.config.Get()
+		if a.itemOff(cfg, id) {
+			return // 停用的项不注册快捷键；URI 和测试钩子也走这里，同样不执行
+		}
 		detach := cfg.DetachOnHotkey[id]
 		inputMode := cfg.HotkeyInput[id]
 		// 内置模块：有页面的开页面（计算器、剪贴板、文件搜索），其余的带着前缀打开搜索框。
@@ -889,7 +1270,7 @@ func (a *App) watchHome(ctx context.Context) {
 		},
 	})
 	if err != nil {
-		log.Printf("[ERROR] 监听用户目录失败：%v", err)
+		logError("app", "监听用户目录失败：%v", err)
 		return
 	}
 	go func() {
@@ -926,6 +1307,8 @@ func (a *App) onHomeChanged(events []mygo.FileEvent) {
 	}
 	if plugins {
 		a.plugins.Reload()
+		a.pluginHost.prune()
+		a.applyHotkeys(a.config.Get())
 	}
 	if snippets {
 		a.snippets.Reload()

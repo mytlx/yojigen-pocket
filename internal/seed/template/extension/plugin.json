@@ -1,0 +1,10 @@
+{
+  "id": "{{id}}",
+  "name": "{{name}}",
+  "description": "用「新建扩展」生成的示例，改成你自己的功能",
+  "version": "0.1.0",
+  "icon": "🧩",
+  "keywords": ["{{id}}"],
+  "main": "index.html",
+  "height": 300
+}

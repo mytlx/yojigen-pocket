@@ -15,6 +15,7 @@ type fakeHost struct {
 	copied string
 	opened []string
 	hidden int
+	cfg    *store.ConfigStore
 }
 
 func (h *fakeHost) OpenTarget(t string) error   { h.opened = append(h.opened, t); return nil }
@@ -29,6 +30,17 @@ func (h *fakeHost) Notify(string, string)       {}
 func (h *fakeHost) HidePanel()                  { h.hidden++ }
 func (h *fakeHost) EditFile(string) error       { return nil }
 func (h *fakeHost) OpenSettings(string, string) {}
+func (h *fakeHost) SetItemEnabled(id string, enabled bool) error {
+	if h.cfg == nil {
+		return nil
+	}
+	return h.cfg.Update(func(c *store.Config) {
+		c.Disabled = slices.DeleteFunc(c.Disabled, func(x string) bool { return x == id })
+		if !enabled {
+			c.Disabled = append(c.Disabled, id)
+		}
+	})
+}
 
 type fakeProvider struct {
 	id    string
@@ -64,7 +76,7 @@ func newEngine(t *testing.T, ps ...Provider) (*Engine, *fakeHost, *store.ConfigS
 	}); err != nil {
 		t.Fatal(err)
 	}
-	h := &fakeHost{}
+	h := &fakeHost{cfg: cfg}
 	return NewEngine(h, cfg, store.NewUsage(filepath.Join(dir, "usage.json")), ps...), h, cfg
 }
 
@@ -201,6 +213,22 @@ func TestDisabledHidden(t *testing.T) {
 	}
 	if got := titles(e, t, QueryRequest{Text: "alp"}); !slices.Equal(got, []string{"alpine"}) {
 		t.Errorf("被隐藏的项不应出现：%v", got)
+	}
+	// 所属的功能停用了，命令也不出现；重新启用就回来。
+	e.OwnerOf = func(id string) string {
+		if id == "apps:alpine" {
+			return "apps:alpha"
+		}
+		return ""
+	}
+	if got := titles(e, t, QueryRequest{Text: "alp"}); len(got) != 0 {
+		t.Errorf("功能停用后它的命令不应出现：%v", got)
+	}
+	if err := cfg.Update(func(c *store.Config) { c.Disabled = nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(e, t, QueryRequest{Text: "alp"}); len(got) != 2 {
+		t.Errorf("重新启用后都应出现：%v", got)
 	}
 }
 
@@ -372,5 +400,48 @@ func TestMultiplePrefixes(t *testing.T) {
 	}
 	if got := titles(e, t, QueryRequest{Text: "filereport"}); slices.Equal(got, []string{"report.pdf"}) {
 		t.Errorf("字母前缀后面没有空格时不算前缀：%v", got)
+	}
+}
+
+// 首页上常用的那几项可以「从常用中移除」：删掉使用记录，首页上就没有了；固定的和默认入口没有这一项。
+func TestHomeForget(t *testing.T) {
+	apps := &fakeProvider{id: "apps", items: []string{"Calculator", "Chrome"}}
+	e, _, _ := newEngine(t, apps)
+	ctx := context.Background()
+	for _, id := range []string{"apps:Calculator", "apps:Chrome"} {
+		titles(e, t, QueryRequest{Text: "c"})
+		if err := e.Execute(ctx, ExecRequest{Item: id, Query: "c"}, func(ExecEvent) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.usage.TogglePin(store.Entry{ID: "apps:Chrome", Title: "Chrome"})
+	home := func() []Item {
+		var last Batch
+		if err := e.Query(ctx, QueryRequest{}, func(b Batch) error { last = b; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return last.Items
+	}
+	forgetAt := func(it Item) int {
+		return slices.IndexFunc(it.Actions, func(a Action) bool { return a.Title == "从常用中移除" })
+	}
+	items := home()
+	calc := slices.IndexFunc(items, func(it Item) bool { return it.ID == "apps:Calculator" })
+	chrome := slices.IndexFunc(items, func(it Item) bool { return it.ID == "apps:Chrome" })
+	if calc < 0 || chrome < 0 {
+		t.Fatalf("首页应有这两项：%v", items)
+	}
+	if forgetAt(items[chrome]) >= 0 {
+		t.Error("固定的不该有「从常用中移除」")
+	}
+	i := forgetAt(items[calc])
+	if i < 0 || items[calc].Actions[i-1].Title != "固定到首页" {
+		t.Fatalf("常用的应有「从常用中移除」，跟在「固定到首页」后面：%+v", items[calc].Actions)
+	}
+	if err := e.Execute(ctx, ExecRequest{Item: "apps:Calculator", Action: i}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(home(), func(it Item) bool { return it.ID == "apps:Calculator" }) {
+		t.Error("移除后首页上不该再有它")
 	}
 }

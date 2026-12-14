@@ -7,8 +7,10 @@ import { PluginFrame, type PluginHostHooks } from "../shared/pluginframe";
 
 export type ActiveView = View & { streaming?: boolean };
 
-export function ViewPane({ view, onSubmit, onClose, onToast, featureCtx }: {
+export function ViewPane({ view, onSubmit, onClose, onToast, featureCtx, fill }: {
   view: ActiveView;
+  /** 撑满窗口，不用固定的高度 */
+  fill?: boolean;
   onSubmit: (args: Record<string, string>) => void;
   onClose: () => void;
   onToast: (text: string, error?: boolean) => void;
@@ -16,14 +18,14 @@ export function ViewPane({ view, onSubmit, onClose, onToast, featureCtx }: {
 }) {
   switch (view.type) {
     case "feature":
-      return <FeatureHost view={view} ctx={featureCtx} />;
+      return <FeatureHost view={view} ctx={featureCtx} fill={fill} />;
     case "text":
     case "markdown":
       return <DocumentView view={view} onToast={onToast} />;
     case "form":
       return <FormView view={view} onSubmit={onSubmit} />;
     case "panel":
-      return <PanelView view={view} onClose={onClose} hooks={{ toast: onToast, detach: featureCtx.detach, remember: featureCtx.remember }} detachKey={featureCtx.detachKey} />;
+      return <PanelView view={view} onClose={onClose} fill={fill} hooks={{ toast: onToast, detach: featureCtx.detach, remember: featureCtx.remember }} detachKey={featureCtx.detachKey} />;
   }
   return null;
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -230,14 +231,27 @@ func (a *App) selectionFast() (text string, done bool) {
 	if mode == "off" {
 		return "", true
 	}
+	start := time.Now()
 	if text, ok := platform.SelectedText(); ok {
 		if strings.TrimSpace(text) == "" {
+			logDebug("selection", "%s读取：没有选中文字（%s）", selectionReader, sinceMillis(start))
 			return "", true
 		}
+		logDebug("selection", "%s读到 %d 个字（%s）", selectionReader, utf8.RuneCountInString(text), sinceMillis(start))
 		return text, true
 	}
-	return "", mode != "auto"
+	if mode != "auto" {
+		logDebug("selection", "%s读不到这个应用的选中文字，设置为只读取，不再模拟复制（%s）", selectionReader, sinceMillis(start))
+		return "", true
+	}
+	logDebug("selection", "%s读不到这个应用的选中文字，改用模拟复制（%s）", selectionReader, sinceMillis(start))
+	return "", false
 }
+
+// selectionReader 是当前系统上只读读取选中文字的方式，写日志用。
+var selectionReader = map[string]string{"darwin": "辅助功能", "windows": "UI 自动化"}[runtime.GOOS]
+
+func sinceMillis(t time.Time) string { return fmt.Sprintf("%d ms", time.Since(t).Milliseconds()) }
 
 // copyWait 是模拟复制后等剪贴板变化的时间。正常的应用几十毫秒内就会响应；
 // 等到头也没变，就当作什么都没选中。
@@ -252,19 +266,28 @@ func (a *App) selectionSlow() string {
 	if !ok {
 		return ""
 	}
+	start := time.Now()
 	a.clipboard.Suppress(1500 * time.Millisecond)
 	saved := snapshotClipboard()
 	if err := platform.SendCopy(); err != nil {
+		if errors.Is(err, platform.ErrCopySkipped) {
+			logDebug("selection", "前台是终端，不模拟复制（没选中文字时 Ctrl+C 会中断程序）")
+		} else {
+			logWarn("selection", "模拟复制失败：%v", err)
+		}
 		return ""
 	}
 	if !platform.WaitClipboardChange(before, copyWait) {
+		logDebug("selection", "模拟复制后剪贴板没变化，当作没有选中文字（%s）", sinceMillis(start))
 		return "" // 什么都没选中
 	}
 	text := mygo.Clipboard.ReadText()
 	saved.restore()
 	if strings.TrimSpace(text) == "" {
+		logDebug("selection", "模拟复制得到的不是文字（%s）", sinceMillis(start))
 		return ""
 	}
+	logDebug("selection", "模拟复制读到 %d 个字（%s）", utf8.RuneCountInString(text), sinceMillis(start))
 	return text
 }
 
@@ -322,7 +345,7 @@ func (a *App) placePanel(cfg *store.Config) {
 
 // panelMoved 在主窗口位置变化时调用：是用户拖的，就记下来。
 func (a *App) panelMoved() {
-	if a.panel == nil || !a.panel.IsVisible() {
+	if a.panel == nil || !a.panel.IsVisible() || a.resizing.Load() {
 		return
 	}
 	x, y := a.panel.Position()
@@ -459,7 +482,7 @@ func (a *App) payloadCommands() []*providers.PayloadCommand {
 			Keywords: []string{"reveal", "finder", "xs", "显示"}, Accept: isFiles,
 			Run: func(_ context.Context, r *core.Run, p *core.Payload) error {
 				r.Hide()
-				mygo.Shell.ShowItemInFolder(p.Files[0])
+				revealPath(p.Files[0])
 				return nil
 			}},
 		{ID: "file-copy-path", Title: "复制路径", Icon: "svg:text", Score: 0.56, KeepOpen: true,

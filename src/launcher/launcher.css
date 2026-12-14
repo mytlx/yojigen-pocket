@@ -11,8 +11,74 @@ body {
   flex-direction: column;
   width: var(--panel-width);
   border-radius: var(--radius-panel);
-  background: rgba(var(--surface-rgb), var(--tint));
+  background: var(--wash), rgba(var(--surface-rgb), var(--tint));
   overflow: hidden;
+}
+
+/* 正在拖边缘：页面撑满窗口。 */
+.pk-panel.is-resizing {
+  width: 100vw;
+  height: 100vh;
+}
+.pk-panel.is-resizing > .pk-body {
+  flex: 1;
+  min-height: 0;
+}
+.pk-panel.is-resizing .pk-view-enter,
+.pk-panel.is-resizing .pk-feature {
+  height: 100%;
+}
+/* 边缘的拖动条（edges.tsx）。留得很窄，不挡右边的滚动条。 */
+.pk-edge {
+  --app-region: no-drag;
+  position: absolute;
+  z-index: 40;
+  touch-action: none;
+}
+.pk-edge.is-n,
+.pk-edge.is-s {
+  left: 16px;
+  right: 16px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.pk-edge.is-w,
+.pk-edge.is-e {
+  top: 16px;
+  bottom: 16px;
+  width: 4px;
+  cursor: ew-resize;
+}
+.pk-edge.is-nw,
+.pk-edge.is-ne,
+.pk-edge.is-sw,
+.pk-edge.is-se {
+  width: 16px;
+  height: 16px;
+}
+.pk-edge.is-nw,
+.pk-edge.is-se {
+  cursor: nwse-resize;
+}
+.pk-edge.is-ne,
+.pk-edge.is-sw {
+  cursor: nesw-resize;
+}
+.pk-edge[class*="is-n"] {
+  top: 0;
+}
+.pk-edge[class*="is-s"] {
+  bottom: 0;
+}
+.pk-edge.is-w,
+.pk-edge.is-nw,
+.pk-edge.is-sw {
+  left: 0;
+}
+.pk-edge.is-e,
+.pk-edge.is-ne,
+.pk-edge.is-se {
+  right: 0;
 }
 
 /* 液态玻璃的亮边：顶部一道高光，四周一圈细边。不挡点击。 */
@@ -65,7 +131,7 @@ body {
   padding: 0 10px 0 6px;
   border: 0;
   border-radius: 10px;
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
   font-weight: 500;
   white-space: nowrap;
@@ -190,7 +256,7 @@ body {
   right: 6px;
   z-index: 0;
   border-radius: var(--row-radius);
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim), inset 0 1px 0 var(--rim);
   pointer-events: none;
   transition: transform 300ms var(--spring), height 200ms var(--ease-out), width 300ms var(--spring), opacity 120ms;
@@ -342,6 +408,23 @@ body {
 }
 .pk-tile.is-selected .pk-icon {
   animation: q-bob 420ms var(--spring);
+}
+/* 拖动固定的图标：拿起来的那个浮在上面，选中块先藏起来 */
+.pk-home.is-dragging,
+.pk-home.is-dragging .pk-tile {
+  cursor: grabbing;
+}
+.pk-home.is-dragging .pk-cursor {
+  opacity: 0 !important;
+}
+.pk-tile.is-dragged {
+  z-index: 3;
+  background: var(--sel-fill);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim), 0 8px 24px rgba(0, 0, 0, 0.18);
+  will-change: transform;
+}
+.pk-tile.is-dragged .pk-icon {
+  animation: none;
 }
 .pk-tile-title {
   max-width: 100%;
@@ -496,7 +579,7 @@ body {
   border-radius: 8px;
 }
 .pk-action.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
 }
 .pk-action-keys {
   display: inline-flex;
@@ -661,7 +744,7 @@ body {
 }
 .pk-form-submit {
   align-self: flex-end;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font-weight: 500;
 }
@@ -752,7 +835,7 @@ body {
   transition: background var(--dur-fast), transform var(--dur) var(--spring);
 }
 .pk-chip:hover {
-  background: var(--sel);
+  background: var(--sel-fill);
 }
 .pk-chip:active {
   transform: scale(0.95);

@@ -170,16 +170,30 @@ func FrontApp() App {
 	if err != nil {
 		return App{}
 	}
-	out, err := exec.CommandContext(ctx, "lsappinfo", "info", "-only", "name", strings.TrimSpace(string(asn))).Output()
+	out, err := exec.CommandContext(ctx, "lsappinfo", "info", "-only", "name", "-only", "bundlepath", strings.TrimSpace(string(asn))).Output()
 	if err != nil {
 		return App{}
 	}
-	// 输出形如："LSDisplayName"="Safari"
-	_, name, ok := strings.Cut(strings.TrimSpace(string(out)), "=")
-	if !ok {
-		return App{}
+	return parseAppInfo(string(out))
+}
+
+// parseAppInfo 读 lsappinfo 的输出，一行一项，形如："LSDisplayName"="Safari"。
+func parseAppInfo(out string) App {
+	var app App
+	for _, line := range strings.Split(out, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		value = strings.Trim(value, `"`)
+		switch strings.Trim(key, `"`) {
+		case "LSDisplayName":
+			app.Name = value
+		case "LSBundlePath":
+			app.Path = value
+		}
 	}
-	return App{Name: strings.Trim(name, `"`)}
+	return app
 }
 
 var (
@@ -412,6 +426,9 @@ func CaptureRegion(ctx context.Context, path string) (bool, error) {
 	}
 	return false, nil
 }
+
+// KeepAltInPage 只有 Windows 需要：那里单按 Alt 会激活窗口的系统菜单。
+func KeepAltInPage(uintptr) {}
 
 // RegisterHotkeyCapture macOS 无需拦截 Windows 系统窗口菜单。
 func RegisterHotkeyCapture(uintptr, *atomic.Bool, func(string)) {}

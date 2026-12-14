@@ -27,6 +27,7 @@ import (
 	"yojigen-pocket/internal/peer"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/runner"
+	"yojigen-pocket/internal/seed"
 	"yojigen-pocket/internal/store"
 	"yojigen-pocket/internal/tts"
 	"yojigen-pocket/internal/workspace"
@@ -117,6 +118,9 @@ func (h *pluginHost) call(ctx context.Context, id, tool, method string, raw []an
 
 	if name, isPeer := strings.CutPrefix(method, "peer."); isPeer {
 		return h.peerCall(m, id, name, args, win)
+	}
+	if name, ok := strings.CutPrefix(method, "reminders."); ok {
+		return h.reminderCall(m, id, tool, name, args)
 	}
 	if name, isFS := strings.CutPrefix(method, "fs."); isFS {
 		return h.fs(ctx, m, id, name, args, win)
@@ -577,7 +581,7 @@ func (h *pluginHost) openFloat(plugin, tool string) error {
 	}
 	wa := mygo.Screen.PrimaryDisplay().WorkArea
 	q := url.Values{"p": {plugin}, "t": {t.ID}, "u": {view.URL}}
-	win := mygo.NewWindow(mygo.WindowOptions{
+	win := newWindow(mygo.WindowOptions{
 		Title: t.Title, URL: "/float.html?" + q.Encode(), Width: w, Height: hgt,
 		X: max(wa.X, wa.X+wa.Width-w-60), Y: max(wa.Y, wa.Y+wa.Height-hgt-10),
 		Hidden: true, Frameless: true, Transparent: true, AlwaysOnTop: true, SkipTaskbar: true, DisableShadow: true,
@@ -634,11 +638,28 @@ func (h *pluginHost) restoreFloats() {
 	a.stateMu.Lock()
 	keys := slices.Clone(a.state.Floats)
 	a.stateMu.Unlock()
+	cfg := a.config.Get()
 	for _, key := range keys {
 		plugin, tool, _ := strings.Cut(key, "/")
+		if t, ok := a.plugins.ToolOf(plugin, tool); ok && slices.Contains(cfg.Disabled, t.ItemID()) {
+			h.remember(key, false) // 这个工具在道具库里被关掉了
+			continue
+		}
 		if err := h.openFloat(plugin, tool); err != nil {
 			h.remember(key, false)
 		}
+	}
+}
+
+// closeToolFloat 关掉一个工具的悬浮窗（道具库里单独停用这个工具时）。不是悬浮窗工具时什么也不做。
+func (h *pluginHost) closeToolFloat(id string) {
+	rest, ok := strings.CutPrefix(id, "plugins:")
+	if !ok {
+		return
+	}
+	plug, tool, _ := strings.Cut(rest, "/")
+	if t, ok := h.a.plugins.ToolOf(plug, tool); ok && t.Window == "float" {
+		h.closeFloat(floatKey(plug, t.ID), true)
 	}
 }
 
@@ -670,6 +691,26 @@ func (h *pluginHost) stopAll() {
 	h.mu.Unlock()
 	for _, b := range backs {
 		b.stop()
+	}
+}
+
+// prune 清理已从磁盘移走、被停用或清单损坏的扩展遗留下的悬浮窗和后端进程。
+func (h *pluginHost) prune() {
+	h.mu.Lock()
+	seen := map[string]bool{}
+	for key := range h.floats {
+		if plug, _, ok := strings.Cut(key, "/"); ok {
+			seen[plug] = true
+		}
+	}
+	for plug := range h.backs {
+		seen[plug] = true
+	}
+	h.mu.Unlock()
+	for plug := range seen {
+		if _, _, ok := h.a.plugins.ManifestOf(plug); !ok {
+			h.stop(plug, false)
+		}
 	}
 }
 
@@ -1007,6 +1048,9 @@ func (e *Extensions) Uninstall(id string, removeData bool) error {
 	if err := os.RemoveAll(filepath.Join(a.paths.Plugins, id)); err != nil {
 		return err
 	}
+	if a.reminders != nil {
+		a.reminders.Remove(id) // 重装后打开一次页面会重新登记
+	}
 	if removeData {
 		_ = os.Remove(a.pluginStoragePath(id))
 		_ = os.RemoveAll(filepath.Join(a.paths.Data, "plugins", id+"-files"))
@@ -1048,8 +1092,38 @@ func (e *Extensions) SetEnabled(id string, enabled bool) error {
 	e.reload()
 	if enabled {
 		a.pluginHost.restoreFloats()
+		if a.reminders != nil {
+			a.reminders.Check()
+		}
 	}
 	return nil
+}
+
+// Scaffold 按模板新建一个扩展（一个 plugin.json 加一个网页），放进扩展目录并加载。
+// id 是文件夹名，也是默认的关键词；name 是显示的名字，留空就用 id。
+func (e *Extensions) Scaffold(id, name string) (*providers.PluginInfo, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	name = strings.TrimSpace(name)
+	if !providers.ValidPluginID(id) {
+		return nil, errors.New("ID 只能用小写字母、数字和连字符，以字母或数字开头")
+	}
+	if name == "" {
+		name = id
+	}
+	dir := filepath.Join(e.a.paths.Plugins, id)
+	if _, err := os.Stat(dir); err == nil {
+		return nil, fmt.Errorf("扩展目录里已经有「%s」了，换一个 ID", id)
+	}
+	if err := seed.ScaffoldExtension(dir, id, name); err != nil {
+		return nil, err
+	}
+	e.reload()
+	for _, p := range e.List() {
+		if p.ID == id {
+			return &p, nil
+		}
+	}
+	return nil, errors.New("生成了文件，但没能加载，看看扩展目录里的 plugin.json")
 }
 
 // Reveal 在文件管理器里打开扩展的文件夹；id 为空时打开放扩展的总目录。

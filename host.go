@@ -2,11 +2,11 @@ package main
 
 import (
 	"crypto/sha1"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 
 	"yojigen-pocket/internal/platform"
+	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/store"
 )
 
@@ -37,7 +38,8 @@ func launchApp(path string) error {
 
 func openPath(p string) error {
 	if runtime.GOOS == "windows" {
-		return platform.ShellOpen("open", p)
+		// 用默认动作，和双击一样：文件夹的默认动作可能已经被 Directory Opus 这类软件换成了它自己。
+		return platform.ShellOpen("", p)
 	}
 	return mygo.Shell.OpenPath(p)
 }
@@ -47,6 +49,15 @@ func openExternal(rawURL string) error {
 		return platform.ShellOpen("open", rawURL)
 	}
 	return mygo.Shell.OpenExternal(rawURL)
+}
+
+// revealPath 打开文件所在的文件夹并选中它。Windows 上走系统外壳的接口，
+// 装了 Directory Opus 这类接管资源管理器的软件时由它打开；失败了再直接用资源管理器。
+func revealPath(p string) {
+	if runtime.GOOS == "windows" && platform.RevealInFolder(p) == nil {
+		return
+	}
+	mygo.Shell.ShowItemInFolder(p)
 }
 
 func platformPaste() error { return platform.SendPaste() }
@@ -75,7 +86,7 @@ func (h *host) OpenTarget(t string) error {
 	}
 	return openPath(platform.ExpandHome(t))
 }
-func (h *host) Reveal(p string)   { mygo.Shell.ShowItemInFolder(platform.ExpandHome(p)) }
+func (h *host) Reveal(p string)   { revealPath(platform.ExpandHome(p)) }
 func (h *host) CopyText(t string) { mygo.Clipboard.WriteText(t) }
 func (h *host) CopyImageFile(p string) error {
 	data, err := os.ReadFile(p)
@@ -86,30 +97,94 @@ func (h *host) CopyImageFile(p string) error {
 }
 func (h *host) CopyFiles(paths []string) error { return mygo.Clipboard.WriteFiles(paths...) }
 func (h *host) ReadClipboardText() string      { return mygo.Clipboard.ReadText() }
-func (h *host) PasteToFront() error            { return platform.SendPaste() }
+func (h *host) PasteToFront() error            { return sendPaste() }
 func (h *host) TypeToFront(t string) error     { return platform.SendText(t) }
 func (h *host) HidePanel()                     { h.a.hidePanel() }
 func (h *host) OpenSettings(section, arg string) {
 	h.a.openSettings(section, arg)
 }
 
+func (h *host) SetItemEnabled(id string, enabled bool) error {
+	return (&Catalog{a: h.a}).SetEnabled(id, enabled)
+}
+
 func (h *host) Notify(title, body string) {
 	go func() {
 		n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body})
 		if err := n.Show(); err != nil {
-			log.Printf("[ERROR] 通知失败（%s：%s）：%v", title, body, err)
+			logError("notify", "通知失败（%s：%s）：%v", title, body, err)
 		}
 	}()
 }
 
 func (h *host) EditFile(p string) error {
-	if editor := h.a.config.Get().Editor; editor != "" {
-		parts := strings.Fields(editor)
-		cmd := platform.DetachedCommand(parts[0], append(parts[1:], p)...)
+	if name, args := editorCommand(h.a.config.Get().Editor, p); name != "" {
+		cmd := platform.DetachedCommand(name, args...)
 		cmd.Dir = platform.WorkDir(p)
 		return cmd.Start()
 	}
 	return platform.OpenInEditor(p)
+}
+
+// editorCommand 把设置里的编辑器变成要执行的命令。可以是：
+//   - 程序的完整位置，带空格也行（下拉框里选的、浏览选的就是这样）；macOS 上的 .app 用 open -a 打开；
+//   - 命令加参数，比如 code -n、subl -w；程序位置带空格又要加参数时，用双引号把位置括起来。
+//
+// 留空返回空，用系统默认的编辑器。
+func editorCommand(editor, file string) (string, []string) {
+	editor = strings.TrimSpace(editor)
+	if editor == "" {
+		return "", nil
+	}
+	if st, err := os.Stat(editor); err == nil {
+		if runtime.GOOS == "darwin" && st.IsDir() && strings.HasSuffix(editor, ".app") {
+			return "open", []string{"-a", editor, file}
+		}
+		return editor, []string{file}
+	}
+	parts := splitCommandLine(editor)
+	if len(parts) == 0 {
+		return "", nil
+	}
+	if runtime.GOOS == "darwin" && strings.HasSuffix(parts[0], ".app") {
+		return "open", append([]string{"-a", parts[0], file}, prependArgs(parts[1:])...)
+	}
+	return parts[0], append(parts[1:], file)
+}
+
+// prependArgs 是 open -a 后面要传给程序本身的参数：open 要求写在 --args 后面。
+func prependArgs(args []string) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	return append([]string{"--args"}, args...)
+}
+
+// splitCommandLine 按空白拆开命令行，双引号括起来的算一段（引号本身去掉）。
+func splitCommandLine(s string) []string {
+	var out []string
+	var cur strings.Builder
+	quoted, has := false, false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			quoted = !quoted
+			has = true
+		case (r == ' ' || r == '\t') && !quoted:
+			if has {
+				out = append(out, cur.String())
+				cur.Reset()
+				has = false
+			}
+		default:
+			cur.WriteRune(r)
+			has = true
+		}
+	}
+	if has {
+		out = append(out, cur.String())
+	}
+	return out
 }
 
 // clipSource 从系统剪贴板读取内容。
@@ -153,10 +228,13 @@ var imageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".sv
 
 func (a *App) registerProtocols() {
 	if err := mygo.Protocol.HandleFunc("pocketicon", a.serveIcon); err != nil {
-		log.Printf("[ERROR] 注册协议失败：%v", err)
+		logError("app", "注册协议失败：%v", err)
 	}
 	if err := mygo.Protocol.HandleFunc("pocketplugin", a.servePlugin); err != nil {
-		log.Printf("[ERROR] 注册协议失败：%v", err)
+		logError("app", "注册协议失败：%v", err)
+	}
+	if err := mygo.Protocol.HandleFunc("pocketshot", a.shooter.serve); err != nil {
+		logError("app", "注册协议失败：%v", err)
 	}
 }
 
@@ -179,6 +257,19 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, p)
+	case "/thumb":
+		// 剪贴板里图片的缩略图：只认剪贴板目录里的图片。
+		if a.clipboard == nil || filepath.Dir(filepath.Clean(p)) != filepath.Join(a.clipboard.Dir, "clipboard") || !slices.Contains(imageExts, strings.ToLower(filepath.Ext(p))) {
+			http.Error(w, "not a clipboard image", http.StatusForbidden)
+			return
+		}
+		thumb, err := providers.ClipThumb(p)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "max-age=86400")
+		http.ServeFile(w, r, thumb)
 	case "/file":
 		data, err := a.fileIcon(p)
 		if err != nil {
@@ -205,6 +296,7 @@ func (a *App) fileIcon(p string) ([]byte, error) {
 	dir := filepath.Join(a.paths.Cache, "icons")
 	cached := filepath.Join(dir, name+".png")
 	if data, err := os.ReadFile(cached); err == nil {
+		store.TouchCache(cached) // 记下最近用过，清理缓存时留着它
 		return data, nil
 	}
 	lock, _ := iconLocks.LoadOrStore(name, &sync.Mutex{})
@@ -222,6 +314,14 @@ func (a *App) fileIcon(p string) ([]byte, error) {
 	_ = store.WriteFileAtomic(cached, data)
 	return data, nil
 }
+
+// sendPaste 往前台窗口发一次粘贴；端到端测试换成只记一笔。
+var sendPaste = platform.SendPaste
+
+// contextMenuJS 换掉浏览器自带的右键菜单，和应用自己的页面用同一份（见文件开头的说明）。
+//
+//go:embed src/shared/contextmenu.js
+var contextMenuJS string
 
 // pluginRuntime 是扩展页面里的 window.pocket。扩展跑在 iframe 里，只能用这里列出的能力：
 // 请求经由宿主页面转发给后端，后端按清单里声明的权限放行。
@@ -277,25 +377,33 @@ const pluginRuntime = `(() => {
     storageQueue = next.catch(() => {});
     return next;
   };
-  // Esc 返回（仅主窗口面板有效，独立窗口按 Esc 不关闭）、分离窗口快捷键：页面自己没处理时才交给宿主。
+  // 分离窗口快捷键（⌘D / Ctrl+D）：在捕获阶段最先拦下，交给宿主。
+  // 页面里的编辑器也占着这个键（CodeMirror 的“选中下一个相同的词”），等它处理完就收不到了。
+  // 认物理键位（e.code）：输入法开着时 e.key 是 "Process"，换了键盘布局也不是 "d"。
+  window.addEventListener("keydown", (e) => {
+    const k = context && context.detachKey;
+    if (!k) return;
+    const mac = context.platform === "darwin";
+    const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : /^Digit\d$/.test(e.code) ? e.code.slice(5) : (e.key || "").toLowerCase();
+    if (key !== k.key || !!k.mod !== mod || !!k.shift !== e.shiftKey || !!k.alt !== e.altKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) post({ __pocket: true, method: "ui.detach" });
+  }, true);
+  // Esc 返回（仅主窗口面板有效，独立窗口按 Esc 不关闭）：页面自己没处理时才交给宿主。
   window.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return;
     if (e.key === "Escape") {
       if (context && (context.detached || context.float)) return;
       e.preventDefault();
       post({ __pocket: true, method: "back" });
-      return;
-    }
-    const k = context && context.detachKey;
-    if (k && e.key.toLowerCase() === k.key && !!k.mod === (e.metaKey || e.ctrlKey) && !!k.shift === e.shiftKey && !!k.alt === e.altKey) {
-      e.preventDefault();
-      post({ __pocket: true, method: "ui.detach" });
     }
   });
   // Ctrl + 滚轮：WebView 默认会缩放整个页面，拦掉。扩展想用它调字号可以自己处理这个事件。
   window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
   const pocket = (window.pocket = {
-    api: 2,
+    api: 3,
     context: null,
     ready,
     call,
@@ -358,6 +466,10 @@ const pluginRuntime = `(() => {
       setAlwaysOnTop: (on) => call("window.setAlwaysOnTop", !!on),
       close: () => call("window.close"),
     },
+    reminders: {
+      set: (list) => call("reminders.set", list),
+      list: () => call("reminders.list"),
+    },
     backend: {
       call: (method, ...params) => call("backend.call", method, ...params),
       on: (fn) => on("backend", fn),
@@ -417,7 +529,7 @@ func (a *App) servePlugin(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/__pocket.js" {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(pluginRuntime))
+		_, _ = w.Write([]byte(pluginRuntime + "\n" + contextMenuJS))
 		return
 	}
 	root, err := os.OpenRoot(dir) // os.Root 保证路径逃不出插件目录，符号链接也不行

@@ -27,7 +27,7 @@ type PayloadCommand struct {
 }
 
 // 不接收文字的功能页。
-var noTextFeatures = map[string]bool{"ocr": true, "reader": true, "random": true}
+var noTextFeatures = map[string]bool{"ocr": true, "reader": true, "random": true, "filetype": true}
 
 var (
 	reTimestamp = regexp.MustCompile(`^\d{10}(\d{3})?$|^\d{4}[-/]\d{1,2}[-/]\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2})?)?$`)
@@ -133,6 +133,12 @@ func (f *Features) SearchPayload(ctx context.Context, req *core.Request, p *core
 		}
 	}
 
+	if p.Kind == core.PayloadFiles && len(p.Files) > 0 {
+		if d := f.Def("filetype"); d != nil {
+			add(d, "", map[string]string{"files": strings.Join(p.Files, "\n")}, 0.52)
+		}
+	}
+
 	for _, c := range f.PayloadCommands {
 		if c.Accept != nil && !c.Accept(p) {
 			continue
@@ -188,17 +194,16 @@ func (w *Web) SearchPayload(_ context.Context, req *core.Request, p *core.Payloa
 	if q == "" || strings.TrimSpace(req.Text) == "" {
 		return nil // 没有输入时，网页搜索由普通查询作为兜底给出
 	}
-	first := strings.ToLower(req.First)
 	var out []core.Item
-	for _, e := range w.Config().Web {
+	for _, e := range w.entries() {
 		if !strings.Contains(e.URL, "{q}") {
 			continue
 		}
-		if e.Key != "" && strings.ToLower(e.Key) == first {
+		if hasKeyword(e.Keywords(), req.First) {
 			out = append(out, w.searchItem(e, q, true))
 			continue
 		}
-		if r := match.Best(req.Query, match.Prepare(e.Title), match.Prepare(e.Key)); r.OK && r.Score >= 0.6 {
+		if r := matchEntry(req.Query, e); r.OK && r.Score >= 0.6 {
 			it := w.searchItem(e, q, false)
 			it.Score = r.Score
 			out = append(out, it)

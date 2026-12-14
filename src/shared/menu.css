@@ -1,0 +1,93 @@
+/* 右键菜单（src/shared/menu.tsx）：内置功能页和扩展共用一套。底色不透明，免得下面的文字透上来。 */
+:root {
+  --menu-bg: #ffffff;
+}
+:root[data-theme="dark"] {
+  --menu-bg: #2d3038;
+}
+.pk-ctx {
+  position: fixed;
+  z-index: 1000;
+  min-width: 200px;
+  max-width: 340px;
+  max-height: calc(100vh - 12px);
+  padding: 5px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: var(--menu-bg);
+  box-shadow: var(--float-shadow), inset 0 0 0 0.5px var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: top left;
+  animation: q-pop-in 140ms var(--ease-out);
+}
+.pk-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.pk-ctx-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  color: var(--text-2);
+}
+.pk-ctx-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-ctx-item kbd {
+  flex: none;
+  margin-left: 12px;
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+.pk-ctx-item.is-active {
+  background: var(--sel-fill);
+}
+.pk-ctx-item:disabled {
+  opacity: 0.4;
+}
+.pk-ctx-item[aria-checked="true"] .pk-ctx-icon {
+  color: var(--accent);
+}
+.pk-ctx-item.is-danger,
+.pk-ctx-item.is-danger .pk-ctx-icon {
+  color: var(--danger);
+}
+.pk-ctx-item.is-asking,
+.pk-ctx-item.is-asking .pk-ctx-icon {
+  background: var(--danger);
+  color: #fff;
+}
+.pk-ctx-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+.pk-ctx-title {
+  padding: 5px 8px 3px;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

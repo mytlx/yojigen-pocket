@@ -122,17 +122,25 @@ export const Scratch = {
   list: () => pocket.fs.tree(SCRATCHES),
   read: (path: string) => pocket.fs.read(SCRATCHES, path),
   write: (path: string, content: string) => pocket.fs.write(SCRATCHES, path, content),
-  new: (ext: string) => pocket.fs.createFile(SCRATCHES, "", `scratch${ext}`, ""),
   /** 改名；没写扩展名时沿用原来的。 */
   rename: (path: string, name: string) => {
     const ext = path.includes(".") ? path.slice(path.lastIndexOf(".")) : "";
     return pocket.fs.rename(SCRATCHES, path, name.includes(".") ? name : name + ext);
   },
+  /** 新建；重名时宿主会自动加序号。 */
+  createFile: (name: string, content: string) => pocket.fs.createFile(SCRATCHES, "", name, content),
   delete: (path: string) => pocket.fs.delete(SCRATCHES, path),
-  reveal: () => pocket.fs.reveal(SCRATCHES, ""),
+  reveal: (path = "") => pocket.fs.reveal(SCRATCHES, path),
+  abs: (path: string) => pocket.fs.abs(SCRATCHES, path),
+  open: (path: string) => pocket.fs.open(SCRATCHES, path),
+  openWith: (path: string) => pocket.fs.openWith(SCRATCHES, path),
   run: (request: { lang: string; code: string; stdin?: string; timeout?: number }, onEvent: (e: RunEvent) => void) => pocket.runner.run(request, onEvent),
   stop: () => pocket.runner.stop(),
   format: (lang: string, code: string) => pocket.runner.format(lang, code),
   getLast: () => pocket.storage.get<string>("scratch.last").catch(() => null),
   setLast: (path: string) => void pocket.storage.set("scratch.last", path).catch(() => undefined),
+  getLayout: <T>() => pocket.storage.get<T>("scratch.layout").catch(() => null),
+  setLayout: (layout: unknown) => void pocket.storage.set("scratch.layout", layout).catch(() => undefined),
+  /** 草稿目录里的文件有变化（包括自己这个页面引起的）。 */
+  onChange: (fn: (change: FsChange) => void) => pocket.on("fs", ((change: FsChange) => void (change.root === SCRATCHES && fn(change))) as (data: never) => void),
 };

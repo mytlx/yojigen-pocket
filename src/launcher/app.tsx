@@ -7,6 +7,7 @@ import { featureIcons, featureTitles } from "../features/meta";
 import { Icon, PocketLogo } from "../shared/icons";
 import { applyAppearance, applyUserStyles, keyLabel } from "../shared/theme";
 import { ActionPanel } from "./actions";
+import { ResizeEdges } from "./edges";
 import { Results, Home } from "./results";
 import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
@@ -30,13 +31,13 @@ export function App() {
   viewRef.current = view;
   const [actionsOpen, setActionsOpen] = useState(false);
   // 右键打开动作面板时记下鼠标的位置，面板就在那里弹出；键盘打开时为空，面板停在右下角。
-  const [actionsAt, setActionsAt] = useState<{ x: number; y: number } | null>(null);
   const actionsOpenRef = useRef(false);
   actionsOpenRef.current = actionsOpen;
   const [confirm, setConfirm] = useState<{ text: string; item: string; action: number } | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [modHeld, setModHeld] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resizing, setResizing] = useState(false); // 正在拖窗口边缘：页面撑满窗口，而不是窗口跟随页面
   const [entering, setEntering] = useState(0); // 每次唤出时换一个值，触发弹入动画
   // 带入的一块内容（选中的文字、刚复制或粘贴的文字、图片、文件）。它和输入的文字分开：
   // 块后面输入的是「用哪个功能处理它」。内容本身留在后端，这里只有显示用的信息。
@@ -141,27 +142,38 @@ export function App() {
     runQuery("", null);
   }, [runQuery]);
 
+  /** 从功能页回到搜索框：之前输入的文字全选（直接打字就换掉，回车还是刚才那个功能），带入的块原样留着。 */
   const closeView = useCallback(() => {
     execChannel.current?.close();
     execChannel.current = null;
     setView(null);
-    setTimeout(() => input.current?.focus());
+    setTimeout(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.select();
+    });
   }, []);
 
   const detachable = (v: ActiveView | null) => !!v && (v.type === "feature" || (v.type === "panel" && !!v.url));
 
-  const detachView = useCallback(() => {
+  const detachView = useCallback((resized = false) => {
     const v = latestView.current;
     if (!v || !detachable(v)) return;
     void Windows.detach({
+      resized,
       feature: v.feature, input: featureInput.current ?? v.input, args: { ...v.args, ...featureDetachArgs.current?.() }, url: v.url, plugin: v.plugin,
       title: v.title ?? "", icon: v.icon, height: v.height,
     }).then(
       () => {
         execChannel.current?.close();
         setView(null);
+        setResizing(false);
       },
-      (err: Error) => showToast(err.message, true),
+      (err: Error) => {
+        setResizing(false);
+        showToast(err.message, true);
+      },
     );
   }, [showToast]);
 
@@ -329,18 +341,37 @@ export function App() {
     userMoved.current = true;
   }, [batch.items]);
 
-  const openActionsAt = useCallback(
-    (index: number, at: { x: number; y: number }) => {
-      actionsOpenRef.current = false;
-      select(index);
-      setActionsAt(at);
-      setActionsOpen(true);
+  // 首页拖动了固定的图标：先在页面上换好，再存下来。选中的跟着拖的那个走。
+  const reorderPins = useCallback(
+    (list: Item[], index: number) => {
+      setBatch((prev) => ({ ...prev, items: list }));
+      setSelected(index);
+      selectedId.current = list[index]?.id ?? null;
+      Launcher.reorderPins(list.filter((it) => it.pinned).map((it) => it.id)).catch((err) => showToast(errorText(err), true));
     },
-    [select],
+    [showToast],
+  );
+
+  // 右键弹系统菜单：它可以伸到窗口外面，主窗口不用为了放下菜单变高。
+  // ⌘K 的动作面板带筛选，仍画在窗口里。
+  const popupActions = useCallback(
+    (index: number, at: { x: number; y: number }) => {
+      const item = items[index];
+      if (!item?.actions?.length) return;
+      select(index);
+      const entries = item.actions.map((a, i) => ({
+        label: a.title || "（未命名）",
+        shortcut: i === 0 ? "enter" : i === 1 ? "mod+enter" : (a.shortcut ?? ""),
+      }));
+      void Launcher.popupMenu(entries, Math.round(at.x), Math.round(at.y)).then((chosen) => {
+        input.current?.focus();
+        if (chosen >= 0) execute(item.id, chosen);
+      });
+    },
+    [items, select, execute],
   );
   const closeActions = useCallback(() => {
     setActionsOpen(false);
-    setActionsAt(null);
     input.current?.focus();
   }, []);
 
@@ -462,6 +493,10 @@ export function App() {
     if (!el) return;
     let last = "";
     const report = () => {
+      if (el.classList.contains("is-resizing")) {
+        last = "";
+        return;
+      }
       const w = Math.ceil(el.offsetWidth);
       const h = Math.ceil(el.offsetHeight);
       const key = `${w}x${h}`;
@@ -511,13 +546,7 @@ export function App() {
 
     if (actionsOpen) return; // 动作面板自己处理
 
-    if (view) {
-      if (detachable(view) && matchAccelerator(e, detachKey, keys.mac)) {
-        e.preventDefault();
-        detachView();
-      }
-      return; // Esc 在冒泡阶段处理：功能页里的弹层可以先拦下它
-    }
+    if (view) return; // 分离窗口的快捷键在下面的窗口级监听里处理；Esc 在冒泡阶段处理：功能页里的弹层可以先拦下它
 
     switch (e.key) {
       case "Escape":
@@ -588,7 +617,6 @@ export function App() {
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (current) {
-        setActionsAt(null);
         setActionsOpen(true);
       }
       return;
@@ -632,6 +660,24 @@ export function App() {
   const detachKey = config?.config.keys?.detach || "CmdOrCtrl+D";
   const detachLabel = formatAccelerator(detachKey, info?.platform ?? "darwin");
 
+  // 分离窗口（⌘D / Ctrl+D）：挂在整个窗口的捕获阶段，焦点在哪都能用。
+  // 以前挂在面板元素上，焦点落到页面空白处（body）时收不到；编辑器自己也占着 ⌘D（选中下一个相同的词），会先被它吃掉。
+  // 按的是哪个键看物理键位（e.code），输入法开着、或者不是英文键盘布局时也认得出来。
+  const detachState = useRef({ view, detachKey, actionsOpen, confirm });
+  detachState.current = { view, detachKey, actionsOpen, confirm };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const st = detachState.current;
+      if (!st.view || st.actionsOpen || st.confirm || !detachable(st.view)) return;
+      if (!matchAccelerator(e, st.detachKey, keys.mac)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) detachView();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [keys.mac, detachView]);
+
   const featureCtx: FeatureCtx = {
     detached: false,
     stealth: false,
@@ -641,7 +687,7 @@ export function App() {
     open: (feature, featureInput, args) =>
       setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" }),
     close: closeView,
-    detach: detachView,
+    detach: () => detachView(),
     detachKey,
     remember: (value, detachArgs) => {
       featureInput.current = value;
@@ -678,7 +724,7 @@ export function App() {
   }, [current]);
 
   return (
-    <div ref={panel} class={`pk-panel${actionsOpen ? " has-actions" : ""}`} onKeyDownCapture={onKeyDown} onKeyDown={onBubbleKeyDown}>
+    <div ref={panel} class={`pk-panel${actionsOpen ? " has-actions" : ""}${resizing ? " is-resizing" : ""}`} onKeyDownCapture={onKeyDown} onKeyDown={onBubbleKeyDown}>
       <header class="pk-header">
         {view ? (
           <button class="pk-back" title="返回（Esc）" onClick={closeView}>
@@ -733,7 +779,7 @@ export function App() {
         <div class="pk-header-right">
           {(busy || view?.streaming) && <span class="pk-spinner" aria-label="正在处理" />}
           {detachable(view) && (
-            <button class="pk-ghost pk-detach" title={`分离成独立窗口（${detachLabel.join(" ")}）`} onClick={detachView}>
+            <button class="pk-ghost pk-detach" title={`分离成独立窗口（${detachLabel.join(" ")}）\n拖动窗口边缘调整大小，也会分离`} onClick={() => detachView()}>
               <PictureInPicture2 size={17} strokeWidth={1.8} />
             </button>
           )}
@@ -748,7 +794,7 @@ export function App() {
       <div class="pk-body" ref={list}>
         {view ? (
           <div class="pk-view-enter" key={`${view.type}-${view.feature ?? view.title}-${viewNonce.current}`}>
-            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} featureCtx={featureCtx} />
+            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} featureCtx={featureCtx} fill={resizing} />
           </div>
         ) : isHome ? (
           <Home
@@ -756,7 +802,8 @@ export function App() {
             selected={selected}
             onSelect={select}
             onRun={(i) => execute(items[i]!.id, 0)}
-            onActions={openActionsAt}
+            onActions={popupActions}
+            onReorder={reorderPins}
             modHeld={modHeld}
             indexLabel={keys.index}
           />
@@ -767,7 +814,7 @@ export function App() {
             done={batch.done}
             onSelect={select}
             onRun={(i) => execute(items[i]!.id, 0)}
-            onActions={openActionsAt}
+            onActions={popupActions}
             modHeld={modHeld}
             indexLabel={keys.index}
             showSource={!!appearance?.showSource}
@@ -776,9 +823,11 @@ export function App() {
           />
         )}
         {actionsOpen && current && (
-          <ActionPanel key={current.id} item={current} mac={keys.mac} at={actionsAt} onRun={(index) => execute(current.id, index)} onClose={closeActions} />
+          <ActionPanel key={current.id} item={current} mac={keys.mac} onRun={(index) => execute(current.id, index)} onClose={closeActions} />
         )}
       </div>
+
+      {detachable(view) && <ResizeEdges onStart={() => setResizing(true)} onDone={() => detachView(true)} onCancel={() => setResizing(false)} />}
 
       <footer class={`pk-footer${confirm ? " is-confirm" : ""}`}>
         {confirm ? (

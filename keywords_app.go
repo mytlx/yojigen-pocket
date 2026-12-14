@@ -90,7 +90,11 @@ func (a *App) keywordOwners(cfg *store.Config) map[string][]keywordOwner {
 		}
 	}
 	for _, e := range cfg.Web {
-		add(e.Key, "web:"+e.Key, e.Title)
+		if !disabled(store.WebEntryID(e.Key)) {
+			for _, k := range e.Keywords() {
+				add(k, store.WebEntryID(e.Key), e.Title)
+			}
+		}
 	}
 	return owners
 }
@@ -158,14 +162,14 @@ func (a *App) defaultKeywords(id string) ([]string, bool) {
 		return store.DefaultConfig().Modules[name].Prefixes(), true
 	case strings.HasPrefix(id, "features:"):
 		name := strings.TrimPrefix(id, "features:")
-		if a.features.Def(name) == nil && !slices.ContainsFunc(a.features.Commands, func(c *providers.FeatureCommand) bool { return c.ID == name }) {
+		if a.features.Def(name) == nil && !slices.ContainsFunc(a.features.AllCommands(), func(c *providers.FeatureCommand) bool { return c.ID == name }) {
 			return nil, false
 		}
 		return a.features.DefaultKeywordsOf(id), true
 	case strings.HasPrefix(id, "plugins:"):
 		rest := strings.TrimPrefix(id, "plugins:")
 		plug, tool, _ := strings.Cut(rest, "/")
-		if _, ok := a.plugins.ToolOf(plug, tool); !ok {
+		if _, ok := a.plugins.AnyToolOf(plug, tool); !ok {
 			return nil, false
 		}
 		return a.plugins.DefaultKeywordsOf(id), true

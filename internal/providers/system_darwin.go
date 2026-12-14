@@ -2,11 +2,13 @@
 
 package providers
 
+import "yojigen-pocket/internal/platform"
+
 func osa(script string) []string { return []string{"osascript", "-e", script} }
 
 func systemCommands() []*sysCommand {
 	return []*sysCommand{
-		{id: "lock", title: "锁屏", icon: "svg:lock", keywords: []string{"lock", "suoping"}, argv: osa(`tell application "System Events" to keystroke "q" using {control down, command down}`)},
+		{id: "lock", title: "锁屏", icon: "svg:lock", keywords: []string{"lock", "suoping"}, direct: platform.LockScreen, argv: osa(`tell application "System Events" to keystroke "q" using {control down, command down}`)},
 		{id: "sleep", title: "睡眠", icon: "svg:moon", keywords: []string{"sleep", "shuimian"}, argv: []string{"pmset", "sleepnow"}},
 		{id: "display-sleep", title: "关闭显示器", icon: "svg:monitor-off", keywords: []string{"display", "screen off"}, argv: []string{"pmset", "displaysleepnow"}},
 		{id: "restart", title: "重新启动", icon: "svg:rotate", keywords: []string{"restart", "reboot"}, confirm: "确定要重新启动电脑吗？", argv: osa(`tell application "System Events" to restart`)},

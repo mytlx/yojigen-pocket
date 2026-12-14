@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { onFileDrop } from "mygo-runtime";
-import { Clipboard, ImageUp, Languages, ScanText, ShieldAlert } from "lucide-preact";
+import { Clipboard, ImageUp, Languages, ScanText, Settings2, ShieldAlert } from "lucide-preact";
 import { OCR, Settings, type OcrResult } from "../mygo";
 import { Icon } from "../shared/icons";
 import { Btn, CopyBtn, Empty } from "./ui";
@@ -77,6 +77,9 @@ export function OcrTool({ args, ctx }: FeatureProps) {
       </Btn>
       <Btn onClick={() => void pick()}>
         <ImageUp size={15} /> 选择图片
+      </Btn>
+      <Btn ghost title="文字识别引擎与语言设置" onClick={() => ctx.openSettings("ocr")}>
+        <Settings2 size={15} /> 识别设置
       </Btn>
     </div>
   );

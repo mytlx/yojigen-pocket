@@ -19,7 +19,7 @@ import (
 	"yojigen-pocket/internal/tts"
 )
 
-// StoreResult 是返回给道具库扩展管理界面的商店状态。
+// StoreResult 是返回给设置里「扩展」分区的商店状态。
 type StoreResult struct {
 	UpdatedAt   string                     `json:"updatedAt,omitempty"`
 	FromCache   bool                       `json:"fromCache,omitempty"`
@@ -156,6 +156,21 @@ func (e *Extensions) Store(ctx context.Context, refresh bool) StoreResult {
 		res.Items = providers.BuildStoreExtensions(reg, e.List(), providers.APIVersion)
 	}
 	return res
+}
+
+// UpdateCount 返回有多少个已安装的扩展可以更新。只读上次缓存的商店索引，不联网（设置侧栏的角标用）。
+func (e *Extensions) UpdateCount() int {
+	reg, err := readRegistryFile(e.registryCachePath())
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, it := range providers.BuildStoreExtensions(reg, e.List(), providers.APIVersion) {
+		if it.Status == "update_available" {
+			n++
+		}
+	}
+	return n
 }
 
 // InstallRemote 从扩展商店下载指定扩展、校验 SHA-256 后安装或更新。

@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,16 +22,35 @@ func findEverything(cfg *store.Config) string {
 			return p
 		}
 	}
-	if p := platform.LookFirst("es.exe"); p != "" {
-		return p
-	}
-	for _, dir := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs")} {
-		p := filepath.Join(dir, "Everything", "es.exe")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
+	if all := EverythingCandidates(); len(all) > 0 {
+		return all[0]
 	}
 	return ""
+}
+
+// EverythingCandidates 列出这台电脑上找得到的 es.exe：PATH 里的，Everything 的安装目录，
+// 以及 Scoop、Chocolatey、winget 装的位置。设置里的下拉框列的就是这些。
+func EverythingCandidates() []string {
+	var out []string
+	add := func(p string) {
+		if p == "" || slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, p) }) {
+			return
+		}
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			out = append(out, p)
+		}
+	}
+	add(platform.LookFirst("es.exe"))
+	local, home := os.Getenv("LOCALAPPDATA"), os.Getenv("USERPROFILE")
+	for _, dir := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), filepath.Join(local, "Programs")} {
+		add(filepath.Join(dir, "Everything", "es.exe"))
+		add(filepath.Join(dir, "Everything 1.5a", "es.exe"))
+	}
+	add(filepath.Join(home, "scoop", "apps", "everything-cli", "current", "es.exe"))
+	add(filepath.Join(home, "scoop", "shims", "es.exe"))
+	add(filepath.Join(os.Getenv("ProgramData"), "chocolatey", "bin", "es.exe"))
+	add(filepath.Join(local, "Microsoft", "WinGet", "Links", "es.exe"))
+	return out
 }
 
 // nativeSearch 用 Everything 的命令行工具 es.exe 搜索。输入原样透传，Everything 语法都能用。
@@ -39,7 +59,12 @@ func nativeSearch(ctx context.Context, text string, cfg *store.Config, limit int
 	if es == "" {
 		return nil, false
 	}
-	lines, err := readLines(ctx, limit, es, "-n", "50", text)
+	args := []string{"-n", "50", text}
+	if strings.ContainsAny(text, `\/`) {
+		// 带路径的输入：路径片段要按完整路径匹配，拆成词交给 es.exe。
+		args = append([]string{"-n", "50"}, everythingTerms(text)...)
+	}
+	lines, err := readLines(ctx, limit, es, args...)
 	if err != nil {
 		return nil, false
 	}
@@ -77,8 +102,11 @@ func nativeFind(ctx context.Context, req FindRequest, cfg *store.Config) ([]stri
 	}
 	run := func(extra ...string) ([]string, string, error) {
 		args := append([]string{"-n", strconv.Itoa(req.Limit)}, extra...)
+		if req.Dir != "" {
+			args = append(args, "-path", req.Dir)
+		}
 		args = append(args, filter...)
-		args = append(args, queryTokens(req.Query)...)
+		args = append(args, everythingTerms(req.Query)...)
 		cmd := platform.Command(ctx, es, args...)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr

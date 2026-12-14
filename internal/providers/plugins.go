@@ -23,7 +23,7 @@ import (
 // 相当于只有一个工具。
 
 // APIVersion 是当前的扩展接口版本。清单里写的 api 比它大时，这个扩展不会被加载。
-const APIVersion = 2
+const APIVersion = 3
 
 // Manifest 是 plugin.json。
 type Manifest struct {
@@ -91,6 +91,8 @@ type Permissions struct {
 	Runner bool `json:"runner,omitempty"`
 	// Files 允许弹出系统的“打开 / 另存为”对话框，读写用户选的那个文件。
 	Files bool `json:"files,omitempty"`
+	// Reminders 允许登记定时提醒，页面没开着时到点也会通知。
+	Reminders bool `json:"reminders,omitempty"`
 }
 
 // BackendDef 是扩展自带的后端程序。
@@ -128,20 +130,28 @@ type plugin struct {
 	tools    []*Tool
 }
 
+// PluginTool 是扩展包含的一个可打开工具条目。
+type PluginTool struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	CanDetach bool   `json:"canDetach,omitempty"`
+}
+
 // PluginInfo 是道具库和设置页显示的扩展信息。
 type PluginInfo struct {
-	ID          string      `json:"id"`
-	Title       string      `json:"title"`
-	Description string      `json:"description,omitempty"`
-	Version     string      `json:"version,omitempty"`
-	Author      string      `json:"author,omitempty"`
-	Icon        string      `json:"icon,omitempty"`
-	Dir         string      `json:"dir"`
-	Problem     string      `json:"problem,omitempty"`
-	Enabled     bool        `json:"enabled"`
-	Tools       []string    `json:"tools"` // 各个工具的标题
-	Permissions Permissions `json:"permissions"`
-	Backend     bool        `json:"backend"` // 带本地程序：等同于安装了一个程序，不受上面权限的约束
+	ID          string       `json:"id"`
+	Title       string       `json:"title"`
+	Description string       `json:"description,omitempty"`
+	Version     string       `json:"version,omitempty"`
+	Author      string       `json:"author,omitempty"`
+	Icon        string       `json:"icon,omitempty"`
+	Dir         string       `json:"dir"`
+	Problem     string       `json:"problem,omitempty"`
+	Enabled     bool         `json:"enabled"`
+	Tools       []string     `json:"tools"`     // 各个工具的标题
+	ToolItems   []PluginTool `json:"toolItems"` // 各个工具的 ID 与打开能力
+	Permissions Permissions  `json:"permissions"`
+	Backend     bool         `json:"backend"` // 带本地程序：等同于安装了一个程序，不受上面权限的约束
 }
 
 // Plugins 是扩展的数据源。
@@ -321,10 +331,15 @@ func (p *Plugins) List() []PluginInfo {
 	for _, x := range p.list {
 		info := PluginInfo{
 			ID: x.id, Title: x.Name, Description: x.Description, Version: x.Version, Author: x.Author, Icon: p.icon(x, x.Icon), Dir: x.dir,
-			Problem: x.problem, Enabled: !x.disabled, Tools: []string{}, Permissions: x.Permissions, Backend: x.Backend != nil,
+			Problem: x.problem, Enabled: !x.disabled, Tools: []string{}, ToolItems: []PluginTool{}, Permissions: x.Permissions, Backend: x.Backend != nil,
 		}
 		for _, t := range x.tools {
 			info.Tools = append(info.Tools, t.Title)
+			info.ToolItems = append(info.ToolItems, PluginTool{
+				ID:        t.ItemID(),
+				Title:     t.Title,
+				CanDetach: t.Window != "float" && t.Window != "window",
+			})
 		}
 		out = append(out, info)
 	}
@@ -360,12 +375,28 @@ func (p *Plugins) ManifestOf(id string) (Manifest, string, bool) {
 	return Manifest{}, "", false
 }
 
-// ToolOf 返回扩展里的一个工具；tool 为空时取第一个。
+// ToolOf 返回可用扩展里的一个工具；tool 为空时取第一个。已停用的扩展不返回。
 func (p *Plugins) ToolOf(id, tool string) (*Tool, bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	x := p.find(id)
 	if x == nil || x.problem != "" || x.disabled {
+		return nil, false
+	}
+	for _, t := range x.tools {
+		if tool == "" || t.ID == tool {
+			return t, true
+		}
+	}
+	return nil, false
+}
+
+// AnyToolOf 返回扩展里的一个工具（即使扩展已被停用也照常返回，供道具库展示和修改关键词使用）。
+func (p *Plugins) AnyToolOf(id, tool string) (*Tool, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	x := p.find(id)
+	if x == nil || x.problem != "" {
 		return nil, false
 	}
 	for _, t := range x.tools {
@@ -629,6 +660,49 @@ func (p *Plugins) CatalogItems() []core.Item {
 	return out
 }
 
+// ToolEntry 是道具库里的一个扩展工具：比 CatalogItems 多带上它属于哪个扩展、那个扩展是不是被停用了。
+type ToolEntry struct {
+	Item        core.Item
+	Plugin      string // 扩展的 ID
+	PluginTitle string // 扩展的名字
+	PluginOff   bool   // 整个扩展被停用了
+	Single      bool   // 扩展只有这一个工具（或者清单有问题，整个扩展就这一项）
+}
+
+// ToolEntries 列出全部扩展的工具，包括被停用的扩展（道具库里灰着显示，可以直接打开）。
+func (p *Plugins) ToolEntries() []ToolEntry {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	var out []ToolEntry
+	for _, x := range p.list {
+		if x.problem != "" {
+			out = append(out, ToolEntry{Item: problemItem(x), Plugin: x.id, PluginTitle: x.Name, PluginOff: x.disabled, Single: true})
+			continue
+		}
+		for _, t := range x.tools {
+			out = append(out, ToolEntry{Item: p.item(x, t, "", nil), Plugin: x.id, PluginTitle: x.Name, PluginOff: x.disabled, Single: len(x.tools) == 1})
+		}
+	}
+	return out
+}
+
+// OwnerOf 解析一个工具的 ID（plugins:<扩展>[/<工具>]），返回它属于的扩展、那个扩展是不是只有这一个工具。
+// 停用的扩展也算；不是扩展的工具时 ok 为 false。
+func (p *Plugins) OwnerOf(id string) (plugin string, single bool, ok bool) {
+	rest, isPlugin := strings.CutPrefix(id, "plugins:")
+	if !isPlugin {
+		return "", false, false
+	}
+	plug, _, _ := strings.Cut(rest, "/")
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	x := p.find(plug)
+	if x == nil {
+		return "", false, false
+	}
+	return x.id, x.problem != "" || len(x.tools) == 1, true
+}
+
 // KeywordsOf 返回一个工具实际生效的关键词。
 func (p *Plugins) KeywordsOf(id string) []string {
 	return effective(p.Custom, id, p.DefaultKeywordsOf(id))
@@ -638,7 +712,7 @@ func (p *Plugins) KeywordsOf(id string) []string {
 func (p *Plugins) DefaultKeywordsOf(id string) []string {
 	rest := strings.TrimPrefix(id, "plugins:")
 	plug, tool, _ := strings.Cut(rest, "/")
-	if t, ok := p.ToolOf(plug, tool); ok {
+	if t, ok := p.AnyToolOf(plug, tool); ok {
 		return t.Keywords
 	}
 	return nil

@@ -26,6 +26,8 @@ export interface FileNode {
   isDir: boolean;
   size: number;
   modified: number;
+  /** 创建时间（毫秒）。文件系统不记的时候没有。 */
+  created?: number;
   children?: FileNode[];
 }
 
@@ -44,6 +46,14 @@ export interface Language {
   ext: string;
   tool?: string;
   formatter?: string;
+}
+
+export interface Reminder {
+  id: string;
+  /** 毫秒时间戳。 */
+  at: number;
+  title: string;
+  body?: string;
 }
 
 export interface FetchResult {
@@ -119,6 +129,11 @@ export interface Pocket {
     close(): Promise<void>;
   };
   backend: { call<T = unknown>(method: string, ...params: unknown[]): Promise<T>; on(fn: (msg: { event: string; data: unknown }) => void): () => void };
+  /**
+   * 定时提醒（API 3，要声明 permissions.reminders）：由宿主保管，工具没开着、应用重启过也会到点通知。
+   * set 每次给出全部提醒，换掉之前登记的；点通知会打开登记它的工具，args.reminder 是那条的 id。
+   */
+  reminders?: { set(list: Reminder[]): Promise<void>; list(): Promise<Reminder[]> };
   copyText(text: string): Promise<void>;
   readClipboard(): Promise<string>;
   readClipboardImage?(): Promise<string>;

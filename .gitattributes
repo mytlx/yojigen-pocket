@@ -1,0 +1,6 @@
+# 所有文本文件默认统一使用 LF（兼容 Mac、Linux 和现代 Windows 开发工具）
+* text=auto eol=lf
+
+# Windows 专属脚本强制保留 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf

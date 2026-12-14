@@ -42,3 +42,43 @@ func TestWinToolsFind(t *testing.T) {
 		names[tool.Name] = true
 	}
 }
+
+func TestWinToolsAdmin(t *testing.T) {
+	w := NewWinTools()
+	actions := func(name string) []string {
+		it, ok := w.Resolve("wintools:" + name)
+		if !ok {
+			t.Fatalf("没有 %s", name)
+		}
+		var out []string
+		for _, a := range it.Actions {
+			out = append(out, a.Title)
+		}
+		return out
+	}
+	// 环境变量普通身份打开时系统变量是灰的，所以默认以管理员身份打开，另给一个只改用户变量的。
+	if got := actions("环境变量"); len(got) != 3 || got[0] != "以管理员身份打开" || got[1] != "以普通身份打开（只改自己的用户变量）" {
+		t.Errorf("环境变量的动作：%v", got)
+	}
+	if got := actions("hosts"); got[0] != "以管理员身份打开" || got[1] != "以普通身份打开" {
+		t.Errorf("hosts 的动作：%v", got)
+	}
+	if got := actions("cmd"); got[0] != "打开" || got[1] != "以管理员身份打开" {
+		t.Errorf("命令提示符的动作：%v", got)
+	}
+}
+
+func TestExpandPercent(t *testing.T) {
+	t.Setenv("POCKET_TEST_ROOT", `C:\Windows`)
+	for in, want := range map[string]string{
+		`notepad.exe %POCKET_TEST_ROOT%\System32\drivers\etc\hosts`: `notepad.exe C:\Windows\System32\drivers\etc\hosts`,
+		`a %POCKET_NO_SUCH_VAR% b`:                                  `a %POCKET_NO_SUCH_VAR% b`,
+		`100% done`:                                                 `100% done`,
+		`%% x`:                                                      `%% x`,
+		`rundll32.exe sysdm.cpl,EditEnvironmentVariables`: `rundll32.exe sysdm.cpl,EditEnvironmentVariables`,
+	} {
+		if got := expandPercent(in); got != want {
+			t.Errorf("expandPercent(%q) = %q，应该是 %q", in, got, want)
+		}
+	}
+}

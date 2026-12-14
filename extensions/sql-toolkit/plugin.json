@@ -1,0 +1,46 @@
+{
+  "id": "sql-toolkit",
+  "name": "SQL 助手",
+  "version": "1.0.1",
+  "api": 1,
+  "description": "支持 MySQL / PostgreSQL / Oracle / SQLite 四大方言：IN 批量拼接、集合比对与表格多列转 SQL、MyBatis 日志还原、DDL 转实体与格式化、动态变量收藏夹及运维急救速查库",
+  "icon": "svg:database",
+  "tools": [
+    {
+      "id": "sql-toolkit",
+      "title": "SQL 助手",
+      "description": "IN 批量拼接、集合比对与多列 SQL 生成、MyBatis 日志还原、DDL 解析、变量收藏夹与四库速查",
+      "category": "开发工具",
+      "keywords": [
+        "sql",
+        "sqlin",
+        "mybatis",
+        "ddl",
+        "sqlfmt",
+        "sqlcheat",
+        "mysql",
+        "pg",
+        "postgres",
+        "oracle",
+        "sqlite",
+        "sql助手",
+        "数据库"
+      ],
+      "entry": "index.html",
+      "window": "panel",
+      "width": 1080,
+      "height": 580,
+      "matches": [
+        {
+          "type": "text",
+          "min": 1,
+          "max": 500000,
+          "label": "用 SQL 助手处理（IN 拼接 / 日志还原 / DDL 解析 / 格式化）"
+        }
+      ]
+    }
+  ],
+  "permissions": {
+    "files": true
+  }
+}

@@ -2,9 +2,11 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -107,15 +109,50 @@ func ListPath(input string) []core.Item {
 
 // fileActions 是文件结果通用的一组动作。
 func fileActions(path string, isDir bool) []core.Action {
-	actions := []core.Action{
-		{Type: core.ActionOpen, Title: "打开", Target: path},
-		{Type: core.ActionReveal, Title: "在文件夹中显示", Target: path},
-		{Type: core.ActionCopy, Title: "复制路径", Text: path, KeepOpen: true},
+	actions := []core.Action{{Type: core.ActionOpen, Title: "打开", Target: path}}
+	if !isDir && CanRunAsAdmin(path) {
+		actions = append(actions, adminRunAction(path))
 	}
+	actions = append(actions,
+		core.Action{Type: core.ActionReveal, Title: "在文件夹中显示", Target: path},
+		core.Action{Type: core.ActionCopy, Title: "复制路径", Text: path, KeepOpen: true},
+	)
 	if !isDir {
 		actions = append(actions, core.Action{Type: core.ActionCopy, Title: "复制文件", Files: []string{path}, KeepOpen: true})
 	}
+	if onWindows {
+		actions = append(actions, propertiesAction(path))
+	}
 	return actions
+}
+
+var onWindows = runtime.GOOS == "windows"
+
+// adminExts 是 Windows 上能“以管理员身份运行”的文件。
+var adminExts = map[string]bool{".exe": true, ".bat": true, ".cmd": true, ".com": true, ".msi": true, ".msc": true, ".lnk": true}
+
+// CanRunAsAdmin 报告这个文件能不能以管理员身份运行：只在 Windows 上，只对程序、脚本和快捷方式。
+func CanRunAsAdmin(path string) bool {
+	return onWindows && adminExts[strings.ToLower(filepath.Ext(path))]
+}
+
+// adminRunAction 是“以管理员身份运行”：Windows 会弹出用户账户控制的确认框，点“否”就当没发生。
+func adminRunAction(path string) core.Action {
+	return core.Action{Type: core.ActionFunc, Title: "以管理员身份运行", Fn: func(_ context.Context, r *core.Run) error {
+		r.Hide()
+		if err := platform.StartFileAsAdmin(path); err != nil && !errors.Is(err, platform.ErrAdminCanceled) {
+			return err
+		}
+		return nil
+	}}
+}
+
+// propertiesAction 打开系统的“属性”窗口。
+func propertiesAction(path string) core.Action {
+	return core.Action{Type: core.ActionFunc, Title: "属性", Fn: func(_ context.Context, r *core.Run) error {
+		r.Hide()
+		return platform.ShowProperties(path)
+	}}
 }
 
 // filePreview 文件的预览由界面在选中时按需加载。

@@ -214,7 +214,7 @@
   transition: transform var(--dur) var(--spring), background var(--dur-fast);
 }
 .fx-chip:hover:not(:disabled) {
-  background: var(--sel);
+  background: var(--sel-fill);
   transform: translateY(-1px);
 }
 .fx-chip:active:not(:disabled) {
@@ -482,37 +482,459 @@
   box-shadow: none !important;
   font-size: 14px;
 }
-.fx-translation {
-  font-family: var(--font-ui);
-  font-size: 14px;
-  animation: q-fade-up var(--dur) var(--ease-out);
+.fx-tr {
+  grid-template-columns: 2fr 14px 3fr;
+  gap: 0;
 }
-.fx-dst.is-loading .fx-translation {
-  animation: none;
+.fx-tr-back {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 0.5px solid var(--line);
+  background: var(--menu-bg);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.fx-tr-back:hover {
+  color: var(--text);
+}
+.fx-tr-back svg {
+  flex: none;
+}
+.fx-tr-back span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-dst > section + section {
+  border-top: 0.5px solid var(--line);
+}
+.fx-dst > section {
+  flex: none;
+  padding-bottom: 10px;
+  animation: q-fade-up var(--dur) var(--ease-out);
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* 原文改了、还没重新翻译：旧的译文留着，但看得出已经对不上。 */
+.fx-dst > section.is-stale {
+  opacity: 0.5;
+}
+.fx-tr-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 8px 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fx-tr-head .fx-meta {
+  font-weight: 400;
+}
+.fx-tr-pad {
+  margin: 4px 12px;
+  font-size: 13px;
+}
+.fx-translation {
+  padding: 2px 12px 0;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .fx-phonetic {
-  margin-top: 10px;
+  margin-top: 8px;
   font-size: 12.5px;
   color: var(--text-2);
 }
 .fx-explains {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding-left: 18px;
   font-size: 13px;
   color: var(--text-2);
+  white-space: normal;
 }
 .fx-translate-error {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding: 12px;
+  padding: 4px 12px;
   color: var(--danger);
   font-size: 13px;
 }
 .fx-translate-error p {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fx-tr-failed {
+  margin: 8px 12px 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.fx-tr-empty {
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.fx-tr-empty p {
+  margin: 0 0 8px;
+}
+.fx-tr-more {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 0.5px solid var(--line);
+  font-size: 12px;
+}
+.fx-study {
+  padding: 0 14px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.fx-study h2,
+.fx-study h3,
+.fx-study h4 {
+  margin: 14px 0 4px;
+  font-size: 13.5px;
+}
+.fx-study p,
+.fx-study ul,
+.fx-study ol {
+  margin: 4px 0;
+}
+.fx-study ul,
+.fx-study ol {
+  padding-left: 20px;
+}
+.fx-study blockquote {
+  margin: 6px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--text-2);
+}
+
+/* 离线词典的结果 */
+.dv p,
+.dv ul,
+.dv ol {
+  margin: 0;
+}
+.dv-note {
+  padding: 0 12px 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.dv-entry {
+  padding: 2px 12px 8px;
+}
+.dv-entry + .dv-entry {
+  padding-top: 8px;
+  border-top: 0.5px dashed var(--line);
+}
+.dv-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.dv-head strong {
+  font-size: 20px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dv-trad {
+  font-size: 15px;
+  color: var(--text-2);
+}
+.dv-phonetic {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.dv-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.dv-marks span {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--well);
+  font-size: 11px;
+  color: var(--text-2);
+}
+.dv-meanings {
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.dv-meanings li {
+  display: flex;
+  gap: 8px;
+}
+.dv-meanings em,
+.dv-senses em {
+  flex: none;
+  font-style: normal;
+  color: var(--text-3);
+}
+.dv-forms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.dv-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+.dv-link:hover {
+  text-decoration: underline;
+}
+.dv-block {
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.dv-block h4 {
+  margin: 0 0 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.dv-block ol,
+.dv-compare {
+  padding-left: 18px;
+}
+.dv-defs {
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.dv-defs .ui-btn {
+  height: 18px;
+  margin-left: 2px;
+  vertical-align: -4px;
+}
+.dv-ipa {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.dv-root + .dv-root {
+  margin-top: 6px;
+}
+.dv-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.dv-word {
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--well);
+  font: inherit;
+  font-size: 12.5px;
+  color: inherit;
+  cursor: pointer;
+}
+.dv-word:hover {
+  background: var(--sel-fill);
+}
+.dv-examples {
+  padding: 0;
+  list-style: none;
+}
+.dv-examples li + li {
+  margin-top: 5px;
+}
+.dv-examples .ui-btn {
+  height: 18px;
+  margin-left: 2px;
+  vertical-align: -4px;
+}
+.dv-suggest {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -6px;
+}
+.dv-suggest button {
+  display: flex;
+  gap: 10px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dv-suggest button:hover {
+  background: var(--hover);
+}
+.dv-suggest strong {
+  flex: none;
+}
+.dv-suggest span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+/* 划词浮窗：画在 body 上，底色不透明。 */
+.wp {
+  position: fixed;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--menu-bg);
+  box-shadow: var(--float-shadow), inset 0 0 0 0.5px var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.6;
+  animation: q-fade-up var(--dur-fast) var(--ease-out);
+}
+.wp-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px 12px;
+}
+.wp-head strong {
+  min-width: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.wp-head .ui-btn {
+  flex: none;
+}
+.wp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 12px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.wp-body p,
+.wp-body ul,
+.wp-body ol {
+  margin: 0;
+}
+.wp-note,
+.wp-miss,
+.wp-sub {
+  color: var(--text-2);
+}
+.wp-miss .dv-link {
+  margin-right: 8px;
+}
+.wp .dv-meanings,
+.wp .dv-defs {
+  font-size: 13px;
+}
+.wp-entry + .wp-entry {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 0.5px dashed var(--line);
+}
+.wp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.wp-tags > * {
+  max-width: 100%;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+}
+.wp-tags button {
+  color: var(--accent);
+  cursor: pointer;
+}
+.wp-part {
+  margin-top: 8px;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--line);
+}
+.wp-part h5 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.wp-part h5 .fx-meta {
+  font-weight: 400;
+}
+.wp-context {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wp-study {
+  padding: 0;
+  font-size: 13px;
+}
+.wp-error {
+  color: var(--danger);
+}
+.wp-error .dv-link {
+  margin-left: 6px;
+}
+.wp-foot {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 7px 10px;
+  border-top: 0.5px solid var(--line);
 }
 
 /* 文字识别 */
@@ -620,7 +1042,7 @@
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--accent-fill);
   transition: width var(--dur-slow) var(--spring);
 }
 .rd-book-actions {
@@ -715,7 +1137,7 @@
   background: var(--hover);
 }
 .rd-toc button.is-current {
-  background: var(--sel);
+  background: var(--sel-fill);
   font-weight: 600;
 }
 .rd-content {
@@ -1002,7 +1424,7 @@
   border-radius: 9px;
 }
 .fx-tool.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-tool-text {
@@ -1029,6 +1451,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.fx-tool-admin {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
 .fx-tool-cat {
   flex: none;
   padding: 2px 7px;
@@ -1036,78 +1469,6 @@
   background: var(--well);
   font-size: 11px;
   color: var(--text-2);
-}
-
-/* --- 剪贴板历史 --- */
-.fx-clip-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 10px;
-}
-.fx-clip-list {
-  padding: 5px;
-}
-.fx-clip-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 9px;
-  border-radius: 9px;
-  cursor: default;
-}
-.fx-clip-row:hover {
-  background: var(--hover);
-}
-.fx-clip-row.is-selected {
-  background: var(--sel);
-  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
-}
-.fx-clip-icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--well);
-  color: var(--text-2);
-}
-.fx-clip-text {
-  flex: 1;
-  min-width: 0;
-}
-.fx-clip-label {
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fx-clip-sub {
-  font-size: 11.5px;
-  color: var(--text-2);
-}
-.fx-clip-pin {
-  flex: none;
-  color: var(--accent);
-}
-.fx-clip-preview .fx-out-text {
-  font-family: var(--font-ui);
-  font-size: 13px;
-}
-.fx-clip-image {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  padding: 12px;
-}
-.fx-clip-image img {
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 8px;
-  object-fit: contain;
 }
 
 /* --- 高级搜索 --- */
@@ -1163,7 +1524,7 @@
   transform: scale(0.96);
 }
 .fx-find-kind.is-on {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
   font-weight: 600;
 }
@@ -1183,7 +1544,7 @@
   background: var(--hover);
 }
 .fx-find-row.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-find-icon {
@@ -1340,7 +1701,7 @@
   background: var(--hover);
 }
 .fx-side-item.is-selected {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-side-item.is-drop {
@@ -1565,7 +1926,7 @@
   background: var(--hover);
 }
 .fx-step.is-active {
-  background: var(--sel);
+  background: var(--sel-fill);
   box-shadow: inset 0 0 0 0.5px var(--sel-rim);
 }
 .fx-step .fx-side-del {
@@ -1672,7 +2033,7 @@
   color: var(--danger);
 }
 .fx-key.is-down {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   transform: translateY(1.5px) scale(0.95);
   box-shadow: none;
@@ -1771,4 +2132,141 @@
 /* 高级搜索：可能搜不全时的提示条 */
 .fx-find-hint {
   flex: none;
+}
+/* 高级搜索：按住 Alt 时行尾的编号、限定文件夹的标签 */
+.fx-find-row {
+  position: relative;
+}
+.fx-find-no {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 6px;
+  background: var(--card-solid);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), inset 0 0 0 0.5px var(--line-strong);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  animation: q-chip 120ms var(--ease-out);
+}
+.fx-find-list.is-numbered .fx-find-meta {
+  opacity: 0.25;
+}
+.fx-find-list:focus {
+  outline: none;
+}
+.fx-find-dirchip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  animation: q-chip var(--dur) var(--spring);
+}
+.fx-find-dirchip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-find-dirchip svg {
+  flex: none;
+}
+
+/* --- 文本处理：操作分组、步骤、输入输出两栏 --- */
+.fx-text {
+  gap: 8px;
+}
+.fx-text-ops {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.fx-text-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.fx-text-group-name {
+  margin-right: 2px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.fx-text .fx-chip {
+  height: 24px;
+  padding: 0 9px;
+  color: var(--text);
+}
+.fx-chip.is-on {
+  background: var(--sel-fill);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
+}
+.fx-text-steps {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 26px;
+  font-size: 12px;
+}
+.fx-text-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  animation: q-chip var(--dur) var(--spring);
+}
+.fx-text-step em {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--accent-fill);
+  color: #fff;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+.fx-text-step:hover svg {
+  color: var(--danger);
+}
+.fx-text-area {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none !important;
+}
+.fx-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

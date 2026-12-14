@@ -251,6 +251,7 @@ type Host interface {
 	HidePanel()
 	EditFile(path string) error
 	OpenSettings(section, arg string)
+	SetItemEnabled(id string, enabled bool) error
 }
 
 // Run 是一次动作执行的上下文。内置动作通过它向界面回传结果。

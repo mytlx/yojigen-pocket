@@ -71,8 +71,22 @@ func TestWebSearch(t *testing.T) {
 	cfg := store.DefaultConfig()
 	w := &Web{Config: func() *store.Config { return cfg }}
 	items := w.Search(context.Background(), req("gh yojigen pocket"))
+	if len(items) != 2 || items[0].Exact {
+		t.Errorf("GitHub 默认停用，gh 不是关键词，只有列在最后的两条：%+v", items)
+	}
+	cfg.Disabled = slices.DeleteFunc(cfg.Disabled, func(id string) bool { return id == "web:entry:gh" })
+	items = w.Search(context.Background(), req("gh yojigen pocket"))
 	if len(items) != 1 || !items[0].Exact || !strings.Contains(items[0].Actions[0].Target, "q=yojigen+pocket") {
 		t.Errorf("关键词 + 内容：%+v", items)
+	}
+	// 另外的关键词和主关键词一样用。
+	items = w.Search(context.Background(), req("github yojigen"))
+	if len(items) != 1 || !strings.Contains(items[0].Actions[0].Target, "github.com/search?q=yojigen") {
+		t.Errorf("另外的关键词：%+v", items)
+	}
+	items = w.Search(context.Background(), req("baidu 你好"))
+	if len(items) != 1 || !strings.Contains(items[0].Actions[0].Target, "baidu.com") {
+		t.Errorf("baidu 也是百度的关键词：%+v", items)
 	}
 	items = w.Search(context.Background(), req("随便搜点什么"))
 	bottoms := 0
@@ -212,7 +226,7 @@ func TestClipboardPinSurvivesPruneAndClear(t *testing.T) {
 	c.Load()
 	src.text = "要固定的"
 	c.capture()
-	c.togglePin(c.entries[0].ID)
+	c.ToggleFavorite(c.entries[0].ID)
 	for _, s := range []string{"a", "b", "c"} {
 		src.text = s
 		c.capture()
@@ -463,10 +477,18 @@ func TestFeaturesSearchPayloadImage(t *testing.T) {
 	if got := f.SearchPayload(context.Background(), payloadReq("save"), img); len(got) != 1 || got[0].Title != "保存图片到文件" {
 		t.Errorf("按关键词过滤：%v", titlesOf(got))
 	}
-	// 只带了一个图片文件，也当图片处理；另外可以算文件哈希。
+	// 只带了一个图片文件，也当图片处理；另外可以算文件哈希、分析格式。
 	file := &core.Payload{Kind: core.PayloadFiles, Files: []string{"/tmp/b.JPG"}}
-	if got := strings.Join(titlesOf(f.SearchPayload(context.Background(), payloadReq(""), file)), "|"); got != "识别图片里的文字|哈希计算|保存图片到文件" {
+	if got := strings.Join(titlesOf(f.SearchPayload(context.Background(), payloadReq(""), file)), "|"); got != "识别图片里的文字|哈希计算|文件格式分析|保存图片到文件" {
 		t.Errorf("图片文件：%s", got)
+	}
+	// 几个文件可以一起分析格式。
+	several := &core.Payload{Kind: core.PayloadFiles, Files: []string{"/tmp/a", "/tmp/b.zip"}}
+	if got := f.SearchPayload(context.Background(), payloadReq("geshi"), several); len(got) == 0 || got[0].Actions[0].View.Feature != "filetype" || got[0].Actions[0].View.Args["files"] != "/tmp/a\n/tmp/b.zip" {
+		t.Errorf("几个文件：%+v", got)
+	}
+	if got := f.SearchPayload(context.Background(), payloadReq("geshi"), &core.Payload{Kind: core.PayloadText, Text: "x"}); len(got) != 0 {
+		t.Errorf("文字没有文件格式可分析：%v", titlesOf(got))
 	}
 }
 
@@ -478,7 +500,15 @@ func TestToolsWebScriptsPayload(t *testing.T) {
 	}
 	cfg := store.DefaultConfig()
 	w := &Web{Config: func() *store.Config { return cfg }}
-	web := w.SearchPayload(context.Background(), payloadReq("gh"), text)
+	web := w.SearchPayload(context.Background(), payloadReq("baidu"), text)
+	if len(web) != 1 || !strings.Contains(web[0].Actions[0].Target, "baidu.com/s?wd=hello") {
+		t.Errorf("块后输入搜索引擎的另一个关键词：%+v", web)
+	}
+	if got := w.SearchPayload(context.Background(), payloadReq("gh"), text); len(got) != 0 {
+		t.Errorf("停用的不出现：%v", titlesOf(got))
+	}
+	cfg.Disabled = []string{}
+	web = w.SearchPayload(context.Background(), payloadReq("gh"), text)
 	if len(web) != 1 || !strings.Contains(web[0].Actions[0].Target, "github.com/search?q=hello") {
 		t.Errorf("块后输入搜索引擎关键词：%+v", web)
 	}
@@ -587,5 +617,33 @@ func TestFeaturesCustomKeywords(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("没有关键词的功能仍然应该能按名字搜到")
+	}
+}
+
+// 默认的关键词和内置模块的前缀不能撞车：撞了的话道具库一打开就提示冲突。
+// 功能页和它对应的模块（剪贴板历史的页面和 cb 前缀）算同一个。
+func TestDefaultKeywordsUnique(t *testing.T) {
+	cfg := store.DefaultConfig()
+	owner := map[string]string{}
+	add := func(word, who string) {
+		w := strings.ToLower(strings.TrimSpace(word))
+		if prev, ok := owner[w]; ok && prev != who {
+			t.Errorf("关键词 %q 同时给了 %s 和 %s", w, prev, who)
+		}
+		owner[w] = who
+	}
+	for id, m := range cfg.Modules {
+		for _, p := range m.Prefixes() {
+			add(p, "module:"+id)
+		}
+	}
+	for _, d := range FeatureDefs() {
+		who := "features:" + d.ID
+		if d.Scope != nil {
+			who = "module:" + d.Scope.ID
+		}
+		for _, k := range d.Keywords {
+			add(k, who)
+		}
 	}
 }

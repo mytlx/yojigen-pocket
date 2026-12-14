@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"yojigen-pocket/internal/core"
@@ -25,9 +26,30 @@ func expandURL(tpl, q string) string {
 	return strings.ReplaceAll(tpl, "{q}", url.QueryEscape(q))
 }
 
+// entries 是没停用的条目。停用一条是把它的 web:entry:<Key> 放进 Config.Disabled，
+// 和道具库里停用一样；这里过滤掉，带着搜索词的那几条也就不出现了。
+func (w *Web) entries() []store.WebEntry {
+	cfg := w.Config()
+	if len(cfg.Disabled) == 0 {
+		return cfg.Web
+	}
+	return slices.DeleteFunc(slices.Clone(cfg.Web), func(e store.WebEntry) bool {
+		return slices.Contains(cfg.Disabled, store.WebEntryID(e.Key))
+	})
+}
+
+// matchEntry 用名称和全部关键词去匹配输入。
+func matchEntry(q match.Query, e store.WebEntry) match.Result {
+	var keys []*match.Target
+	for _, k := range e.Keywords() {
+		keys = append(keys, match.Prepare(k))
+	}
+	return match.Best(q, match.Prepare(e.Title), keys...)
+}
+
 // Search 实现 core.Provider。
 func (w *Web) Search(_ context.Context, req *core.Request) []core.Item {
-	cfg := w.Config()
+	web := w.entries()
 	text := strings.TrimSpace(req.Text)
 	if text == "" {
 		return nil
@@ -44,10 +66,9 @@ func (w *Web) Search(_ context.Context, req *core.Request) []core.Item {
 			Actions: []core.Action{{Type: core.ActionOpen, Title: "打开", Target: target}},
 		})
 	}
-	first := strings.ToLower(req.First)
 	exactKey := false
-	for _, e := range cfg.Web {
-		if strings.ToLower(e.Key) == first && e.Key != "" {
+	for _, e := range web {
+		if hasKeyword(e.Keywords(), req.First) {
 			exactKey = true
 			if req.Rest != "" || !strings.Contains(e.URL, "{q}") {
 				out = append(out, w.searchItem(e, req.Rest, true))
@@ -59,18 +80,17 @@ func (w *Web) Search(_ context.Context, req *core.Request) []core.Item {
 	if exactKey {
 		return out
 	}
-	q := req.Query
-	for _, e := range cfg.Web {
-		r := match.Best(q, match.Prepare(e.Title), match.Prepare(e.Key))
+	for _, e := range web {
+		r := matchEntry(req.Query, e)
 		if r.OK && r.Score >= 0.7 {
 			item := w.promptItem(e, r.Score)
 			item.Highlights = r.Positions
 			out = append(out, item)
 		}
 	}
-	// 兜底：总在列表最后。
+	// 打开了「列在最后」的：输入什么都给一条用它搜索，排在列表最后。
 	n := 0
-	for _, e := range cfg.Web {
+	for _, e := range web {
 		if !e.Fallback && !req.Scoped {
 			continue
 		}
@@ -113,7 +133,7 @@ func (w *Web) promptItem(e store.WebEntry, score float64) core.Item {
 	return core.Item{
 		ID:       "web:entry:" + e.Key,
 		Title:    e.Title,
-		Subtitle: "输入 " + e.Key + " 加空格搜索",
+		Subtitle: "输入 " + strings.Join(e.Keywords(), " 或 ") + " 加空格搜索",
 		Icon:     iconOr(e.Icon, "svg:globe"),
 		Source:   "web",
 		Score:    score,
@@ -151,7 +171,7 @@ func (w *Web) CatalogItems() []core.Item {
 	var out []core.Item
 	for _, e := range w.Config().Web {
 		it := w.promptItem(e, 1)
-		it.Subtitle = "关键词 " + e.Key + " · " + e.URL
+		it.Subtitle = "关键词 " + strings.Join(e.Keywords(), "、") + " · " + e.URL
 		out = append(out, it)
 	}
 	return out

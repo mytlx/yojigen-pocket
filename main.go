@@ -3,9 +3,13 @@ package main
 
 import (
 	"log"
+	"os"
 	"runtime"
 
 	"github.com/egoist/mygo"
+
+	"yojigen-pocket/internal/hosts"
+	"yojigen-pocket/internal/platform"
 )
 
 // bindExtra 由带构建标签的文件设置（端到端测试的钩子）。
@@ -15,6 +19,10 @@ var bindExtra func(a *App)
 var allowSecondInstance bool
 
 func main() {
+	// Windows 上写 hosts 时，以管理员身份再启动一次自己，只做这一件事就退出。
+	if code, ok := hosts.Helper(os.Args[1:]); ok {
+		os.Exit(code)
+	}
 	if !allowSecondInstance && !mygo.App.RequestSingleInstanceLock() {
 		return // 已经在运行的实例会显示自己
 	}
@@ -23,9 +31,13 @@ func main() {
 	mygo.Bind(&Settings{a: a})
 	mygo.Bind(&Windows{a: a})
 	mygo.Bind(&Translator{a: a})
+	mygo.Bind(&Dictionary{a: a})
+	mygo.Bind(&Hosts{a: a})
 	mygo.Bind(&OCR{a: a})
+	mygo.Bind(&Screenshot{a: a})
 	mygo.Bind(&Library{a: a})
 	mygo.Bind(&DevTools{a: a})
+	mygo.Bind(&FileTypes{a: a})
 	mygo.Bind(&Catalog{a: a})
 	mygo.Bind(&Finder{a: a})
 	mygo.Bind(&Calc{a: a})
@@ -33,6 +45,7 @@ func main() {
 	mygo.Bind(&WinTools{a: a})
 	mygo.Bind(&Speech{a: a})
 	mygo.Bind(&Auto{a: a})
+	mygo.Bind(&Pin{a: a})
 	mygo.Bind(&Extensions{a: a})
 	if bindExtra != nil {
 		bindExtra(a)
@@ -68,10 +81,18 @@ func main() {
 		a.quitting.Store(true)
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		logInfo("app", "退出")
 		a.flush()
+		if a.dict != nil {
+			a.dict.Close()
+		}
+		if a.reminders != nil {
+			a.reminders.Stop()
+		}
 		if a.pluginHost != nil {
 			a.pluginHost.stopAll() // 扩展的后端进程不能留在后台
 		}
+		platform.UnpinAll() // 置顶了的窗口放回去，不然退出后它们一直待在最上面
 	})
 	mygo.App.WhenReady(a.ready)
 	if err := mygo.App.Run(); err != nil {

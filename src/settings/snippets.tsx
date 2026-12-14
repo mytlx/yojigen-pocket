@@ -1,9 +1,10 @@
 import { useEffect, useState } from "preact/hooks";
 import { Settings, events, type Snippet } from "../mygo";
+import type { SectionProps } from "./app";
 import { Button } from "./ui";
 
 /** 文本片段：左边列表，右边编辑。对应 snippets 目录下的文件。 */
-export function Snippets() {
+export function Snippets({ config, update, navigate }: SectionProps) {
   const [list, setList] = useState<Snippet[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -64,8 +65,21 @@ export function Snippets() {
     }
   };
 
+  const mod = config.modules.snippets;
   return (
-    <div class="st-snippets">
+    <>
+      {mod && !mod.enabled && (
+        <div class="st-source-bar">
+          <span class="st-warn-text">「文本片段」来源已在搜索来源中停用，当前在主窗口搜不到片段。</span>
+          <span class="st-inline">
+            <Button onClick={() => update((c) => (c.modules.snippets!.enabled = true))}>启用</Button>
+            <button type="button" class="st-pill-link" onClick={() => navigate("sources")}>
+              搜索来源设置 →
+            </button>
+          </span>
+        </div>
+      )}
+      <div class="st-snippets">
       <div class="st-snippet-list st-card">
         <div class="st-snippet-toolbar">
           <Button primary onClick={create}>新建</Button>
@@ -118,5 +132,6 @@ export function Snippets() {
         )}
       </div>
     </div>
+    </>
   );
 }

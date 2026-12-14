@@ -80,6 +80,13 @@ export interface AutoStatus {
   note?: string;
 }
 
+export interface Backup {
+  name: string;
+  time: number;
+  size: number;
+  original?: boolean;
+}
+
 export interface Batch {
   mode: string;
   items: Item[];
@@ -120,6 +127,15 @@ export interface CalcLine {
   name?: string;
 }
 
+export interface Candidate {
+  name: string;
+  kind: string;
+  exts: string[];
+  mime: string;
+  score: number;
+  why: string;
+}
+
 /** CatalogItem 是道具库里的一项。 */
 export interface CatalogItem {
   id: string;
@@ -143,6 +159,19 @@ export interface CatalogItem {
   defaultKeywords?: string[];
   customKeywords?: boolean;
   conflicts?: KeywordConflict[];
+  /** 扩展的工具：属于哪个扩展、那个扩展是不是整个停用了（停用的扩展的卡片照样列出来，灰着显示）。 */
+  plugin?: string;
+  pluginTitle?: string;
+  pluginOff?: boolean;
+  /** 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。 */
+  pluginSingle?: boolean;
+  /** 功能下的命令：属于哪个功能页（道具库里收在它下面）、那个功能是不是停用了。 */
+  owner?: string;
+  ownerOff?: boolean;
+  /** 以前给「隐藏/显示阅读器」另外绑过的快捷键，和老板键不一样，等用户选一个。 */
+  oldHotkey?: string;
+  /** 软件本身的命令（打开设置、道具库、退出等）不允许停用。 */
+  locked?: boolean;
 }
 
 export interface ChapterText {
@@ -190,13 +219,20 @@ export interface ClipView {
   label: string;
   text?: string;
   image?: string;
+  thumb?: string;
+  w?: number;
+  h?: number;
   files?: string[];
+  fileIcons?: string[];
   size?: string;
   chars?: number;
+  lines?: number;
   app?: string;
+  appIcon?: string;
   time: number;
   when: string;
-  pinned?: boolean;
+  favorite?: boolean;
+  note?: string;
 }
 
 export interface ClipboardConfig {
@@ -226,9 +262,18 @@ export interface CommandTarget {
   source: string;
 }
 
+export interface Compare {
+  words: string[];
+  intro?: string;
+  items: Meaning[];
+}
+
 export interface Config {
   diagnosticLogging: boolean;
+  debugLogging: boolean;
   hotkey: string;
+  hotkeysOff?: boolean;
+  blockApps?: string[];
   hideOnBlur: boolean;
   rememberSeconds: number;
   autoFillSeconds: number;
@@ -238,6 +283,7 @@ export interface Config {
   appearance: Appearance;
   modules: Record<string, Module>;
   web: WebEntry[];
+  webPresets?: number;
   hotkeys: Record<string, string>;
   disabled: string[];
   keywords?: Record<string, string[]>;
@@ -255,6 +301,7 @@ export interface Config {
   ocr: OCRConfig;
   reader: ReaderConfig;
   selection: SelectionConfig;
+  pin: PinConfig;
   panelPosition: string;
 }
 
@@ -265,6 +312,20 @@ export interface ConfigView {
   hotkeyErrors?: Record<string, string>;
   openAtLogin: boolean;
   systemAccent?: string;
+}
+
+export interface Conflict {
+  host: string;
+  ip: string;
+  scheme: string;
+  other: string;
+  from: string;
+}
+
+export interface Def {
+  text: string;
+  say?: string;
+  words?: Word[];
 }
 
 /** DetachRequest 描述要分离出来的页面：内置功能页，或网页插件。 */
@@ -282,6 +343,29 @@ export interface DetachRequest {
   width?: number;
   /** stealth：摸鱼小窗 */
   mode?: string;
+  /** 拖主窗口的边缘调整了大小：独立窗口接在主窗口的位置上，大小也一样 */
+  resized?: boolean;
+}
+
+export interface Detail {
+  label: string;
+  value: string;
+}
+
+export interface DictResult {
+  query: string;
+  kind: string;
+  found: boolean;
+  note?: string;
+  entries?: Entry[];
+  hanzi?: Hanzi[];
+  senses?: Sense[];
+  synonyms?: string[];
+  antonyms?: string[];
+  compare?: Compare;
+  roots?: Root[];
+  examples?: Example[];
+  suggest?: Suggest[];
 }
 
 /** DoctorItem 是一项环境检查结果。 */
@@ -307,6 +391,22 @@ export interface EdgeVoiceInfo {
   label: string;
 }
 
+export interface Entry {
+  word: string;
+  phonetic?: string;
+  meanings?: Meaning[];
+  forms?: Form[];
+  tags?: string[];
+  collins?: number;
+  oxford?: boolean;
+  rank?: number;
+}
+
+export interface Example {
+  en: string;
+  zh: string;
+}
+
 export interface ExecEvent {
   kind: string;
   view?: View;
@@ -321,6 +421,11 @@ export interface ExecRequest {
   query?: string;
   args?: Record<string, string>;
   confirmed?: boolean;
+}
+
+export interface Failed {
+  provider: string;
+  error: string;
 }
 
 /** FeatureInputEvent 让已经打开的独立窗口换上新的输入。 */
@@ -385,6 +490,7 @@ export interface FileHit {
   modText: string;
   typeName: string;
   icon: string;
+  admin?: boolean;
 }
 
 export interface FilesConfig {
@@ -399,6 +505,7 @@ export interface FindRequest {
   query: string;
   kind: string;
   scope: string;
+  dir?: string;
   limit: number;
 }
 
@@ -427,6 +534,76 @@ export interface FinderKind {
   id: string;
   title: string;
   icon: string;
+  /** Exts 是这个类型包含的扩展名（不带点），右键菜单里可以复制。 */
+  exts?: string[];
+}
+
+export interface Form {
+  name: string;
+  word: string;
+}
+
+/** FormatBatch 是一批文件的分析结果。 */
+export interface FormatBatch {
+  files: FormatResult[];
+  /** 太多了，没有分析的 */
+  skipped: number;
+}
+
+/** FormatResult 是一个文件的分析结果；读不了时只有错误。 */
+export interface FormatResult {
+  path: string;
+  name: string;
+  report: Report | null;
+  error: string;
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  single: boolean;
+}
+
+export interface Hanzi {
+  simp: string;
+  trad?: string;
+  pinyin: string;
+  defs: Def[];
+}
+
+/** HostsPreview 是现在的文件和应用之后的样子。 */
+export interface HostsPreview {
+  current: string;
+  next: string;
+}
+
+/** HotkeyRow 是「设置 → 快捷键」总表里的一行。 */
+export interface HotkeyRow {
+  id: string;
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  accel: string;
+  /**
+   * Kind 说明这一行怎么改：item 是给某一项绑的（配置里的 hotkeys）；script 是脚本头部写的默认快捷键，
+   * 在这里改会覆盖它、清掉就回到默认；reader 是摸鱼阅读的三个键；auto 是连点器和键盘宏，
+   * 存在它们自己的数据里，只能去 Feature 那个功能页改。
+   */
+  kind: string;
+  /** 脚本头部写的快捷键 */
+  default?: string;
+  /** 注册失败的原因，或者和谁重复了 */
+  error?: string;
+  /** 这一项停用了，快捷键暂时不生效 */
+  off?: boolean;
+  /** 绑的东西已经不在了 */
+  missing?: boolean;
+  /** 绑在一个多工具扩展整体上：按下去什么也打不开，从这里选一个工具改绑过去 */
+  tools?: CommandTarget[];
+  /** Kind 为 auto 时，在哪个功能页里改 */
+  feature?: string;
+  /** 以前给老板键另外绑的那个，等用户选一个 */
+  old?: string;
 }
 
 /** InstallFailure 记录批量安装或更新中失败的一项。 */
@@ -476,18 +653,42 @@ export interface Language {
   name: string;
 }
 
+/** LogEntry 是一条日志。 */
 export interface LogEntry {
-  time: string;
+  seq: number;
+  /** Unix 毫秒；旧日志里读不出时间时为 0 */
+  time: number;
+  /** debug | info | warn | error */
+  level: string;
+  /** 模块，例如 app、hotkey、selection、ext:sql-toolkit、web:settings */
+  source: string;
   message: string;
-  error: boolean;
+  /** 之前几次运行留下的（启动时从文件读回来的） */
+  prior?: boolean;
 }
 
-export interface LogPage {
+/** LogFeed 是日志页每次轮询拿到的内容。 */
+export interface LogFeed {
+  epoch: string;
+  /** 为真时 Entries 是全部内容，页面要整个替换 */
   reset: boolean;
   entries: LogEntry[];
-  offset: number;
-  generation: string;
-  more: boolean;
+  /** 正在保存到文件 */
+  recording: boolean;
+  debug: boolean;
+  /** 日志文件（含轮转出的旧文件）一共多大 */
+  fileSize: number;
+  path: string;
+}
+
+/** LogFilter 是日志页当前的筛选条件，导出时用。 */
+export interface LogFilter {
+  /** 空为全部 */
+  level: string;
+  /** 空为全部 */
+  source: string;
+  /** 在消息和来源里找，不分大小写 */
+  query: string;
 }
 
 /** Macro 是一个键盘宏。 */
@@ -536,6 +737,19 @@ export interface MacroStep {
   lines?: number;
 }
 
+export interface Meaning {
+  pos?: string;
+  text: string;
+}
+
+/** MenuEntry 是系统右键菜单里的一项。Label 为空表示分隔线。 */
+export interface MenuEntry {
+  label: string;
+  /** Shortcut 写成 mod+shift+p 这样，显示在右侧；只是提示，菜单关着时不起作用。 */
+  shortcut?: string;
+  disabled?: boolean;
+}
+
 export interface Module {
   enabled: boolean;
   prefix: string;
@@ -543,17 +757,25 @@ export interface Module {
   weight: number;
 }
 
-/** ModuleInfo 描述一个功能模块。 */
+/** ModuleInfo 描述一个搜索来源（内置模块）。 */
 export interface ModuleInfo {
   id: string;
   title: string;
   icon: string;
   description: string;
+  /**
+   * Internal 是内部来源：功能、窗口、脚本、扩展、系统、Pocket。它们在别处有更细的开关
+   * （道具库里的每一项、扩展分区里的每个扩展），关掉整个来源还会搜不到「打开设置」，
+   * 所以「搜索来源」页只在它被关掉时才列出来，给一个恢复的地方。
+   */
+  internal?: boolean;
 }
 
 export interface OCRConfig {
   engine: string;
   language: string;
+  capture?: string;
+  captureInstant?: boolean;
 }
 
 export interface OcrResult {
@@ -574,6 +796,13 @@ export interface PanelShownEvent {
   keep?: boolean;
   /** 原样显示回来，页面什么都不用改 */
   resume?: boolean;
+}
+
+/** PathOption 是路径下拉框里的一项：在这台电脑上找到的程序。 */
+export interface PathOption {
+  name: string;
+  path: string;
+  icon: string;
 }
 
 export interface Paths {
@@ -606,6 +835,44 @@ export interface Permissions {
   fetch?: string[];
   runner?: boolean;
   files?: boolean;
+  reminders?: boolean;
+}
+
+export interface Phrase {
+  key: string;
+  values: string[];
+}
+
+export interface PinConfig {
+  hotkey: string;
+  border: boolean;
+  color: string;
+  thickness: number;
+  opacity: number;
+  rounded: boolean;
+  sound: boolean;
+  exclude: string[];
+}
+
+/** PinState 是页面打开时需要的全部内容。 */
+export interface PinState {
+  config: PinConfig;
+  /** 现在置顶的窗口 */
+  windows: PinnedWindow[];
+  /** 系统强调色，边框颜色跟随系统时用它预览 */
+  accent: string;
+  /** 本应用正以管理员身份运行 */
+  admin: boolean;
+  /** 快捷键注册失败的原因 */
+  error?: string;
+}
+
+export interface PinnedWindow {
+  id: number;
+  title: string;
+  app: string;
+  path: string;
+  icon?: string;
 }
 
 /** PluginEventData 是一条事件。Plugin 用来让页面只收自己的。 */
@@ -626,8 +893,15 @@ export interface PluginInfo {
   problem?: string;
   enabled: boolean;
   tools: string[];
+  toolItems: PluginTool[];
   permissions: Permissions;
   backend: boolean;
+}
+
+export interface PluginTool {
+  id: string;
+  title: string;
+  canDetach?: boolean;
 }
 
 export interface PluginsConfig {
@@ -660,6 +934,22 @@ export interface ReaderConfig {
   autoPageSecs: number;
 }
 
+export interface Report {
+  path: string;
+  name: string;
+  dir: string;
+  ext: string;
+  size: number;
+  modified: string;
+  verdict: string;
+  summary: string;
+  suggest: string;
+  candidates: Candidate[];
+  details: Detail[];
+  head: string;
+  marks: number[][];
+}
+
 export interface Request {
   text: string;
   from: string;
@@ -674,8 +964,36 @@ export interface Result {
   provider: string;
   phonetic?: string;
   explains?: string[];
+  phrases?: Phrase[];
   speakUrl?: string;
   tSpeakUrl?: string;
+  tPhonetic?: string;
+  failed?: Failed[];
+}
+
+export interface Root {
+  root: string;
+  meaning: string;
+  class?: string;
+  origin?: string;
+  words?: string[];
+}
+
+/** RunningApp 是一个正在运行的程序，设置里挑屏蔽的程序时列出来。 */
+export interface RunningApp {
+  name: string;
+  path: string;
+  icon: string;
+}
+
+export interface Scheme {
+  id: string;
+  name: string;
+  group?: string;
+  content: string;
+  url?: string;
+  on: boolean;
+  fetched?: number;
 }
 
 export interface Scope {
@@ -689,16 +1007,65 @@ export interface SelectionConfig {
   mode: string;
 }
 
+export interface Sense {
+  pos?: string;
+  gloss: string;
+  examples?: string[];
+  synonyms?: string[];
+}
+
+/** ServiceState 是一个翻译服务的状态。填好了又开着的才参与自动选择。 */
+export interface ServiceState {
+  id: string;
+  /** 开关开着 */
+  on: boolean;
+  /** 密钥和必填项填好了 */
+  ready: boolean;
+}
+
+/** ServiceStatus 是翻译服务和 AI 精读能不能用。 */
+export interface ServiceStatus {
+  /** 按优先级 */
+  services: ServiceState[];
+  /** 能不能精读 */
+  study: boolean;
+  /** 精读首先用的模型 */
+  studyModel?: string;
+  /** 不能精读的原因 */
+  studyNote?: string;
+}
+
 /** SettingsTarget 是设置窗口要跳转的位置。 */
 export interface SettingsTarget {
   section: string;
   arg?: string;
 }
 
+/** ShotInfo 是一个框选窗口要显示的内容。坐标的单位都是画面的像素。 */
+export interface ShotInfo {
+  token: string;
+  url: string;
+  width: number;
+  height: number;
+  /** 窗口的位置：左、上、宽、高，从前到后 */
+  windows: number[][];
+  /** 按回车、双击时做什么 */
+  action: string;
+  /** 松开鼠标就完成，不用再确认 */
+  instant: boolean;
+}
+
 export interface Snippet {
   name: string;
   body: string;
   path: string;
+}
+
+export interface Source {
+  name: string;
+  url: string;
+  size: number;
+  optional?: boolean;
 }
 
 export interface SpeechAPI {
@@ -743,6 +1110,34 @@ export interface SpeechStatus {
   keySet: boolean;
 }
 
+export interface State {
+  groups: Group[];
+  schemes: Scheme[];
+  path: string;
+  system: string;
+  dirty: boolean;
+  writable: boolean;
+  conflicts: Conflict[];
+  error?: string;
+}
+
+export interface Status {
+  id: string;
+  name: string;
+  desc: string;
+  license: string;
+  home: string;
+  sources: Source[];
+  installed: boolean;
+  count?: number;
+  bytes?: number;
+  updatedAt?: number;
+  phase?: string;
+  done?: number;
+  total?: number;
+  error?: string;
+}
+
 export interface StoreExtension {
   id: string;
   name: string;
@@ -771,7 +1166,7 @@ export interface StoreExtension {
   requiresAppUpdate?: boolean;
 }
 
-/** StoreResult 是返回给道具库扩展管理界面的商店状态。 */
+/** StoreResult 是返回给设置里「扩展」分区的商店状态。 */
 export interface StoreResult {
   updatedAt?: string;
   fromCache?: boolean;
@@ -783,12 +1178,41 @@ export interface StoreResult {
   items: StoreExtension[];
 }
 
+export interface StudyAPI {
+  kind: string;
+  baseUrl?: string;
+  model: string;
+}
+
+export interface StudyConfig {
+  provider: string;
+  model?: string;
+  own: StudyAPI;
+}
+
+export interface StudyRequest {
+  text: string;
+  from: string;
+  to: string;
+  context?: string;
+  concise?: boolean;
+}
+
+export interface Suggest {
+  word: string;
+  text: string;
+}
+
 export interface TranslateConfig {
   provider: string;
+  services: TranslateService[];
   from: string;
   to: string;
   voice: string;
   autoSpeak: boolean;
+  dictFirst: boolean;
+  autoRun: string;
+  study: StudyConfig;
   claude: LLMConfig;
   openai: LLMConfig;
   youdaoAppKey?: string;
@@ -797,10 +1221,15 @@ export interface TranslateConfig {
 
 /** TranslateEvent 是翻译过程中推给页面的事件。 */
 export interface TranslateEvent {
-  /** delta | result */
+  /** start（Text 是服务，之前的片段作废）| delta | result */
   kind: string;
   text?: string;
   result?: Result;
+}
+
+export interface TranslateService {
+  id: string;
+  on: boolean;
 }
 
 /** UserAssets 是用户的主题和界面钩子文件内容。 */
@@ -830,6 +1259,7 @@ export interface View {
 
 export interface WebEntry {
   key: string;
+  keys?: string[];
   title: string;
   url: string;
   icon?: string;
@@ -859,6 +1289,11 @@ export interface WindowInfo {
   visible: boolean;
 }
 
+export interface Word {
+  word: string;
+  phonetic: string;
+}
+
 // ---- Services ----
 
 /** Launcher 是主窗口页面调用的服务。 */
@@ -881,7 +1316,7 @@ export const Launcher = {
   info: bind<[], AppInfo>("Launcher.Info", () => []),
   /** OpenExternal 用默认浏览器打开链接（Markdown 视图里的链接）。 */
   openExternal: bind<[string], void>("Launcher.OpenExternal", (target: string) => [target]),
-  /** OpenSettings 打开设置窗口。 */
+  /** OpenSettings 打开设置窗口；section 可写成 "分区:参数" 直接定位到子项。 */
   openSettings: bind<[string], void>("Launcher.OpenSettings", (section: string) => [section]),
   /** PauseBlur 在打开系统对话框时暂停失焦隐藏。 */
   pauseBlur: bind<[boolean], void>("Launcher.PauseBlur", (paused: boolean) => [paused]),
@@ -894,8 +1329,15 @@ export const Launcher = {
    * PluginCall 是扩展页面里 window.pocket 的调用入口：tool 是页面属于哪个工具，按清单里声明的权限放行。
    */
   pluginCall: bind<[string, string, string, unknown[]], unknown>("Launcher.PluginCall", (plugin: string, tool: string, method: string, args: unknown[]) => [plugin, tool, method, args]),
+  /**
+   * PopupMenu 在调用它的窗口里弹出系统自带的右键菜单，返回选中的那一项，没选返回 -1。
+   * 主窗口用它：菜单可以伸到窗口外面，不用为了放下菜单把窗口撑大。
+   */
+  popupMenu: bind<[MenuEntry[], number, number], number>("Launcher.PopupMenu", (entries: MenuEntry[], x: number, y: number) => [entries, x, y]),
   /** Query 执行一次查询，结果分批推送。新查询会取消上一次。 */
   query: bind<[QueryRequest, Channel<Batch>], void>("Launcher.Query", (req: QueryRequest, out: Channel<Batch>) => [req, out]),
+  /** ReorderPins 按首页上拖好的顺序保存固定的几项。 */
+  reorderPins: bind<[string[]], void>("Launcher.ReorderPins", (ids: string[]) => [ids]),
   /** Resize 让主窗口跟随页面内容的大小。 */
   resize: bind<[number, number], void>("Launcher.Resize", (width: number, height: number) => [width, height]),
   /** SetInTool 记录主窗口当前是否停留在工具页面或命令作用域中（隐藏后不自动重置）。 */
@@ -906,7 +1348,7 @@ export const Launcher = {
 export const Settings = {
   /** ClearClipboard 清空剪贴板历史。 */
   clearClipboard: bind<[], void>("Settings.ClearClipboard", () => []),
-  /** ClearLogs preserves the open append handle so recording can continue immediately. */
+  /** ClearLogs 清空日志：列表、日志文件和轮转出的旧文件。 */
   clearLogs: bind<[], void>("Settings.ClearLogs", () => []),
   /** ClearUsage 清空使用记录。 */
   clearUsage: bind<[], void>("Settings.ClearUsage", () => []),
@@ -916,24 +1358,44 @@ export const Settings = {
   createCommand: bind<[string, string], string>("Settings.CreateCommand", (language: string, name: string) => [language, name]),
   /** DeleteSnippet 删除文本片段。 */
   deleteSnippet: bind<[string], void>("Settings.DeleteSnippet", (name: string) => [name]),
+  /** DetectEditors 找这台电脑上装了的编辑器，列在「默认外部编辑器」的下拉框里。 */
+  detectEditors: bind<[], PathOption[]>("Settings.DetectEditors", () => []),
+  /** DetectEverything 找 es.exe（只有 Windows 有），列在「es.exe 路径」的下拉框里。 */
+  detectEverything: bind<[], PathOption[]>("Settings.DetectEverything", () => []),
   /** Doctor 检查运行环境：解释器、辅助功能权限、文件搜索、热键。 */
   doctor: bind<[], DoctorItem[]>("Settings.Doctor", () => []),
   /** EditFile 用编辑器打开文件。只能打开用户目录里的文件。 */
   editFile: bind<[string], void>("Settings.EditFile", (path: string) => [path]),
   /** EditUserFile 打开 ui 目录下的 theme.css / user.css / user.js，不存在时先创建。 */
   editUserFile: bind<[string], void>("Settings.EditUserFile", (name: string) => [name]),
-  /** Export includes the retained archive as well as the current log. */
-  exportLog: bind<[boolean], boolean>("Settings.ExportLog", (errorsOnly: boolean) => [errorsOnly]),
+  /** ExportLog 把日志列表里符合筛选条件的条目导出成文本文件。 */
+  exportLog: bind<[LogFilter], boolean>("Settings.ExportLog", (f: LogFilter) => [f]),
   /** Get 返回当前配置。 */
   get: bind<[], ConfigView>("Settings.Get", () => []),
+  /**
+   * Hotkeys 列出全部全局快捷键（唤出快捷键除外，它在页面顶上单独一节）：
+   * 给各项绑的、脚本自带的、摸鱼阅读的、连点器和键盘宏的。
+   */
+  hotkeys: bind<[], HotkeyRow[]>("Settings.Hotkeys", () => []),
   /** Info 返回页面启动时需要的信息。 */
   info: bind<[], AppInfo>("Settings.Info", () => []),
-  logPage: bind<[number, string, boolean], LogPage>("Settings.LogPage", (offset: number, generation: string, previousError: boolean) => [offset, generation, previousError]),
-  /** Modules 返回全部功能模块。 */
+  /** LogFeed 返回 after 之后的新日志。epoch 是上次拿到的那一轮，第一次传空字符串。 */
+  logFeed: bind<[string, number], LogFeed>("Settings.LogFeed", (epoch: string, after: number) => [epoch, after]),
+  /**
+   * Modules 返回「搜索来源」页的模块：先是面向用户的来源，名字和顺序和道具库一样；
+   * 「Windows 工具」只在 Windows 上算；最后是内部来源（Internal）。
+   */
   modules: bind<[], ModuleInfo[]>("Settings.Modules", () => []),
+  /**
+   * MoveHotkey 把一个快捷键连同“独立窗口”“带入”的选择改绑到另一项上
+   * （绑在整个多工具扩展上的快捷键，改绑到其中一个工具）。
+   */
+  moveHotkey: bind<[string, string], void>("Settings.MoveHotkey", (from: string, to: string) => [from, to]),
   /** OpenAccessibility 打开系统的辅助功能设置页。 */
   openAccessibility: bind<[], void>("Settings.OpenAccessibility", () => []),
-  /** OpenCatalog 打开道具库窗口。 */
+  /** OpenAutomation 打开系统设置里的「自动化」。 */
+  openAutomation: bind<[], void>("Settings.OpenAutomation", () => []),
+  /** OpenCatalog 打开设置窗口的道具库分区。 */
   openCatalog: bind<[], void>("Settings.OpenCatalog", () => []),
   /** OpenFolder 打开用户目录下的某个位置。 */
   openFolder: bind<[string], void>("Settings.OpenFolder", (which: string) => [which]),
@@ -943,32 +1405,44 @@ export const Settings = {
   openScreenCapture: bind<[], void>("Settings.OpenScreenCapture", () => []),
   /** Permissions 报告系统权限的状态。disk 是“完全磁盘访问”，adhoc 表示应用没有固定的签名（更新后要重新授权）。 */
   permissions: bind<[], Record<string, boolean>>("Settings.Permissions", () => []),
-  /** Plugins 返回全部网页插件。 */
-  plugins: bind<[], PluginInfo[]>("Settings.Plugins", () => []),
+  /** PickProgram 打开选择框选一个程序（macOS 上可以直接选 .app），选了的位置填进路径框。 */
+  pickProgram: bind<[string], string>("Settings.PickProgram", (title: string) => [title]),
   /** PreviewPanel 显示或收起主窗口，方便在调整外观时看效果。预览期间点回设置窗口不会把它隐藏。 */
   previewPanel: bind<[boolean], void>("Settings.PreviewPanel", (show: boolean) => [show]),
-  readLog: bind<[], string>("Settings.ReadLog", () => []),
   /** Relaunch 重启应用（授予系统权限后需要重启才生效）。 */
   relaunch: bind<[], void>("Settings.Relaunch", () => []),
+  /** ReportPageError 记下网页里没被处理的错误（脚本异常、被拒绝的 Promise）。page 是哪个窗口。 */
+  reportPageError: bind<[string, string], void>("Settings.ReportPageError", (page: string, message: string) => [page, message]),
   /** Reset 恢复默认配置。 */
   reset: bind<[], ConfigView>("Settings.Reset", () => []),
   /** ResetPanelPosition 让主窗口回到屏幕中间，忘掉拖动过的位置。 */
   resetPanelPosition: bind<[], void>("Settings.ResetPanelPosition", () => []),
   /**
-   * ResetPermission 清掉系统里旧的授权记录，再把授权流程重新走一遍（kind：accessibility | screen）。
+   * ResetPermission 清掉系统里旧的授权记录，再把授权流程重新走一遍（kind：accessibility | screen | automation）。
+   * 自动化清掉之后不用做别的：下次用系统命令时，系统会重新问。
    * 用来处理“系统设置里明明开着、应用却说没有权限”：更新或重装之后系统认的是旧版本。
    */
   resetPermission: bind<[string], void>("Settings.ResetPermission", (kind: string) => [kind]),
-  /** ResolveCommands 按 ID 查询命令的显示信息（设置页列出已绑定的快捷键、隐藏的项目用）。 */
+  /** ResolveCommands 按 ID 查询命令的显示信息（设置页列出已绑定的快捷键、停用的项目用）。 */
   resolveCommands: bind<[string[]], CommandTarget[]>("Settings.ResolveCommands", (ids: string[]) => [ids]),
   /** Reveal 在文件管理器中显示。 */
   reveal: bind<[string], void>("Settings.Reveal", (path: string) => [path]),
+  /** RunningApps 列出正在运行的程序（有窗口的那些），不含 Pocket 自己。 */
+  runningApps: bind<[], RunningApp[]>("Settings.RunningApps", () => []),
   /** Save 保存配置并立即生效。 */
   save: bind<[Config], ConfigView>("Settings.Save", (cfg: Config) => [cfg]),
   /** SaveSnippet 新建或更新文本片段。 */
   saveSnippet: bind<[string, string, string], void>("Settings.SaveSnippet", (oldName: string, name: string, body: string) => [oldName, name, body]),
   /** SearchCommands 搜索可以绑定快捷键的命令。 */
   searchCommands: bind<[string], CommandTarget[]>("Settings.SearchCommands", (text: string) => [text]),
+  /**
+   * SetHotkey 改一个快捷键：唤出快捷键（main）、窗口内分离键（window:detach）、给某一项绑的直达快捷键，
+   * 或者摸鱼阅读的三个键。accel 为空表示去掉（脚本自带的快捷键回到默认）。
+   * 全局快捷键如果已经给了别的项就不保存，返回和谁重复了；保存了但注册失败时返回失败原因。
+   */
+  setHotkey: bind<[string, string], string>("Settings.SetHotkey", (id: string, accel: string) => [id, accel]),
+  /** SetHotkeyOptions 单独更新某项直达快捷键的「独立窗口打开」与「带入内容」选项，避免全量保存冲掉刚改的热键。 */
+  setHotkeyOptions: bind<[string, boolean, string], void>("Settings.SetHotkeyOptions", (id: string, detach: boolean, inputMode: string) => [id, detach, inputMode]),
   /** SetOpenAtLogin 设置开机启动。 */
   setOpenAtLogin: bind<[boolean], void>("Settings.SetOpenAtLogin", (open: boolean) => [open]),
   /** Snippets 返回全部文本片段。 */
@@ -997,6 +1471,12 @@ export const Windows = {
   list: bind<[], WindowInfo[]>("Windows.List", () => []),
   /** Resize 调整调用者所在窗口的内容大小（摸鱼小窗按行数变高变矮）。 */
   resize: bind<[number, number], void>("Windows.Resize", (width: number, height: number) => [width, height]),
+  /** ResizeCancel 放弃这次调整，主窗口回到原来的位置和大小。 */
+  resizeCancel: bind<[], void>("Windows.ResizeCancel", () => []),
+  /** ResizeMove 把拖着的那条边（n、s、e、w 或两个字母的角）移动 dx、dy。 */
+  resizeMove: bind<[string, number, number], void>("Windows.ResizeMove", (edge: string, dx: number, dy: number) => [edge, dx, dy]),
+  /** ResizeStart 开始拖主窗口的边缘调整大小。主窗口平时跟随内容，不能由系统来调，所以由页面按着拖。 */
+  resizeStart: bind<[], void>("Windows.ResizeStart", () => []),
   /** ShowPanel 显示主窗口（从独立窗口回到搜索）。 */
   showPanel: bind<[], void>("Windows.ShowPanel", () => []),
 } as const;
@@ -1007,16 +1487,72 @@ export const Translator = {
   keyStatus: bind<[], Record<string, boolean>>("Translator.KeyStatus", () => []),
   /** Languages 返回可选的语言。 */
   languages: bind<[], Language[]>("Translator.Languages", () => []),
+  /** ServiceStatus 返回每个翻译服务开没开、填没填好，以及能不能用 AI 精读。 */
+  serviceStatus: bind<[], ServiceStatus>("Translator.ServiceStatus", () => []),
   /** SetKey 保存或清除一个密钥。密钥存在系统的凭据管理器里，不写进配置文件。 */
   setKey: bind<[string, string], void>("Translator.SetKey", (name: string, value: string) => [name, value]),
   /** Speak 用系统语音朗读（网页的语音合成不可用时的后备）。 */
   speak: bind<[string, string], void>("Translator.Speak", (text: string, lang: string) => [text, lang]),
   /** StopSpeaking 停止朗读。 */
   stopSpeaking: bind<[], void>("Translator.StopSpeaking", () => []),
-  /** Test 用一句话试一下某个翻译服务能否用。 */
+  /** Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。 */
+  study: bind<[StudyRequest, Channel<string>], string>("Translator.Study", (req: StudyRequest, out: Channel<string>) => [req, out]),
+  /** Test 用一句话试一下某个翻译服务能否用；study 是试 AI 精读用的接口。 */
   test: bind<[string], string>("Translator.Test", (provider: string) => [provider]),
-  /** Translate 翻译文字；大模型的译文边生成边推送。 */
+  /** Translate 翻译文字；大模型的译文边生成边推送。没有指定服务时按设置里的优先级依次试。 */
   translate: bind<[Request, Channel<TranslateEvent>], void>("Translator.Translate", (req: Request, out: Channel<TranslateEvent>) => [req, out]),
+} as const;
+
+/** Dictionary 是离线词典。 */
+export const Dictionary = {
+  /** Cancel 停下正在进行的安装。 */
+  cancel: bind<[string], void>("Dictionary.Cancel", (id: string) => [id]),
+  /** Import 选择已经下载好的文件来安装。取消选择时什么也不做。 */
+  import: bind<[string], void>("Dictionary.Import", (id: string) => [id]),
+  /** Install 在后台下载并安装一个词库，进度从 DictChanged 事件来。 */
+  install: bind<[string], void>("Dictionary.Install", (id: string) => [id]),
+  /** Lookup 查一个词。只读本机的词库，不联网。 */
+  lookup: bind<[string], DictResult>("Dictionary.Lookup", (text: string) => [text]),
+  /** Remove 删掉一个词库。 */
+  remove: bind<[string], void>("Dictionary.Remove", (id: string) => [id]),
+  /** Status 列出全部词库和它们的状态。 */
+  status: bind<[], Status[]>("Dictionary.Status", () => []),
+} as const;
+
+/** Hosts 是 hosts 切换。应用一直以普通身份运行，只在写入 hosts 的那一刻由系统弹框授权。 */
+export const Hosts = {
+  /** Apply 把勾选的方案写进 hosts 文件，没有写权限时由系统弹框授权。 */
+  apply: bind<[], void>("Hosts.Apply", () => []),
+  /** BackupText 返回一份备份的内容。 */
+  backupText: bind<[string], string>("Hosts.BackupText", (name: string) => [name]),
+  /** Backups 列出写入之前留下的备份。 */
+  backups: bind<[], Backup[]>("Hosts.Backups", () => []),
+  /** Fetch 从方案的地址更新内容。 */
+  fetch: bind<[string], void>("Hosts.Fetch", (id: string) => [id]),
+  /** Grant 让当前用户以后写 hosts 不再需要授权，或者收回。 */
+  grant: bind<[boolean], void>("Hosts.Grant", (allow: boolean) => [allow]),
+  /** MoveGroup 把分组往上（-1）或往下（1）挪。 */
+  moveGroup: bind<[string, number], void>("Hosts.MoveGroup", (id: string, by: number) => [id, by]),
+  /** MoveScheme 把方案挪到某个分组里、排在 before 前面；before 为空时排到最后。 */
+  moveScheme: bind<[string, string, string], void>("Hosts.MoveScheme", (id: string, group: string, before: string) => [id, group, before]),
+  /** Preview 返回现在的 hosts 文件，和应用之后的样子。 */
+  preview: bind<[], HostsPreview>("Hosts.Preview", () => []),
+  /** RemoveGroup 删除分组，里面的方案移到分组外面。 */
+  removeGroup: bind<[string], void>("Hosts.RemoveGroup", (id: string) => [id]),
+  /** RemoveScheme 删除一套方案。 */
+  removeScheme: bind<[string], void>("Hosts.RemoveScheme", (id: string) => [id]),
+  /** Restore 把 hosts 文件还原成某一份备份。 */
+  restore: bind<[string], void>("Hosts.Restore", (name: string) => [name]),
+  /** SaveGroup 新建（ID 为空）或修改一个分组，返回 ID。 */
+  saveGroup: bind<[Group], string>("Hosts.SaveGroup", (g: Group) => [g]),
+  /** SaveScheme 新建（ID 为空）或修改一套方案，返回 ID。 */
+  saveScheme: bind<[Scheme], string>("Hosts.SaveScheme", (s: Scheme) => [s]),
+  /** SaveSystem 修改 hosts 文件里不归本应用管的内容。 */
+  saveSystem: bind<[string], void>("Hosts.SaveSystem", (text: string) => [text]),
+  /** State 返回全部方案和 hosts 文件的状态。 */
+  state: bind<[], State>("Hosts.State", () => []),
+  /** Toggle 勾选或取消一套方案；写进文件用 Apply。 */
+  toggle: bind<[string, boolean], void>("Hosts.Toggle", (id: string, on: boolean) => [id, on]),
 } as const;
 
 /** OCR 是文字识别服务。 */
@@ -1040,6 +1576,22 @@ export const OCR = {
   requestPermission: bind<[], void>("OCR.RequestPermission", () => []),
 } as const;
 
+/** Screenshot 是框选页面的后端。 */
+export const Screenshot = {
+  /** Cancel 取消截图。 */
+  cancel: bind<[string], void>("Screenshot.Cancel", (token: string) => [token]),
+  /** Claim 在用户开始框选时调用：其他显示器上选好的作废。 */
+  claim: bind<[], void>("Screenshot.Claim", () => []),
+  /** Finish 用选好的区域完成截图。保存时先问存在哪：不想存了就回到框选界面，选好的还在。 */
+  finish: bind<[string, string, number, number, number, number], void>("Screenshot.Finish", (token: string, action: string, x: number, y: number, width: number, height: number) => [token, action, x, y, width, height]),
+  /** Hidden 在页面变回透明以后调用，这时才收起窗口。 */
+  hidden: bind<[], void>("Screenshot.Hidden", () => []),
+  /** Info 返回调用它的窗口现在要显示什么；没有在截图时返回空。 */
+  info: bind<[], ShotInfo | null>("Screenshot.Info", () => []),
+  /** Ready 在页面画好画面以后调用，这时才显示窗口。 */
+  ready: bind<[string], void>("Screenshot.Ready", (token: string) => [token]),
+} as const;
+
 /** Library 是摸鱼阅读的书库。 */
 export const Library = {
   /** Books 返回全部书。 */
@@ -1056,7 +1608,7 @@ export const Library = {
   prefs: bind<[], ReaderConfig>("Library.Prefs", () => []),
   /** Remove 删除一本书。 */
   remove: bind<[string], void>("Library.Remove", (id: string) => [id]),
-  /** SavePrefs 保存阅读设置（含老板键），立即生效。 */
+  /** SavePrefs 保存阅读排版设置，保留快捷键页里设置的老板键和翻页键不被旧快照覆盖。 */
   savePrefs: bind<[ReaderConfig], string>("Library.SavePrefs", (p: ReaderConfig) => [p]),
   /** SaveProgress 记录阅读进度。 */
   saveProgress: bind<[string, number, number], void>("Library.SaveProgress", (id: string, chapter: number, position: number) => [id, chapter, position]),
@@ -1076,6 +1628,20 @@ export const DevTools = {
   saveText: bind<[string, string], boolean>("DevTools.SaveText", (name: string, content: string) => [name, content]),
 } as const;
 
+/** FileTypes 是「文件格式分析」的服务。 */
+export const FileTypes = {
+  /** Analyze 分析一批文件。文件夹换成它里面的文件，不往更深处走。 */
+  analyze: bind<[string[]], FormatBatch>("FileTypes.Analyze", (paths: string[]) => [paths]),
+  /** Count 是特征库里的格式数。 */
+  count: bind<[], number>("FileTypes.Count", () => []),
+  /** Pick 让用户选择文件。 */
+  pick: bind<[], string[]>("FileTypes.Pick", () => []),
+  /** Rename 把文件的扩展名改成 ext，返回新的路径。 */
+  rename: bind<[string, string], string>("FileTypes.Rename", (path: string, ext: string) => [path, ext]),
+  /** Restore 把改过的名字改回去。 */
+  restore: bind<[string, string], void>("FileTypes.Restore", (path: string, original: string) => [path, original]),
+} as const;
+
 /** Catalog 是「道具库」窗口的服务。 */
 export const Catalog = {
   /** Conflicts 列出所有“同一个关键词被几项共用”的情况：命令 ID → 撞了的词。设置里的模块页用它提示。 */
@@ -1090,7 +1656,12 @@ export const Catalog = {
   open: bind<[string], void>("Catalog.Open", (id: string) => [id]),
   /** ResetKeywords 把一项的关键词恢复成自带的。 */
   resetKeywords: bind<[string], void>("Catalog.ResetKeywords", (id: string) => [id]),
-  /** SetEnabled 启用或停用一项；内置模块（module:xxx）是整个模块的开关。 */
+  /**
+   * SetEnabled 启用或停用一项。停用的项搜不到、快捷键不响应、打不开，开着的悬浮窗也关掉。
+   *   - 内置模块（module:xxx）是整个模块的开关；
+   *   - 只有一个工具的扩展，工具就是扩展本身：直接停用或启用整个扩展，连同它的后台程序；
+   *   - 多工具扩展里的一个工具只停这一个；扩展整个停用时，打开其中一张卡片就是先把扩展打开。
+   */
   setEnabled: bind<[string, boolean], void>("Catalog.SetEnabled", (id: string, enabled: boolean) => [id, enabled]),
   /** SetHotkey 给一项绑定直达热键，返回注册失败的原因（成功时为空）。 */
   setHotkey: bind<[string, string, boolean, string], string>("Catalog.SetHotkey", (id: string, accel: string, detach: boolean, inputMode: string) => [id, accel, detach, inputMode]),
@@ -1100,22 +1671,30 @@ export const Catalog = {
 
 /** Finder 是高级搜索和文件预览的服务。 */
 export const Finder = {
+  /** ClipboardText 返回剪贴板里的文字（搜索框右键菜单的“粘贴”）。 */
+  clipboardText: bind<[], string>("Finder.ClipboardText", () => []),
   /** CopyFile 复制文件本身。 */
   copyFile: bind<[string], void>("Finder.CopyFile", (path: string) => [path]),
+  /** CopyImage 把图片的内容放进剪贴板，可以直接贴进聊天窗口或文档。 */
+  copyImage: bind<[string], void>("Finder.CopyImage", (path: string) => [path]),
   /** CopyPath 复制路径。 */
   copyPath: bind<[string], void>("Finder.CopyPath", (path: string) => [path]),
   /** Detail 返回一个文件的预览内容和属性。 */
   detail: bind<[string], FileDetail | null>("Finder.Detail", (path: string) => [path]),
+  /** Info 返回类型筛选、当前引擎和界面偏好。 */
   info: bind<[], FinderInfo>("Finder.Info", () => []),
   /** Open 打开文件；Reveal 在文件夹里显示它；CopyPath / CopyFile 复制路径或文件本身。 */
   open: bind<[string], void>("Finder.Open", (path: string) => [path]),
-  /**
-   * Info 返回类型筛选、当前引擎和界面偏好。
-   * OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。
-   */
+  /** OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。 */
   openFullDisk: bind<[], void>("Finder.OpenFullDisk", () => []),
+  /** OpenWith 让用户选一个应用来打开。 */
+  openWith: bind<[string], void>("Finder.OpenWith", (path: string) => [path]),
+  /** Properties 打开系统的“属性”窗口（只在 Windows 上）。 */
+  properties: bind<[string], void>("Finder.Properties", (path: string) => [path]),
   /** Reveal 在文件夹中显示。 */
   reveal: bind<[string], void>("Finder.Reveal", (path: string) => [path]),
+  /** RunAsAdmin 以管理员身份运行程序、脚本或快捷方式（只在 Windows 上）。用户在确认框里点“否”不算出错。 */
+  runAsAdmin: bind<[string], void>("Finder.RunAsAdmin", (path: string) => [path]),
   /** Search 执行一次搜索。同一个窗口发起新的搜索时，上一次会被取消。 */
   search: bind<[FindRequest], FindResult>("Finder.Search", (req: FindRequest) => [req]),
   /** SetPanes 记住预览区和属性区的开关。where 是 find（高级搜索）或 panel（搜索框）。 */
@@ -1124,6 +1703,8 @@ export const Finder = {
   setScope: bind<[string], void>("Finder.SetScope", (scope: string) => [scope]),
   /** Thumbnail 向系统要一张预览图（Office 文档、播放不了的视频等），返回图片地址；系统给不出时为空。 */
   thumbnail: bind<[string], string>("Finder.Thumbnail", (path: string) => [path]),
+  /** Trash 把文件移到废纸篓（回收站）。移不了就报错，不会退而求其次直接删除。 */
+  trash: bind<[string], void>("Finder.Trash", (path: string) => [path]),
 } as const;
 
 /** Calc 是计算器页的服务。 */
@@ -1142,20 +1723,31 @@ export const Calc = {
 
 /** Clips 是剪贴板页的服务。 */
 export const Clips = {
-  /** Clear 清空历史（固定的保留）。 */
+  /** Clear 清空历史（收藏的保留）。 */
   clear: bind<[], void>("Clips.Clear", () => []),
   /** Copy 把一条放回剪贴板。 */
   copy: bind<[string], void>("Clips.Copy", (id: string) => [id]),
-  /** List 列出历史。kind：空 | text | image | files。 */
-  list: bind<[string, string], ClipView[]>("Clips.List", (query: string, kind: string) => [query, kind]),
+  /** ImageFile 返回一张图片存在哪里（交给文字识别）。 */
+  imageFile: bind<[string], string>("Clips.ImageFile", (id: string) => [id]),
+  /**
+   * List 列出历史。kind：空 | favorite | text | image | files。
+   * since、until 是毫秒时间戳，只列这段时间里复制的；0 表示不限。
+   */
+  list: bind<[string, string, number, number], ClipView[]>("Clips.List", (query: string, kind: string, since: number, until: number) => [query, kind, since, until]),
   /** Paste 把一条粘贴到之前的窗口：主窗口里会先收起自己；独立窗口里只是复制（它不知道该贴到哪）。 */
   paste: bind<[string], boolean>("Clips.Paste", (id: string) => [id]),
   /** Remove 删除一条。 */
   remove: bind<[string], void>("Clips.Remove", (id: string) => [id]),
+  /** Reveal 在文件夹里显示这一条的文件（文件取第一个）。 */
+  reveal: bind<[string], void>("Clips.Reveal", (id: string) => [id]),
+  /** SaveImage 把一张图片另存到别处。返回存到了哪里，取消时是空字符串。 */
+  saveImage: bind<[string], string>("Clips.SaveImage", (id: string) => [id]),
+  /** SetNote 写备注（同时收藏）；空字符串清掉备注。 */
+  setNote: bind<[string, string], void>("Clips.SetNote", (id: string, note: string) => [id, note]),
   /** Text 返回一条文字记录的完整内容。 */
   text: bind<[string], string>("Clips.Text", (id: string) => [id]),
-  /** TogglePin 固定或取消固定。 */
-  togglePin: bind<[string], void>("Clips.TogglePin", (id: string) => [id]),
+  /** ToggleFavorite 收藏或取消收藏，返回切换后是不是收藏着。 */
+  toggleFavorite: bind<[string], boolean>("Clips.ToggleFavorite", (id: string) => [id]),
 } as const;
 
 /** WinTools 是 Windows 工具页的服务。 */
@@ -1164,6 +1756,8 @@ export const WinTools = {
   info: bind<[], WinToolsInfo>("WinTools.Info", () => []),
   /** Run 打开一个工具。 */
   run: bind<[string], void>("WinTools.Run", (name: string) => [name]),
+  /** RunAs 运行一个工具，admin 为 true 时以管理员身份（Windows 会弹出用户账户控制的确认框）。 */
+  runAs: bind<[string, boolean], void>("WinTools.RunAs", (name: string, admin: boolean) => [name, admin]),
   /** Search 按原名、中文名或说明模糊搜索。 */
   search: bind<[string], WinTool[]>("WinTools.Search", (query: string) => [query]),
 } as const;
@@ -1179,6 +1773,8 @@ export const Speech = {
   installCommand: bind<[], string>("Speech.InstallCommand", () => []),
   /** Plan 把要朗读的文字切成段。 */
   plan: bind<[string, string], SpeechPlan>("Speech.Plan", (text: string, lang: string) => [text, lang]),
+  /** Prepare 为接下来可能的朗读提前连好语音服务，点了喇叭马上就能出声。只连接，不发送文字。 */
+  prepare: bind<[], void>("Speech.Prepare", () => []),
   /** ResetProfile 回到内置的连接参数。 */
   resetProfile: bind<[], SpeechStatus>("Speech.ResetProfile", () => []),
   /** SetKey 保存语音接口的密钥（存在系统钥匙串里）；传空字符串是删除。 */
@@ -1223,6 +1819,18 @@ export const Auto = {
   stop: bind<[], void>("Auto.Stop", () => []),
 } as const;
 
+/** Pin 是窗口置顶页面的服务。 */
+export const Pin = {
+  /** Save 保存设置。快捷键和别的功能撞了时不改快捷键（其余照存），返回和谁撞了。 */
+  save: bind<[PinConfig], string>("Pin.Save", (c: PinConfig) => [c]),
+  /** State 返回设置和现在置顶的窗口。 */
+  state: bind<[], PinState>("Pin.State", () => []),
+  /** Unpin 取消一个窗口的置顶。 */
+  unpin: bind<[number], void>("Pin.Unpin", (id: number) => [id]),
+  /** UnpinAll 取消全部置顶。 */
+  unpinAll: bind<[], void>("Pin.UnpinAll", () => []),
+} as const;
+
 /** Extensions 是道具库里管理扩展的服务。 */
 export const Extensions = {
   /** Install 安装一个扩展包：zip 文件，或者已经解开的文件夹。同名的扩展会被替换（升级），它的数据保留。 */
@@ -1241,6 +1849,11 @@ export const Extensions = {
   reveal: bind<[string], void>("Extensions.Reveal", (id: string) => [id]),
   /** SaveStoreConfig 校验并保存扩展商店源地址和加速镜像配置。 */
   saveStoreConfig: bind<[PluginsConfig], PluginsConfig>("Extensions.SaveStoreConfig", (cfg: PluginsConfig) => [cfg]),
+  /**
+   * Scaffold 按模板新建一个扩展（一个 plugin.json 加一个网页），放进扩展目录并加载。
+   * id 是文件夹名，也是默认的关键词；name 是显示的名字，留空就用 id。
+   */
+  scaffold: bind<[string, string], PluginInfo | null>("Extensions.Scaffold", (id: string, name: string) => [id, name]),
   /** SetEnabled 启用或停用一个扩展。停用后它不出现在搜索里，快捷键注销，窗口和后端进程都关掉。 */
   setEnabled: bind<[string, boolean], void>("Extensions.SetEnabled", (id: string, enabled: boolean) => [id, enabled]),
   /** Store 返回官方扩展商店列表及与本地版本的对比状态。refresh 为 false 时优先秒读缓存，缓存不存在时再联网拉取。 */
@@ -1254,14 +1867,24 @@ export const Extensions = {
   uninstall: bind<[string, boolean], void>("Extensions.Uninstall", (id: string, removeData: boolean) => [id, removeData]),
   /** UpdateAll 下载并批量更新商店里全部可更新的已安装扩展。 */
   updateAll: bind<[], BatchInstallResult | null>("Extensions.UpdateAll", () => []),
+  /** UpdateCount 返回有多少个已安装的扩展可以更新。只读上次缓存的商店索引，不联网（设置侧栏的角标用）。 */
+  updateCount: bind<[], number>("Extensions.UpdateCount", () => []),
 } as const;
 
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** ShotChanged 通知框选页面：开始了一次新的截图，或者（空字符串）收起来。 */
+  shotChanged: event<string>("shot:changed"),
+  /** ShotClaimed 通知其他显示器上的框选页面：用户开始在别处框选了。 */
+  shotClaimed: event<{}>("shot:claimed"),
+  /** HostsChanged 在 hosts 的方案、勾选或文件变化时发出。 */
+  hostsChanged: event<State>("hosts:changed"),
   /** AutoChanged 在连点器或宏的运行状态变化时发送。 */
   autoStatus: event<AutoStatus>("auto:status"),
+  /** PinChanged 在置顶的窗口有增减时发送，带着现在的列表。 */
+  pinChanged: event<PinnedWindow[]>("pin:changed"),
   /** PluginEvent 是宿主发给扩展页面的事件（代码运行的输出、后端程序的消息）。 */
   pluginEvent: event<PluginEventData>("plugin:event"),
   /** PanelShown 在主窗口显示时发送。 */
@@ -1290,4 +1913,6 @@ export const events = {
   clipboardChanged: event<{}>("clipboard:changed"),
   /** HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。 */
   hotkeyCaptured: event<string>("hotkey:captured"),
+  /** DictChanged 在离线词库的状态变化时发出（下载进度、装好、删除）。 */
+  dictChanged: event<Status[]>("dict:changed"),
 } as const;

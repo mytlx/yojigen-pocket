@@ -1,11 +1,11 @@
 import { useState } from "preact/hooks";
 import {
-  Activity, AlertTriangle, AlignLeft, Bluetooth, Calculator, Clipboard, Code, Eraser, File, FileText, Folder, Globe,
+  Activity, AlertTriangle, AlignLeft, Bluetooth, Calculator, Clipboard, Code, Eraser, File, FileSearch, FileText, Folder, Globe,
   Image, Keyboard, LayoutGrid, Lock, LogOut, Monitor, MonitorOff, Moon, Palette, Plus, Power, Puzzle, RefreshCw,
   RotateCw, Search, Settings, SlidersHorizontal, Terminal, Trash2, Volume2, Wifi, Wrench, Info,
-  Languages, ScanText, BookOpen, Braces, Binary, Fingerprint, Clock, Regex, KeyRound, Diff, Dices, Link,
+  Languages, ScanText, Crop, BookOpen, Braces, Binary, Fingerprint, Clock, Regex, KeyRound, Database, Diff, Dices, Link,
   Send, CaseSensitive, AppWindow, Sparkles, EyeOff, Play, Download, ExternalLink,
-  type LucideIcon, NotebookPen, MousePointerClick, Keyboard as KeyboardIcon, Gamepad2, PawPrint } from "lucide-preact";
+  type LucideIcon, ListTodo, Network, NotebookPen, MousePointerClick, Keyboard as KeyboardIcon, Gamepad2, PawPrint, Pin } from "lucide-preact";
 
 /** 口袋：应用自己的标志。 */
 /**
@@ -46,16 +46,16 @@ export function PocketLogo({ size = 24 }: { size?: number }) {
 
 const svgIcons: Record<string, LucideIcon> = {
   app: LayoutGrid, activity: Activity, alert: AlertTriangle, text: AlignLeft, bluetooth: Bluetooth,
-  calculator: Calculator, clipboard: Clipboard, code: Code, eraser: Eraser, file: File, folder: Folder, globe: Globe,
+  calculator: Calculator, clipboard: Clipboard, code: Code, eraser: Eraser, file: File, "file-search": FileSearch, folder: Folder, globe: Globe,
   image: Image, keyboard: Keyboard, lock: Lock, logout: LogOut, monitor: Monitor, "monitor-off": MonitorOff, moon: Moon,
   palette: Palette, plus: Plus, power: Power, puzzle: Puzzle, refresh: RefreshCw, rotate: RotateCw, search: Search,
   settings: Settings, sliders: SlidersHorizontal, snippet: FileText, terminal: Terminal, trash: Trash2, volume: Volume2,
   send: Send, wifi: Wifi, wrench: Wrench, info: Info,
-  languages: Languages, "scan-text": ScanText, "book-open": BookOpen, braces: Braces, binary: Binary,
+  languages: Languages, "scan-text": ScanText, crop: Crop, "book-open": BookOpen, braces: Braces, binary: Binary,
   fingerprint: Fingerprint, clock: Clock, regex: Regex, "key-round": KeyRound, diff: Diff, dices: Dices, link: Link,
   "case-sensitive": CaseSensitive, "app-window": AppWindow, sparkles: Sparkles, "eye-off": EyeOff, play: Play,
-  notebook: NotebookPen, "mouse-click": MousePointerClick, "keyboard-macro": KeyboardIcon, gamepad: Gamepad2, paw: PawPrint,
-  "layout-grid": LayoutGrid, download: Download, external: ExternalLink,
+  notebook: NotebookPen, "mouse-click": MousePointerClick, "keyboard-macro": KeyboardIcon, gamepad: Gamepad2, paw: PawPrint, pin: Pin,
+  "layout-grid": LayoutGrid, download: Download, external: ExternalLink, network: Network, todo: ListTodo, database: Database,
 };
 
 /** 统一的图标：svg:名称、text:字符，或者一个图片地址。 */

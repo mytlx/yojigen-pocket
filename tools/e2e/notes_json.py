@@ -75,5 +75,36 @@ ejs('(()=>{const v=document.querySelector(".fx-notes-rich").__pm;v.dispatch(v.st
 check('富文本编辑保留 frontmatter 后的多个空行',Path(name).read_text().startswith(header.replace('\r\n','\n')))
 check('窄窗口标题仍有可编辑宽度',ejs('document.querySelector(".fx-notes-title").getBoundingClientRect().width>=100'))
 shot('notes-final')
+press('Escape'); wait(.5)
+# --- 文件栏排序：名称、修改时间、创建时间、大小、类型，正倒序，文件夹在前；记住选的
+notes_dir=os.path.join(HOME,'notes'); os.makedirs(os.path.join(notes_dir,'排序测试'),exist_ok=True)
+_now=time.time()
+for _n,_size,_age in [('b.md',10,300),('a10.md',3000,100),('a2.md',200,200),(os.path.join('排序测试','新.md'),5,10)]:
+    _p=os.path.join(notes_dir,_n); Path(_p).write_text('# t\n'+'x'*_size); os.utime(_p,(_now-_age,_now-_age))
+SORT_NAMES=['排序测试','a2','a10','b']
+def side_order(): return [t for t in etexts('.fx-side-list > div > .fx-side-item') if t in SORT_NAMES]
+def sort_pick(label):
+    eclick('[data-sort-button] .ui-btn'); wait(.2)
+    ok=eclick_text('.fx-sort-menu .fx-menu-item', label); wait(.35); return ok
+check('打开笔记，文件栏列出测试文件', open_tool('md','document.querySelectorAll(".fx-side-item").length>=4',15) and ewait_for('[...document.querySelectorAll(".fx-side-item")].some(e=>e.innerText.trim()==="a10")'))
+check('默认按名称：文件夹在前，数字按大小排', side_order()==['排序测试','a2','a10','b'], side_order())
+eclick('[data-sort-button] .ui-btn'); wait(.2)
+items=etexts('.fx-sort-menu .fx-menu-item')
+check('排序菜单：名称、修改时间、创建时间、大小、类型，两个方向，文件夹在前', items==['名称','修改时间','创建时间','大小','类型','A → Z','Z → A','文件夹在前'], items)
+js('document.getAnimations().forEach(a=>a.finish());1'); ejs('document.getAnimations().forEach(a=>a.finish());1'); wait(.3); shot('notes-sort-menu')
+eclick_text('.fx-sort-menu .fx-menu-item','修改时间'); wait(.35)
+check('按修改时间：默认新的在前，文件夹仍在前', side_order()==['排序测试','a10','a2','b'], side_order())
+sort_pick('大小')
+check('按大小：默认大的在前', side_order()==['排序测试','a10','a2','b'], side_order())
+sort_pick('文件夹在前')
+check('关掉「文件夹在前」：文件夹按它里面的大小排', side_order()==['a10','a2','b','排序测试'], side_order())
+sort_pick('小的在前')
+check('换方向：小的在前', side_order()==['排序测试','b','a2','a10'], side_order())
+title=ejs('document.querySelector("[data-sort-button] .ui-btn").getAttribute("title")||document.querySelector("[data-sort-button] .ui-btn").getAttribute("data-tip")')
+check('按钮上写着现在怎么排', title=='排序：大小（小的在前）', title)
+press('Escape'); wait(.5)
+check('重新打开笔记：还是上次选的排序', open_tool('md','document.querySelectorAll(".fx-side-item").length>=4',15) and ewait_for('[...document.querySelectorAll(".fx-side-item")].some(e=>e.innerText.trim()==="a10")') and side_order()==['排序测试','b','a2','a10'], side_order())
+sort_pick('名称'); sort_pick('文件夹在前')
+check('换回名称：方向回到 A → Z', side_order()==['排序测试','a2','a10','b'], side_order())
 print('\nFAILED:',fails)
 sys.exit(1 if fails else 0)

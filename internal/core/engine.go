@@ -56,6 +56,23 @@ type Engine struct {
 
 	// IconURL 把本地文件转成界面能加载的地址。kind 是 file（系统图标）或 image（图片本身）。
 	IconURL func(kind, path string) string
+	// OwnerOf 返回一个命令所属的功能（没有就是空）。功能停用了，它的命令也不出现。
+	OwnerOf func(id string) string
+}
+
+// off 报告一项是不是停用了：它自己，或者它所属的功能。
+func (e *Engine) off(cfg *store.Config, id string) bool {
+	if len(cfg.Disabled) == 0 {
+		return false
+	}
+	if slices.Contains(cfg.Disabled, id) {
+		return true
+	}
+	if e.OwnerOf == nil {
+		return false
+	}
+	owner := e.OwnerOf(id)
+	return owner != "" && slices.Contains(cfg.Disabled, owner)
 }
 
 const registryLimit = 5000
@@ -209,14 +226,10 @@ func (e *Engine) queryPayload(ctx context.Context, cfg *store.Config, q QueryReq
 		}
 		return 0
 	})
-	disabled := map[string]bool{}
-	for _, id := range cfg.Disabled {
-		disabled[id] = true
-	}
 	taken := map[string]bool{}
 	decorated := make([]Item, 0, len(actions))
 	for _, it := range actions {
-		if disabled[it.ID] || taken[it.ID] {
+		if e.off(cfg, it.ID) || taken[it.ID] {
 			continue
 		}
 		taken[it.ID] = true
@@ -397,10 +410,6 @@ func EntranceItem(p Provider, s Scope) (Item, bool) {
 var sourceBias = map[string]float64{"apps": 0.06}
 
 func (e *Engine) rank(cfg *store.Config, req *Request, items []Item) []Item {
-	disabled := map[string]bool{}
-	for _, id := range cfg.Disabled {
-		disabled[id] = true
-	}
 	type scored struct {
 		item  Item
 		score float64
@@ -408,7 +417,7 @@ func (e *Engine) rank(cfg *store.Config, req *Request, items []Item) []Item {
 	byDedup := map[string]int{}
 	out := make([]scored, 0, len(items))
 	for _, it := range items {
-		if disabled[it.ID] {
+		if e.off(cfg, it.ID) {
 			continue
 		}
 		weight := 1.0
@@ -470,8 +479,8 @@ const homeSize = 16
 func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
 	var out []Item
-	add := func(en store.Entry, pinned bool) {
-		if seen[en.ID] || len(out) >= homeSize || slices.Contains(cfg.Disabled, en.ID) {
+	add := func(en store.Entry, pinned, used bool) {
+		if seen[en.ID] || len(out) >= homeSize || e.off(cfg, en.ID) {
 			return
 		}
 		it, ok := e.resolve(en.ID)
@@ -480,21 +489,41 @@ func (e *Engine) home(cfg *store.Config) []Item {
 		}
 		seen[en.ID] = true
 		it.Pinned = pinned
-		out = append(out, e.decorate(cfg, it))
+		it = e.decorate(cfg, it)
+		if used {
+			it.Actions = withForget(it.Actions, en.ID)
+		}
+		out = append(out, it)
 	}
 	for _, en := range e.usage.Pins() {
-		add(en, true)
+		add(en, true, false)
 	}
 	for _, en := range e.usage.Top(homeSize*2, cfg.HalfLifeDays) {
-		add(en, false)
+		add(en, false, true)
 	}
 	// 第一次使用时给一组常用入口，不至于空荡荡。
 	if len(out) < 8 {
 		for _, id := range []string{"scope:clipboard", "self:settings", "self:new-command", "self:open-home", "scope:snippets"} {
-			add(store.Entry{ID: id}, false)
+			add(store.Entry{ID: id}, false, false)
 		}
 	}
 	return out
+}
+
+// withForget 给首页上「常用」的那几项加一个「从常用中移除」，放在「固定到首页」后面：
+// 删掉它的使用记录，首页上就不再出现，搜索时也不再因为用得多而排前面。再用到它会重新记。
+func withForget(actions []Action, id string) []Action {
+	forget := Action{Type: ActionFunc, Title: "从常用中移除", KeepOpen: true, Fn: func(_ context.Context, r *Run) error {
+		r.Engine.usage.Forget(id)
+		r.Toast("已从常用中移除")
+		r.Refresh()
+		return nil
+	}}
+	at := slices.IndexFunc(actions, func(a Action) bool { return a.Title == "固定到首页" })
+	if at < 0 {
+		return append(actions, forget)
+	}
+	return slices.Insert(slices.Clone(actions), at+1, forget)
 }
 
 // resolve 按 ID 找回结果项：先查注册表，再问数据源。
@@ -543,7 +572,7 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 			it.SourceLabel = p.Info().Title
 		}
 	}
-	if hk, ok := cfg.Hotkeys[it.ID]; ok && hk != "" {
+	if hk := cfg.HotkeyOf(it.ID); hk != "" {
 		it.Hotkey = hk
 	}
 	rawIcon := it.Icon
@@ -590,19 +619,14 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 		actions = append(actions, Action{Type: ActionFunc, Title: "设置快捷键…", KeepOpen: false,
 			Fn: func(_ context.Context, r *Run) error {
 				r.Host.HidePanel()
-				r.Host.OpenSettings("commands", id)
+				r.Host.OpenSettings("hotkeys", id)
 				return nil
 			}})
 		if it.Source != "self" {
-			actions = append(actions, Action{Type: ActionFunc, Title: "隐藏这一项", KeepOpen: true,
-				Confirm: "隐藏后不再出现在搜索结果中，可在设置 → 指令里恢复。",
+			actions = append(actions, Action{Type: ActionFunc, Title: "停用这一项", KeepOpen: true,
+				Confirm: "停用后搜不到它，快捷键也不再响应。可以在道具库里重新打开。",
 				Fn: func(_ context.Context, r *Run) error {
-					err := r.Engine.config.Update(func(c *store.Config) {
-						if !slices.Contains(c.Disabled, id) {
-							c.Disabled = append(c.Disabled, id)
-						}
-					})
-					if err != nil {
+					if err := r.Host.SetItemEnabled(id, false); err != nil {
 						return err
 					}
 					r.Refresh()
@@ -731,6 +755,10 @@ func (e *Engine) perform(ctx context.Context, r *Run) error {
 		r.Hide()
 		go func() {
 			if out, err := cmd.CombinedOutput(); err != nil {
+				if d := platform.ExplainDenied(string(out) + err.Error()); d != nil {
+					h.Notify("命令执行失败", d.Hint)
+					return
+				}
 				h.Notify("命令执行失败", firstLine(string(out), err.Error()))
 			}
 		}()

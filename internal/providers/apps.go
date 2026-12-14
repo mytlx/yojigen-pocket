@@ -19,6 +19,23 @@ type AppEntry struct {
 	Name string
 	Path string
 	Alt  []string // 其他语言下的名字（时钟 ↔ Clock），也参与匹配
+
+	// Windows 上 Path 是 shell:AppsFolder\… 这样的位置，不是文件。Program 是它实际运行的程序，
+	// Shortcut 是开始菜单里的快捷方式；商店应用两个都没有。
+	Program  string
+	Shortcut string
+}
+
+// File 返回应用在磁盘上的文件：macOS 是 .app，Windows 是它运行的程序，没有时退到快捷方式。
+// 商店应用没有，返回空。
+func (e AppEntry) File() string {
+	switch {
+	case e.Program != "":
+		return e.Program
+	case e.Path != "" && !strings.HasPrefix(e.Path, "shell:"):
+		return e.Path
+	}
+	return e.Shortcut
 }
 
 type appItem struct {
@@ -127,12 +144,23 @@ func (a *Apps) item(e AppEntry) core.Item {
 		return a.Launch(entry)
 	}}}
 	subtitle := "应用"
-	if !strings.HasPrefix(e.Path, "shell:") {
-		subtitle = e.Path
+	if file := e.File(); file != "" {
+		subtitle = file
+		if onWindows {
+			// 快捷方式里可能带着参数和起始位置，有就用它，和开始菜单右键的一样。
+			target := e.Shortcut
+			if target == "" {
+				target = file
+			}
+			actions = append(actions, adminRunAction(target))
+		}
 		actions = append(actions,
-			core.Action{Type: core.ActionReveal, Title: "在文件夹中显示", Target: e.Path},
-			core.Action{Type: core.ActionCopy, Title: "复制路径", Text: e.Path, KeepOpen: true},
+			core.Action{Type: core.ActionReveal, Title: "在文件夹中显示", Target: file},
+			core.Action{Type: core.ActionCopy, Title: "复制路径", Text: file, KeepOpen: true},
 		)
+		if onWindows {
+			actions = append(actions, propertiesAction(file))
+		}
 	}
 	return core.Item{
 		ID:          "apps:" + e.ID,

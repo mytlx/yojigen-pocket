@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { onFileDrop } from "mygo-runtime";
-import { ArrowLeft, BookPlus, ChevronLeft, ChevronRight, EyeOff, List, Maximize2, Minus, PanelTopClose, Pause, Play, Plus, Trash2, X } from "lucide-preact";
+import { ArrowLeft, BookPlus, ChevronLeft, ChevronRight, EyeOff, Keyboard, List, Maximize2, Minus, PanelTopClose, Pause, Play, Plus, Trash2, X } from "lucide-preact";
 import { Library, Windows, events, type Book, type ChapterText, type ReaderConfig } from "../mygo";
 import { Icon } from "../shared/icons";
 import { Btn, Empty, Seg } from "./ui";
@@ -61,11 +61,13 @@ export function ReaderTool({ ctx }: FeatureProps) {
       // 摸鱼小窗直接接着读最近的一本。
       if (stealth && list[0]) void openBook(list[0]);
     });
+    const offCfg = events.configChanged.on((v) => setPrefs(v.config.reader));
     const off = onFileDrop(({ paths }) => {
       const files = paths.filter((p) => /\.(txt|epub)$/i.test(p));
       if (files.length) void importPaths(files);
     });
     return () => {
+      offCfg();
       off();
       clearTimeout(saveTimer.current);
     };
@@ -204,7 +206,7 @@ export function ReaderTool({ ctx }: FeatureProps) {
           <button type="button" title={auto ? "停止自动翻页" : "自动翻页"} onClick={() => setAuto(!auto)}>{auto ? <Pause size={13} /> : <Play size={13} />}</button>
           <button type="button" title="少一行" onClick={() => prefs && savePrefs({ ...prefs, stealthLines: Math.max(1, prefs.stealthLines - 1) })}><Minus size={13} /></button>
           <button type="button" title="多一行" onClick={() => prefs && savePrefs({ ...prefs, stealthLines: Math.min(6, prefs.stealthLines + 1) })}><Plus size={13} /></button>
-          <button type="button" title="隐藏（老板键）" onClick={() => void Windows.control("hide", 0)}><EyeOff size={13} /></button>
+          <button type="button" title={prefs?.bossKey ? `隐藏（老板键 ${prefs.bossKey}）` : "隐藏（未设老板键）"} onClick={() => void Windows.control("hide", 0)}><EyeOff size={13} /></button>
           <button type="button" title="打开完整阅读器" onClick={() => void Windows.detach({ feature: "reader", title: "摸鱼阅读", icon: "svg:book-open" })}><Maximize2 size={13} /></button>
           <button type="button" title="关闭" onClick={() => void Windows.control("close", 0)}><X size={13} /></button>
         </div>
@@ -219,6 +221,9 @@ export function ReaderTool({ ctx }: FeatureProps) {
         <div class="fx-toolbar">
           <b class="rd-lib-title">书库 · {books.length}</b>
           <span class="fx-spacer" />
+          <Btn small ghost icon title={prefs?.bossKey ? `老板键（${prefs.bossKey}）与翻页快捷键` : "设置老板键与翻页快捷键"} onClick={() => ctx.openSettings("hotkeys:reader-boss")}>
+            <Keyboard size={14} />
+          </Btn>
           <Btn small onClick={() => void Windows.detach({ feature: "reader", mode: "stealth", title: "摸鱼阅读", icon: "svg:book-open" })} disabled={!books.length}>
             <PanelTopClose size={14} /> 摸鱼小窗
           </Btn>
@@ -282,6 +287,9 @@ export function ReaderTool({ ctx }: FeatureProps) {
         <Seg value={theme} options={themes.map((t) => ({ value: t.value, label: t.label }))} onChange={(v) => prefs && savePrefs({ ...prefs, theme: v })} />
         <Btn small ghost icon title={auto ? "停止自动翻页" : "自动翻页"} on={auto} onClick={() => setAuto(!auto)}>
           {auto ? <Pause size={14} /> : <Play size={14} />}
+        </Btn>
+        <Btn small ghost icon title={prefs?.bossKey ? `老板键（${prefs.bossKey}）与翻页快捷键` : "设置老板键与翻页快捷键"} onClick={() => ctx.openSettings("hotkeys:reader-boss")}>
+          <Keyboard size={14} />
         </Btn>
         <Btn small title="以摸鱼小窗继续读（老板键一键隐藏）" onClick={() => void Windows.detach({ feature: "reader", mode: "stealth", title: "摸鱼阅读", icon: "svg:book-open" })}>
           <PanelTopClose size={14} /> 小窗

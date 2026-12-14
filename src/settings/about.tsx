@@ -51,6 +51,12 @@ export function About({ info, update }: SectionProps) {
                 <Button onClick={() => void Settings.relaunch()}>重启应用</Button>
               </span>
             )}
+            {d.action === "automation" && (
+              <span class="st-inline">
+                <Button onClick={() => void Settings.openAutomation()}>去授权</Button>
+                <Button title="清掉系统里旧的授权记录，下次用系统命令时系统会重新问" onClick={() => reset("automation")}>重置</Button>
+              </span>
+            )}
             {d.action === "disk" && (
               <span class="st-inline">
                 <Button onClick={() => void Settings.openFullDisk()}>去授权</Button>
@@ -72,7 +78,7 @@ export function About({ info, update }: SectionProps) {
             {cleared ? "已清空" : "清空"}
           </Button>
         </Row>
-        <Row label="恢复默认设置" description="脚本、插件和片段不受影响">
+        <Row label="恢复默认设置" description="脚本、扩展和片段不受影响">
           {confirmReset ? (
             <span class="st-inline">
               <Button onClick={() => setConfirmReset(false)}>取消</Button>

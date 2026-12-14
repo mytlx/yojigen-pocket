@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"log"
 	"net/url"
 	"os"
 	"os/exec"
@@ -50,7 +49,8 @@ type DetachRequest struct {
 	Icon    string            `json:"icon,omitempty"`
 	Height  int               `json:"height,omitempty"`
 	Width   int               `json:"width,omitempty"`
-	Mode    string            `json:"mode,omitempty"` // stealth：摸鱼小窗
+	Mode    string            `json:"mode,omitempty"`    // stealth：摸鱼小窗
+	Resized bool              `json:"resized,omitempty"` // 拖主窗口的边缘调整了大小：独立窗口接在主窗口的位置上，大小也一样
 }
 
 // WindowInfo 是一个已分离的窗口。
@@ -91,7 +91,39 @@ func (r DetachRequest) key() string {
 
 // detach 把功能页分离成独立窗口。同一个功能已经有窗口时，切过去并换上新的输入。
 // featureWidths 是需要更宽窗口的功能页分离出来时的宽度。
-var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "calc": 760, "wintools": 820, "macro": 980, "clicker": 820, "inputtest": 1000}
+var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
+
+// 独立窗口最小的宽和高。拖主窗口边缘时也只能缩到这么小。
+const detachedMinWidth, detachedMinHeight = 420, 300
+
+// dragEdge 算出拖动一条边（或一个角）之后的窗口位置：对面那条边不动。
+func dragEdge(r mygo.Rectangle, edge string, dx, dy int) mygo.Rectangle {
+	if strings.Contains(edge, "w") {
+		dx = min(dx, r.Width-detachedMinWidth)
+		r.X, r.Width = r.X+dx, r.Width-dx
+	} else if strings.Contains(edge, "e") {
+		r.Width = max(r.Width+dx, detachedMinWidth)
+	}
+	if strings.Contains(edge, "n") {
+		dy = min(dy, r.Height-detachedMinHeight)
+		r.Y, r.Height = r.Y+dy, r.Height-dy
+	} else if strings.Contains(edge, "s") {
+		r.Height = max(r.Height+dy, detachedMinHeight)
+	}
+	return r
+}
+
+// endResize 结束拖边缘：主窗口回到拖动之前的位置和大小，之后照常跟随内容。
+func (a *App) endResize() {
+	a.dragMu.Lock()
+	origin := a.resizeOrigin
+	a.dragMu.Unlock()
+	// 位置变化的通知可能晚一点才到：先记好该在哪，panelMoved 就不会当成用户挪动的。
+	a.expectedX.Store(int64(origin.X))
+	a.expectedY.Store(int64(origin.Y))
+	a.panel.SetBounds(origin)
+	a.resizing.Store(false)
+}
 
 // modulePages 是有独立页面的内置模块：模块 ID → 功能页的 ID。
 var modulePages = map[string]string{"calc": "features:calc", "clipboard": "features:clipboard", "files": "features:find"}
@@ -106,8 +138,15 @@ func (a *App) openModule(name string) {
 }
 
 func (a *App) detach(req DetachRequest) (int, error) {
+	if req.Resized && a.resizing.Load() {
+		defer a.endResize()
+	}
 	if req.Feature == "" && req.URL == "" {
 		return 0, errors.New("这个页面不能分离")
+	}
+	var bounds mygo.Rectangle // 不为空时，独立窗口放在这里
+	if req.Resized && a.resizing.Load() {
+		bounds = a.panel.Bounds()
 	}
 	key := req.key()
 	a.detachedMu.Lock()
@@ -116,6 +155,9 @@ func (a *App) detach(req DetachRequest) (int, error) {
 			a.detachedMu.Unlock()
 			if req.Input != "" || len(req.Args) > 0 {
 				_ = FeatureInput.Emit(d.win, FeatureInputEvent{Input: req.Input, Args: req.Args})
+			}
+			if bounds.Width > 0 {
+				d.win.SetBounds(bounds)
 			}
 			a.focusWindow(id)
 			a.hidePanel()
@@ -151,8 +193,8 @@ func (a *App) detach(req DetachRequest) (int, error) {
 		URL:       "/feature.html?" + q.Encode(),
 		Hidden:    true,
 		StateKey:  key,
-		MinWidth:  420,
-		MinHeight: 300,
+		MinWidth:  detachedMinWidth,
+		MinHeight: detachedMinHeight,
 	}
 	if req.Mode == "stealth" {
 		// 摸鱼小窗：无边框、透明、置顶、不进任务栏，看起来不像一个窗口。
@@ -173,7 +215,7 @@ func (a *App) detach(req DetachRequest) (int, error) {
 			opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
 		}
 	}
-	win := mygo.NewWindow(opts)
+	win := newWindow(opts)
 	if req.Plugin != "" {
 		a.pluginHost.bindPeerWindow(req.Plugin, win)
 	}
@@ -182,6 +224,10 @@ func (a *App) detach(req DetachRequest) (int, error) {
 	a.detachedMu.Lock()
 	a.detached[id] = d
 	a.detachedMu.Unlock()
+	if bounds.Width > 0 {
+		win.SetBounds(bounds) // 记住的上次的位置和大小这次不用
+	}
+	shown := make(chan struct{})
 	win.OnReadyToShow(func() {
 		if req.Mode == "stealth" {
 			win.ShowInactive()
@@ -190,6 +236,7 @@ func (a *App) detach(req DetachRequest) (int, error) {
 			win.Focus()
 		}
 		a.windowsChanged()
+		close(shown)
 	})
 	win.OnClosed(func() {
 		a.detachedMu.Lock()
@@ -199,6 +246,13 @@ func (a *App) detach(req DetachRequest) (int, error) {
 	})
 	win.OnShow(a.windowsChanged)
 	win.OnHide(a.windowsChanged)
+	if bounds.Width > 0 {
+		// 独立窗口显示出来再收起主窗口，看起来就是同一个窗口。
+		select {
+		case <-shown:
+		case <-time.After(3 * time.Second):
+		}
+	}
 	a.hidePanel()
 	a.updatePolicy()
 	return id, nil
@@ -241,13 +295,13 @@ func (a *App) windowsChanged() {
 	a.updatePolicy()
 }
 
-// updatePolicy 在 macOS 上：有普通窗口（独立功能窗口、设置、道具库）开着时出现在程序坞和 ⌘Tab 里，
+// updatePolicy 在 macOS 上：有普通窗口（独立功能窗口、设置）开着时出现在程序坞和 ⌘Tab 里，
 // 全部关掉后回到只在菜单栏的状态。摸鱼小窗不算。
 func (a *App) updatePolicy() {
 	if runtime.GOOS != "darwin" {
 		return
 	}
-	regular := (a.settings != nil && !a.settings.IsDestroyed()) || (a.catalog != nil && !a.catalog.IsDestroyed())
+	regular := a.settings != nil && !a.settings.IsDestroyed()
 	for _, w := range a.windowList() {
 		if w.Mode != "stealth" {
 			regular = true
@@ -289,6 +343,9 @@ func (a *App) readerWindows() []*detachedWindow {
 
 // toggleReader 是老板键：有阅读窗口在显示就全部藏起来，否则显示出来；还没有窗口时打开摸鱼小窗。
 func (a *App) toggleReader() {
+	if a.itemOff(a.config.Get(), "features:reader") {
+		return
+	}
 	wins := a.readerWindows()
 	if len(wins) == 0 {
 		_, _ = a.detach(DetachRequest{Feature: "reader", Mode: "stealth", Title: "摸鱼阅读", Icon: "svg:book-open"})
@@ -312,8 +369,20 @@ func (a *App) toggleReader() {
 	}
 }
 
+// closeStealth 关掉摸鱼小窗。停用摸鱼阅读之后老板键不再响应，藏着的小窗就叫不回来了。
+func (a *App) closeStealth() {
+	for _, d := range a.readerWindows() {
+		if d.info.Mode == "stealth" {
+			d.win.Close()
+		}
+	}
+}
+
 // readerCommand 把全局翻页等命令发给正在显示的阅读窗口。
 func (a *App) readerCommand(cmd string) {
+	if a.itemOff(a.config.Get(), "features:reader") {
+		return
+	}
 	for _, d := range a.readerWindows() {
 		if d.win.IsVisible() {
 			_ = ReaderCommand.Emit(d.win, cmd)
@@ -325,41 +394,6 @@ func (a *App) readerCommand(cmd string) {
 }
 
 // --- 截图识别 ---
-
-// captureScreen 让用户框选屏幕区域，返回保存的图片路径；用户取消时返回空字符串。
-func (a *App) captureScreen(ctx context.Context) (string, error) {
-	dir := filepath.Join(a.paths.Cache, "ocr")
-	_ = os.MkdirAll(dir, 0o700)
-	cleanupOld(dir, 20)
-	path := filepath.Join(dir, time.Now().Format("20060102-150405.000")+".png")
-	if runtime.GOOS != "windows" {
-		ok, err := platform.CaptureRegion(ctx, path)
-		if err != nil || !ok {
-			return "", err
-		}
-		return path, nil
-	}
-	// Windows：调用系统截图工具，截好的图会放进剪贴板。
-	before, _ := platform.ClipboardSeq()
-	if err := platform.Command(ctx, "cmd", "/c", "start", "", "ms-screenclip:").Run(); err != nil {
-		return "", fmt.Errorf("打开系统截图工具失败：%w", err)
-	}
-	deadline := time.Now().Add(90 * time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(300 * time.Millisecond):
-		}
-		if seq, _ := platform.ClipboardSeq(); seq != before {
-			if data := mygo.Clipboard.ReadImage(); len(data) > 0 {
-				return path, os.WriteFile(path, data, 0o600)
-			}
-			before = seq
-		}
-	}
-	return "", nil
-}
 
 func cleanupOld(dir string, keep int) {
 	entries, err := os.ReadDir(dir)
@@ -386,8 +420,17 @@ func (a *App) llmConfig(provider string) llm.Config {
 	}
 }
 
+// secretStore 存放密钥。端到端测试的构建换成内存里的，不碰用户真实的钥匙串。
+type secretStore interface {
+	Get(name string) ([]byte, error)
+	Set(name string, value []byte) error
+	Delete(name string) error
+}
+
+var secrets secretStore = mygo.Secrets
+
 func (a *App) secret(name string) string {
-	v, err := mygo.Secrets.Get(name)
+	v, err := secrets.Get(name)
 	if err != nil {
 		return ""
 	}
@@ -412,77 +455,34 @@ func (a *App) showOCR(args map[string]string) {
 
 // featureCommands 是功能页之外的命令：截图识别的几种用法、摸鱼阅读的控制。
 func (a *App) featureCommands() []*providers.FeatureCommand {
-	// 截图类命令：先收起主窗口，截完再做后面的事。任何一步失败都回到识别页把原因说清楚，不会悄悄没了下文。
-	afterCapture := func(after func(path string)) func(context.Context, *core.Run) error {
-		return func(_ context.Context, r *core.Run) error {
-			r.Hide()
-			go func() {
-				if !platform.ScreenCaptureAllowed() {
-					platform.RequestScreenCapture()
-					a.showOCR(map[string]string{"error": errScreenPermission.Error()})
-					return
-				}
-				time.Sleep(160 * time.Millisecond) // 等主窗口完全收起，免得截进图里
-				path, err := a.captureScreen(context.Background())
-				time.Sleep(120 * time.Millisecond) // 等系统的截图界面退场
-				switch {
-				case err != nil:
-					a.showOCR(map[string]string{"error": "截图失败：" + err.Error()})
-				case path != "":
-					after(path)
-				}
-			}()
-			return nil
-		}
-	}
 	return []*providers.FeatureCommand{
-		{ID: "ocr-capture", Title: "截图识别文字", Icon: "svg:scan-text", Category: "效率工具", Desc: "框选屏幕区域，识别里面的文字",
+		{ID: "ocr-capture", Feature: "ocr", Title: "截图识别文字", Icon: "svg:scan-text", Category: "效率工具", Desc: "框选屏幕区域，识别里面的文字",
 			Keywords: []string{"ocr", "jt", "jietu", "screenshot", "截图", "截图识别"},
-			Run:      afterCapture(func(path string) { a.showOCR(map[string]string{"image": path}) })},
-		{ID: "ocr-copy", Title: "截图识别并复制", Icon: "svg:scan-text", Category: "效率工具", Desc: "识别后直接复制文字，不打开窗口",
+			Run:      a.captureCommand(shotOCR)},
+		{ID: "ocr-copy", Feature: "ocr", Title: "截图识别并复制", Icon: "svg:scan-text", Category: "效率工具", Desc: "识别后直接复制文字，不打开窗口",
 			Keywords: []string{"ocrc", "jtfz", "截图复制"},
-			Run: afterCapture(func(path string) {
-				res, err := a.recognize(context.Background(), path)
-				switch {
-				case err != nil:
-					a.showOCR(map[string]string{"image": path, "error": "识别失败：" + err.Error()})
-				case strings.TrimSpace(res.Text) == "":
-					a.showOCR(map[string]string{"image": path})
-				default:
-					mygo.Clipboard.WriteText(res.Text)
-					a.host.Notify("已复制识别结果", fmt.Sprintf("%d 个字", len([]rune(res.Text))))
-				}
-			})},
-		{ID: "ocr-translate", Title: "截图识别并翻译", Icon: "svg:languages", Category: "效率工具", Desc: "识别后带着文字打开翻译",
+			Run:      a.captureCommand(shotOCRCopy)},
+		{ID: "ocr-translate", Feature: "ocr", Title: "截图识别并翻译", Icon: "svg:languages", Category: "效率工具", Desc: "识别后带着文字打开翻译",
 			Keywords: []string{"ocrt", "jtfy", "截图翻译"},
-			Run: afterCapture(func(path string) {
-				res, err := a.recognize(context.Background(), path)
-				if err != nil || strings.TrimSpace(res.Text) == "" {
-					args := map[string]string{"image": path}
-					if err != nil {
-						args["error"] = "识别失败：" + err.Error()
-					}
-					a.showOCR(args)
-					return
-				}
-				a.blurGrace.Store(time.Now().Add(900 * time.Millisecond).UnixMilli())
-				a.showPanelWithView(&core.View{Type: "feature", Feature: "translate", Title: "翻译", Icon: "svg:languages", Input: res.Text})
-			})},
-		{ID: "reader-stealth", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
+			Run:      a.captureCommand(shotTranslate)},
+		{ID: "screenshot", Feature: "ocr", Title: "截图到剪贴板", Icon: "svg:crop", Category: "效率工具", Desc: "框选屏幕区域，复制图片，也可以保存、识别文字或翻译",
+			Keywords: []string{"jp", "jieping", "snip", "capture", "截屏", "屏幕截图"},
+			Run:      a.captureCommand(shotCopy)},
+		{ID: "reader-stealth", Feature: "reader", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
 			Keywords: []string{"mymo", "stealth", "小窗"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				_, err := a.detach(DetachRequest{Feature: "reader", Mode: "stealth", Title: "摸鱼阅读", Icon: "svg:book-open"})
 				return err
 			}},
-		{ID: "reader-boss", Title: "隐藏/显示阅读器", Icon: "svg:eye-off", Category: "效率工具", Desc: "老板键，默认 " + a.config.Get().Reader.BossKey,
+		{ID: "reader-boss", Feature: "reader", Title: "隐藏/显示阅读器", Icon: "svg:eye-off", Category: "效率工具", Desc: "老板键：一键藏起或叫回阅读窗口",
 			Keywords: []string{"boss", "laobanjian", "老板键"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				a.toggleReader()
 				return nil
 			}},
-		{ID: "reader-autopage", Title: "开始/停止自动翻页", Icon: "svg:play", Category: "效率工具", Desc: "摸鱼阅读按设置的间隔自动翻页",
+		{ID: "reader-autopage", Feature: "reader", Title: "开始/停止自动翻页", Icon: "svg:play", Category: "效率工具", Desc: "摸鱼阅读按设置的间隔自动翻页",
 			Keywords: []string{"zdfy", "autopage"},
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
@@ -499,6 +499,10 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 		{Label: "打开 Yojigen Pocket", Click: func(*mygo.MenuItem, *mygo.Window) { a.showPanel("") }},
 		{Label: "道具库…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openCatalog() }},
 		{Label: "设置…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings("", "") }},
+		mygo.Separator(),
+		// 打开后一个全局快捷键都不响应，玩游戏、用别的软件的快捷键时用；要用 Pocket 就从这个托盘图标打开。
+		{Label: "禁用全部快捷键", Type: mygo.MenuItemCheckbox, Checked: a.config.Get().HotkeysOff,
+			Click: func(it *mygo.MenuItem, _ *mygo.Window) { a.setHotkeysOff(it.Checked) }},
 	}
 	if len(list) > 0 {
 		var sub []*mygo.MenuItem
@@ -510,7 +514,7 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 			}
 			sub = append(sub, &mygo.MenuItem{Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { a.focusWindow(id) }})
 		}
-		items = append(items, mygo.Separator(), &mygo.MenuItem{Label: "独立窗口", Submenu: sub})
+		items = append(items, &mygo.MenuItem{Label: "独立窗口", Submenu: sub})
 	}
 	items = append(items,
 		mygo.Separator(),
@@ -519,6 +523,9 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	)
+	a.trayMu.Lock()
+	a.trayItems = items
+	a.trayMu.Unlock()
 	return mygo.NewMenu(items)
 }
 
@@ -528,40 +535,10 @@ func (a *App) refreshTray(list []WindowInfo) {
 	}
 }
 
-// --- 道具库窗口 ---
+// --- 道具库 ---
 
-func (a *App) openCatalog() {
-	if a.catalog != nil && !a.catalog.IsDestroyed() {
-		a.catalog.Show()
-		a.catalog.Focus()
-		mygo.App.Focus()
-		return
-	}
-	glass := platform.GlassSupported()
-	opts := mygo.WindowOptions{
-		Title: "道具库", URL: "/catalog.html", Width: 1040, Height: 700, MinWidth: 760, MinHeight: 480,
-		StateKey: "catalog", TitleBarStyle: mygo.TitleBarHidden, Hidden: true, Transparent: glass,
-	}
-	if glass && a.config.Get().Appearance.Material != "none" {
-		opts.Vibrancy = mygo.VibrancySidebar
-	} else {
-		opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
-	}
-	win := mygo.NewWindow(opts)
-	a.catalog = win
-	win.OnReadyToShow(func() {
-		a.registerHotkeyCapture(win)
-		win.Show()
-		win.Focus()
-		mygo.App.Focus()
-	})
-	win.OnClosed(func() {
-		a.catalog = nil
-		a.suspendHotkeys(false) // 录到一半就关了窗口：把热键恢复回来
-		a.updatePolicy()
-	})
-	a.updatePolicy()
-}
+// openCatalog 打开道具库。它是设置窗口里的一个分区，托盘菜单、搜「道具库」、设置里的接口都走这里。
+func (a *App) openCatalog() { a.openSettings("catalog", "") }
 
 // --- 朗读（网页的语音合成不可用时的后备） ---
 
@@ -658,7 +635,7 @@ func speakSystem(text, lang string, rate int) error {
 func speak(text, lang string) error {
 	go func() {
 		if err := speakSystem(translate.Truncate(text, 2000), lang, 0); err != nil {
-			log.Printf("[ERROR] %v", err)
+			logError("speech", "%v", err)
 		}
 	}()
 	return nil
@@ -713,10 +690,23 @@ type CatalogItem struct {
 	DefaultKeywords []string          `json:"defaultKeywords,omitempty"`
 	CustomKeywords  bool              `json:"customKeywords,omitempty"`
 	Conflicts       []KeywordConflict `json:"conflicts,omitempty"`
+	// 扩展的工具：属于哪个扩展、那个扩展是不是整个停用了（停用的扩展的卡片照样列出来，灰着显示）。
+	Plugin      string `json:"plugin,omitempty"`
+	PluginTitle string `json:"pluginTitle,omitempty"`
+	PluginOff   bool   `json:"pluginOff,omitempty"`
+	// 扩展只有这一个工具：卡片上的开关就是整个扩展的开关。
+	PluginSingle bool `json:"pluginSingle,omitempty"`
+	// 功能下的命令：属于哪个功能页（道具库里收在它下面）、那个功能是不是停用了。
+	Owner    string `json:"owner,omitempty"`
+	OwnerOff bool   `json:"ownerOff,omitempty"`
+	// 以前给「隐藏/显示阅读器」另外绑过的快捷键，和老板键不一样，等用户选一个。
+	OldHotkey string `json:"oldHotkey,omitempty"`
+	// 软件本身的命令（打开设置、道具库、退出等）不允许停用。
+	Locked bool `json:"locked,omitempty"`
 }
 
 // 道具库的分类顺序。
-var catalogOrder = []string{"效率工具", "开发工具", "内置模块", "扩展", "脚本命令", "系统指令", "网页搜索", "文本片段", "Pocket"}
+var catalogOrder = []string{"效率工具", "开发工具", "游戏", "内置模块", "扩展", "脚本命令", "系统指令", "网页搜索", "文本片段", "Pocket"}
 
 func (a *App) catalogItems() []CatalogItem {
 	cfg := a.config.Get()
@@ -724,9 +714,10 @@ func (a *App) catalogItems() []CatalogItem {
 	for id, k := range cfg.Hotkeys {
 		hotkeys[id] = k
 	}
+	hotkeys[store.BossCommand] = cfg.HotkeyOf(store.BossCommand)
 	var out []CatalogItem
 	owners := a.keywordOwners(cfg)
-	add := func(it core.Item, category string, keywords []string) {
+	add := func(it core.Item, category string, keywords []string) *CatalogItem {
 		ui := a.engine.NormalizeIcon(it.Icon)
 		canDetach := false
 		if len(it.Actions) > 0 && it.Actions[0].View != nil {
@@ -741,11 +732,18 @@ func (a *App) catalogItems() []CatalogItem {
 			item.CanKeywords, item.DefaultKeywords = true, defaults
 			_, item.CustomKeywords = cfg.Keywords[it.ID]
 		}
+		if item.Owner = a.features.OwnerOf(it.ID); item.Owner != "" {
+			item.OwnerOff = a.itemOff(cfg, item.Owner)
+		}
+		if it.ID == store.BossCommand {
+			item.OldHotkey = cfg.Hotkeys[store.BossCommand]
+		}
 		isCommand := strings.HasPrefix(it.ID, "features:") && a.features.Def(strings.TrimPrefix(it.ID, "features:")) == nil
 		if item.Enabled && !isCommand {
 			item.Conflicts = conflictsOf(owners, a.ownerKey(it.ID), keywords)
 		}
 		out = append(out, item)
+		return &out[len(out)-1]
 	}
 	for _, it := range a.features.CatalogItems() {
 		add(it, it.SourceLabel, a.features.KeywordsOf(it.ID))
@@ -768,13 +766,18 @@ func (a *App) catalogItems() []CatalogItem {
 		}
 		out = append(out, item)
 	}
-	for _, it := range a.plugins.CatalogItems() {
+	for _, e := range a.plugins.ToolEntries() {
+		it := e.Item
 		// 扩展里的工具可以声明自己归到哪一类（效率工具、开发工具），没写的归到“扩展”。
 		category := "扩展"
 		if slices.Contains(catalogOrder, it.SourceLabel) {
 			category = it.SourceLabel
 		}
-		add(it, category, a.plugins.KeywordsOf(it.ID))
+		item := add(it, category, a.plugins.KeywordsOf(it.ID))
+		item.Plugin, item.PluginTitle, item.PluginOff, item.PluginSingle = e.Plugin, e.PluginTitle, e.PluginOff, e.Single
+		if e.PluginOff {
+			item.Enabled, item.Conflicts = false, nil
+		}
 	}
 	for _, it := range a.commands.CatalogItems() {
 		add(it, "脚本命令", a.commands.KeywordsOf(it.ID))
@@ -782,14 +785,22 @@ func (a *App) catalogItems() []CatalogItem {
 	for _, it := range a.system.CatalogItems() {
 		add(it, "系统指令", nil)
 	}
+	web := cfg.Web
 	for _, it := range a.web.CatalogItems() {
-		add(it, "网页搜索", nil)
+		var kws []string
+		key := strings.TrimPrefix(it.ID, "web:entry:")
+		if i := slices.IndexFunc(web, func(e store.WebEntry) bool { return e.Key == key }); i >= 0 {
+			kws = web[i].Keywords()
+		}
+		add(it, "网页搜索", kws)
 	}
 	for _, it := range a.snippets.CatalogItems() {
 		add(it, "文本片段", nil)
 	}
 	for _, it := range a.self.CatalogItems() {
-		add(it, "Pocket", nil)
+		item := add(it, "Pocket", nil)
+		item.Enabled = true
+		item.Locked = true
 	}
 	order := map[string]int{}
 	for i, c := range catalogOrder {
@@ -801,6 +812,9 @@ func (a *App) catalogItems() []CatalogItem {
 
 // openItem 以默认动作打开一项：功能页在主窗口里打开（或直接分离），其他命令直接执行。
 func (a *App) openItem(id string, detached bool) error {
+	if a.itemOff(a.config.Get(), id) {
+		return errors.New("这一项已停用，先把它打开")
+	}
 	if name, ok := strings.CutPrefix(id, "module:"); ok {
 		page, hasPage := modulePages[name]
 		if !hasPage {

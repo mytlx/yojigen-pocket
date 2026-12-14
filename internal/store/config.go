@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -39,12 +40,105 @@ func (m Module) Prefixes() []string {
 }
 
 // WebEntry 是一条网页搜索或网址别名。URL 中的 {q} 会替换成输入内容。
+// 停用一条和道具库里停用一样，是把 web:entry:<Key> 放进 Config.Disabled。
 type WebEntry struct {
-	Key      string `json:"key"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-	Icon     string `json:"icon,omitempty"`
-	Fallback bool   `json:"fallback,omitempty"` // 无匹配时作为兜底候选
+	Key string `json:"key"` // 主关键词，也是这一条的编号
+	// Keys 是另外的关键词，和 Key 一样用。
+	Keys     []string `json:"keys,omitempty"`
+	Title    string   `json:"title"`
+	URL      string   `json:"url"`
+	Icon     string   `json:"icon,omitempty"`
+	Fallback bool     `json:"fallback,omitempty"` // 什么都没找到时列在结果最后
+}
+
+// Keywords 返回这一条的全部关键词，主关键词在前。
+func (e WebEntry) Keywords() []string {
+	out := make([]string, 0, 1+len(e.Keys))
+	for _, k := range append([]string{e.Key}, e.Keys...) {
+		if k = strings.TrimSpace(k); k != "" && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// WebEntryID 是一条网页搜索在道具库和停用列表里的编号。
+func WebEntryID(key string) string { return "web:entry:" + key }
+
+// webPreset 是自带的网页搜索。Since 是从哪一版开始带的：老用户升级时只补上新加的，
+// 删掉过的不会再冒出来。Off 的默认停用（搜索引擎以外的网站默认不开，用到的自己打开）。
+type webPreset struct {
+	Since int
+	Off   bool
+	WebEntry
+}
+
+// webPresetVersion 是自带网页搜索的最新一版；加了新的就加一。
+const webPresetVersion = 2
+
+var webPresets = []webPreset{
+	{1, false, WebEntry{Key: "g", Keys: []string{"google"}, Title: "Google", URL: "https://www.google.com/search?q={q}", Icon: "svg:search", Fallback: true}},
+	{1, false, WebEntry{Key: "bd", Keys: []string{"baidu"}, Title: "百度", URL: "https://www.baidu.com/s?wd={q}", Icon: "svg:search", Fallback: true}},
+	{1, false, WebEntry{Key: "bing", Title: "必应", URL: "https://www.bing.com/search?q={q}", Icon: "svg:search"}},
+	{1, true, WebEntry{Key: "gh", Keys: []string{"github"}, Title: "GitHub", URL: "https://github.com/search?q={q}", Icon: "svg:code"}},
+	{1, true, WebEntry{Key: "zh", Keys: []string{"zhihu"}, Title: "知乎", URL: "https://www.zhihu.com/search?q={q}", Icon: "svg:globe"}},
+	{1, true, WebEntry{Key: "bili", Title: "哔哩哔哩", URL: "https://search.bilibili.com/all?keyword={q}", Icon: "svg:globe"}},
+	{2, false, WebEntry{Key: "ddg", Title: "DuckDuckGo", URL: "https://duckduckgo.com/?q={q}", Icon: "svg:search"}},
+	{2, true, WebEntry{Key: "so", Keys: []string{"stackoverflow"}, Title: "Stack Overflow", URL: "https://stackoverflow.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "mdn", Title: "MDN", URL: "https://developer.mozilla.org/zh-CN/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "npm", Title: "npm", URL: "https://www.npmjs.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "pypi", Title: "PyPI", URL: "https://pypi.org/search/?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "gopkg", Title: "Go 包", URL: "https://pkg.go.dev/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "crates", Title: "crates.io", URL: "https://crates.io/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "mvn", Keys: []string{"maven"}, Title: "Maven 仓库", URL: "https://mvnrepository.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "docker", Title: "Docker Hub", URL: "https://hub.docker.com/search?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "devdocs", Title: "DevDocs", URL: "https://devdocs.io/#q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "caniuse", Title: "Can I use", URL: "https://caniuse.com/?search={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "juejin", Title: "掘金", URL: "https://juejin.cn/search?query={q}", Icon: "svg:globe"}},
+	{2, true, WebEntry{Key: "csdn", Title: "CSDN", URL: "https://so.csdn.net/so/search?q={q}", Icon: "svg:globe"}},
+	{2, true, WebEntry{Key: "gitee", Title: "Gitee", URL: "https://search.gitee.com/?q={q}", Icon: "svg:code"}},
+	{2, true, WebEntry{Key: "wiki", Title: "维基百科", URL: "https://zh.wikipedia.org/w/index.php?search={q}", Icon: "svg:globe"}},
+	{2, true, WebEntry{Key: "yt", Keys: []string{"youtube"}, Title: "YouTube", URL: "https://www.youtube.com/results?search_query={q}", Icon: "svg:globe"}},
+}
+
+// addWebPresets 补上 after 这一版以后才带的网页搜索：关键词已经有人用了的跳过，默认停用的放进停用列表。
+func (c *Config) addWebPresets(after int) {
+	used := map[string]bool{}
+	for _, e := range c.Web {
+		for _, k := range e.Keywords() {
+			used[strings.ToLower(k)] = true
+		}
+	}
+	free := func(keys []string) []string {
+		return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return used[strings.ToLower(k)] })
+	}
+	for _, p := range webPresets {
+		if p.Since <= after {
+			// 早先就带的：还是原样的那条（关键词和网址都没改过），补上后来加的别名，比如 g 补上 google。
+			if after < webPresetVersion {
+				if i := slices.IndexFunc(c.Web, func(e WebEntry) bool { return e.Key == p.Key && e.URL == p.URL && len(e.Keys) == 0 }); i >= 0 {
+					c.Web[i].Keys = free(p.Keys)
+					for _, k := range c.Web[i].Keys {
+						used[strings.ToLower(k)] = true
+					}
+				}
+			}
+			continue
+		}
+		if used[strings.ToLower(p.Key)] {
+			continue
+		}
+		e := p.WebEntry
+		e.Keys = free(e.Keys)
+		c.Web = append(c.Web, e)
+		for _, k := range e.Keywords() {
+			used[strings.ToLower(k)] = true
+		}
+		if p.Off && !slices.Contains(c.Disabled, WebEntryID(e.Key)) {
+			c.Disabled = append(c.Disabled, WebEntryID(e.Key))
+		}
+	}
+	c.WebPresets = webPresetVersion
 }
 
 // ClipboardConfig 是剪贴板历史设置。
@@ -83,15 +177,63 @@ type LLMConfig struct {
 
 // TranslateConfig 是翻译设置。
 type TranslateConfig struct {
-	Provider     string    `json:"provider"` // claude | openai | youdao | baidu
-	From         string    `json:"from"`
-	To           string    `json:"to"`
-	Voice        string    `json:"voice"` // 已不用：发音有了自己的设置（Speech）
-	AutoSpeak    bool      `json:"autoSpeak"`
-	Claude       LLMConfig `json:"claude"`
-	OpenAI       LLMConfig `json:"openai"`
-	YoudaoAppKey string    `json:"youdaoAppKey,omitempty"`
-	BaiduAppID   string    `json:"baiduAppId,omitempty"`
+	Provider     string             `json:"provider"` // 旧版只能选一个服务；现在总等于 Services 的第一个
+	Services     []TranslateService `json:"services"` // 按优先级排好，从上往下试
+	From         string             `json:"from"`
+	To           string             `json:"to"`
+	Voice        string             `json:"voice"` // 已不用：发音有了自己的设置（Speech）
+	AutoSpeak    bool               `json:"autoSpeak"`
+	DictFirst    bool               `json:"dictFirst"` // 离线词典查到的词不自动联网翻译
+	AutoRun      string             `json:"autoRun"`   // 句子和词典里没有的词什么时候自动翻译：pause（粘贴时、输入停顿后）| paste（只在粘贴时）| off
+	Study        StudyConfig        `json:"study"`
+	Claude       LLMConfig          `json:"claude"`
+	OpenAI       LLMConfig          `json:"openai"`
+	YoudaoAppKey string             `json:"youdaoAppKey,omitempty"`
+	BaiduAppID   string             `json:"baiduAppId,omitempty"`
+}
+
+// TranslateService 是优先级列表里的一项。没有填密钥的会自动跳过，不用专门关掉。
+// 关掉的只是不参与自动选择，它的接口仍然可以给 AI 精读用。
+type TranslateService struct {
+	ID string `json:"id"` // claude | openai | youdao | baidu
+	On bool   `json:"on"`
+}
+
+// StudyConfig 是 AI 精读的设置。可以和翻译共用接口，也可以单独填一套：翻译用一家，精读用另一家。
+type StudyConfig struct {
+	Provider string   `json:"provider"`        // auto | claude | openai：共用翻译的接口和密钥；own：用 Own
+	Model    string   `json:"model,omitempty"` // 共用 claude 或 openai 时可以换一个模型，留空和翻译一样
+	Own      StudyAPI `json:"own"`
+}
+
+// StudyAPI 是 AI 精读单独的接口，密钥也单独存（translate.study）。
+type StudyAPI struct {
+	Kind string `json:"kind"` // openai（OpenAI 兼容）| claude
+	LLMConfig
+}
+
+// translateServices 是支持的翻译服务，也是默认的顺序。
+var translateServices = []string{"claude", "openai", "youdao", "baidu"}
+
+// ServiceOrder 返回整理好的优先级：去掉不认识的和重复的，补上缺的。
+// 旧配置没有这一项，原来选的那个排第一。
+func (t TranslateConfig) ServiceOrder() []TranslateService {
+	list := t.Services
+	if len(list) == 0 && t.Provider != "" {
+		list = []TranslateService{{ID: t.Provider, On: true}}
+	}
+	out := make([]TranslateService, 0, len(translateServices))
+	for _, s := range list {
+		if slices.Contains(translateServices, s.ID) && !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == s.ID }) {
+			out = append(out, s)
+		}
+	}
+	for _, id := range translateServices {
+		if !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == id }) {
+			out = append(out, TranslateService{ID: id, On: true})
+		}
+	}
+	return out
 }
 
 // SpeechConfig 是发音设置，和翻译用哪个服务无关。
@@ -133,12 +275,16 @@ func DefaultEdgeVoices() map[string]string {
 type OCRConfig struct {
 	Engine   string `json:"engine"`   // system | claude | openai（大模型接口复用翻译里的设置）
 	Language string `json:"language"` // 系统识别的语言：zh（中文+英文）| en | ja | ko
+	// Capture 是截图的方式：builtin（自己的框选界面）| system（系统自带的）；空的时候 Windows 用自己的，macOS 用系统的。
+	Capture string `json:"capture,omitempty"`
+	// CaptureInstant 松开鼠标就完成，不用再按回车确认。
+	CaptureInstant bool `json:"captureInstant,omitempty"`
 }
 
 // SelectionConfig 是「带入选中的文字」设置。
 type SelectionConfig struct {
-	// off：关闭；accessibility：只通过辅助功能读取，不动剪贴板（仅 macOS）；
-	// auto：读取不到时模拟一次复制，读完恢复剪贴板。
+	// off：关闭；accessibility：只通过辅助功能（macOS）或 UI 自动化（Windows）读取，不按键也不动剪贴板；
+	// auto：读取不到时模拟一次复制，读完恢复剪贴板（Windows 的终端里从不模拟）。
 	Mode string `json:"mode"`
 }
 
@@ -155,21 +301,41 @@ type ReaderConfig struct {
 	AutoPageSecs   int     `json:"autoPageSecs"`   // 自动翻页间隔，0 为关闭
 }
 
+// PinConfig 是窗口置顶（Windows）的设置：按快捷键把前台窗口固定在最上面，四周画一圈边框提示。
+type PinConfig struct {
+	Hotkey    string   `json:"hotkey"`    // 置顶/取消置顶前台窗口，空表示不用快捷键
+	Border    bool     `json:"border"`    // 在置顶的窗口四周画边框
+	Color     string   `json:"color"`     // 边框颜色 #RRGGBB，空表示跟随系统的强调色
+	Thickness int      `json:"thickness"` // 边框粗细（100% 缩放时的像素）
+	Opacity   int      `json:"opacity"`   // 边框不透明度 10–100
+	Rounded   bool     `json:"rounded"`   // Windows 11 上边框跟着窗口画成圆角
+	Sound     bool     `json:"sound"`     // 置顶、取消置顶时响一声
+	Exclude   []string `json:"exclude"`   // 不置顶的程序（进程名，例如 game.exe）
+}
+
 // Config 是 config.json 的完整结构。
 type Config struct {
-	DiagnosticLogging bool              `json:"diagnosticLogging"`
-	Hotkey            string            `json:"hotkey"`
-	HideOnBlur        bool              `json:"hideOnBlur"`
-	RememberSeconds   int               `json:"rememberSeconds"` // 再次唤出时保留上次输入的秒数
-	AutoFillSeconds   int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
-	MaxResults        int               `json:"maxResults"`
-	HalfLifeDays      float64           `json:"halfLifeDays"` // 使用记录的半衰期
-	Editor            string            `json:"editor"`       // 打开脚本用的编辑器命令，留空用系统默认
-	Appearance        Appearance        `json:"appearance"`
-	Modules           map[string]Module `json:"modules"`
-	Web               []WebEntry        `json:"web"`
-	Hotkeys           map[string]string `json:"hotkeys"`  // 命令 ID → 直达热键
-	Disabled          []string          `json:"disabled"` // 隐藏的命令 ID
+	DiagnosticLogging bool   `json:"diagnosticLogging"` // 日志保存到文件
+	DebugLogging      bool   `json:"debugLogging"`      // 额外记录调试信息
+	Hotkey            string `json:"hotkey"`
+	// HotkeysOff 为真时一个全局快捷键都不注册（唤出、直达、老板键……），从托盘图标打开。
+	HotkeysOff bool `json:"hotkeysOff,omitempty"`
+	// BlockApps 是屏蔽的程序：它们在前台时不注册任何全局快捷键，按键原样交给它们。
+	// 写程序名（Steam）或进程名（game.exe）。
+	BlockApps       []string          `json:"blockApps,omitempty"`
+	HideOnBlur      bool              `json:"hideOnBlur"`
+	RememberSeconds int               `json:"rememberSeconds"` // 再次唤出时保留上次输入的秒数
+	AutoFillSeconds int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
+	MaxResults      int               `json:"maxResults"`
+	HalfLifeDays    float64           `json:"halfLifeDays"` // 使用记录的半衰期
+	Editor          string            `json:"editor"`       // 打开脚本用的编辑器命令，留空用系统默认
+	Appearance      Appearance        `json:"appearance"`
+	Modules         map[string]Module `json:"modules"`
+	Web             []WebEntry        `json:"web"`
+	// WebPresets 记着自带的网页搜索补到了哪一版。
+	WebPresets int               `json:"webPresets,omitempty"`
+	Hotkeys    map[string]string `json:"hotkeys"`  // 命令 ID → 直达热键
+	Disabled   []string          `json:"disabled"` // 隐藏的命令 ID
 	// Keywords 是用户自己定的关键词：命令 ID → 关键词列表，代替这一项自带的。没有的项用自带的。
 	Keywords        map[string][]string `json:"keywords,omitempty"`
 	Clipboard       ClipboardConfig     `json:"clipboard"`
@@ -186,6 +352,7 @@ type Config struct {
 	OCR             OCRConfig           `json:"ocr"`
 	Reader          ReaderConfig        `json:"reader"`
 	Selection       SelectionConfig     `json:"selection"`
+	Pin             PinConfig           `json:"pin"`
 	PanelPosition   string              `json:"panelPosition"` // remember：记住拖动后的位置；center：每次在鼠标所在屏幕居中
 }
 
@@ -223,7 +390,7 @@ func DefaultConfig() *Config {
 	if runtime.GOOS == "windows" {
 		ignore = []string{"1Password.exe", "KeePassXC.exe", "Bitwarden.exe", "LastPass.exe"}
 	}
-	return &Config{
+	c := &Config{
 		Hotkey:          DefaultHotkey,
 		HideOnBlur:      true,
 		RememberSeconds: 3,
@@ -243,15 +410,7 @@ func DefaultConfig() *Config {
 			ShowPreview: true,
 			ShowMeta:    true,
 		},
-		Modules: DefaultModules(),
-		Web: []WebEntry{
-			{Key: "g", Title: "Google", URL: "https://www.google.com/search?q={q}", Icon: "svg:search", Fallback: true},
-			{Key: "bd", Title: "百度", URL: "https://www.baidu.com/s?wd={q}", Icon: "svg:search", Fallback: true},
-			{Key: "bing", Title: "必应", URL: "https://www.bing.com/search?q={q}", Icon: "svg:search"},
-			{Key: "gh", Title: "GitHub", URL: "https://github.com/search?q={q}", Icon: "svg:code"},
-			{Key: "zh", Title: "知乎", URL: "https://www.zhihu.com/search?q={q}", Icon: "svg:globe"},
-			{Key: "bili", Title: "哔哩哔哩", URL: "https://search.bilibili.com/all?keyword={q}", Icon: "svg:globe"},
-		},
+		Modules:         DefaultModules(),
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
 		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore},
@@ -269,7 +428,9 @@ func DefaultConfig() *Config {
 			Kokoro: SpeechAPI{BaseURL: "http://127.0.0.1:8880/v1", Model: "kokoro", Voice: "af_heart"},
 		},
 		Translate: TranslateConfig{
-			Provider: "claude", From: "auto", To: "auto", Voice: "system",
+			// Services 不在这里给默认值：读旧配置时要靠它是空的，才知道去看 Provider。
+			Provider: "claude", From: "auto", To: "auto", Voice: "system", DictFirst: true, AutoRun: "pause",
+			Study:  StudyConfig{Provider: "auto", Own: StudyAPI{Kind: "openai"}},
 			Claude: LLMConfig{Model: DefaultClaudeModel},
 			OpenAI: LLMConfig{BaseURL: "https://api.openai.com/v1"},
 		},
@@ -280,7 +441,28 @@ func DefaultConfig() *Config {
 			BossKey: "Alt+Shift+M", FontSize: 17, LineHeight: 1.85, Theme: "auto",
 			StealthOpacity: 18, StealthLines: 2,
 		},
+		Pin: PinConfig{Hotkey: "Ctrl+Win+T", Border: true, Thickness: 6, Opacity: 100, Rounded: true, Sound: true, Exclude: []string{}},
 	}
+	c.addWebPresets(0)
+	return c
+}
+
+// BossCommand 是「隐藏/显示阅读器」这个命令。它的快捷键就是老板键，只存 Reader.BossKey 一份。
+const BossCommand = "features:reader-boss"
+
+// HotkeyOf 返回给一项绑的直达快捷键。
+func (c *Config) HotkeyOf(id string) string {
+	if id == BossCommand {
+		return c.Reader.BossKey
+	}
+	return c.Hotkeys[id]
+}
+
+// DropOldBossKey 去掉以前在道具库里给「隐藏/显示阅读器」另外绑的那个快捷键。
+func (c *Config) DropOldBossKey() {
+	delete(c.Hotkeys, BossCommand)
+	delete(c.DetachOnHotkey, BossCommand)
+	delete(c.HotkeyInput, BossCommand)
 }
 
 // Normalize 把越界或缺失的字段拉回合理范围，避免手改配置把界面弄坏。
@@ -348,9 +530,25 @@ func (c *Config) Normalize() {
 	if c.Web == nil {
 		c.Web = []WebEntry{}
 	}
+	for i := range c.Web {
+		e := &c.Web[i]
+		e.Key = strings.TrimSpace(e.Key)
+		e.Keys = slices.DeleteFunc(e.Keywords(), func(k string) bool { return k == e.Key })
+		if len(e.Keys) == 0 {
+			e.Keys = nil
+		}
+	}
 	if c.Interpreters == nil {
 		c.Interpreters = map[string]string{}
 	}
+	var blocks []string
+	for _, n := range c.BlockApps {
+		n = strings.TrimSpace(n)
+		if n != "" && !slices.ContainsFunc(blocks, func(x string) bool { return strings.EqualFold(x, n) }) {
+			blocks = append(blocks, n)
+		}
+	}
+	c.BlockApps = blocks
 	if c.URIAllowlist == nil {
 		c.URIAllowlist = []string{}
 	}
@@ -372,6 +570,7 @@ func (c *Config) Normalize() {
 	if c.HotkeyInput == nil {
 		c.HotkeyInput = map[string]string{}
 	}
+	c.Pin.Normalize()
 	for id, mode := range c.HotkeyInput {
 		switch mode {
 		case "clipboard", "both", "none":
@@ -380,10 +579,20 @@ func (c *Config) Normalize() {
 		}
 	}
 	t := &c.Translate
-	switch t.Provider {
-	case "claude", "openai", "youdao", "baidu":
+	t.Services = t.ServiceOrder()
+	t.Provider = t.Services[0].ID
+	switch t.Study.Provider {
+	case "claude", "openai", "own":
 	default:
-		t.Provider = d.Translate.Provider
+		t.Study.Provider = "auto"
+	}
+	if t.Study.Own.Kind != "claude" {
+		t.Study.Own.Kind = "openai"
+	}
+	switch t.AutoRun {
+	case "paste", "off":
+	default:
+		t.AutoRun = "pause"
 	}
 	if t.From == "" {
 		t.From = "auto"
@@ -437,6 +646,53 @@ func (c *Config) Normalize() {
 	}
 	r.StealthLines = clamp(r.StealthLines, 1, 6)
 	r.AutoPageSecs = clamp(r.AutoPageSecs, 0, 120)
+	// 以前道具库里还能给老板键另绑一个。没设老板键的直接转过来；两个都有时先都留着，由用户选一个。
+	if old, ok := c.Hotkeys[BossCommand]; ok && (old == "" || r.BossKey == "" || strings.EqualFold(old, r.BossKey)) {
+		if r.BossKey == "" {
+			r.BossKey = old
+		}
+		c.DropOldBossKey()
+	}
+}
+
+// Normalize 把置顶设置里写坏的值拉回合理范围。
+func (p *PinConfig) Normalize() {
+	if p.Thickness <= 0 {
+		p.Thickness = 6
+	}
+	p.Thickness = clamp(p.Thickness, 1, 40)
+	if p.Opacity <= 0 {
+		p.Opacity = 100
+	}
+	p.Opacity = clamp(p.Opacity, 10, 100)
+	p.Color = strings.ToLower(strings.TrimSpace(p.Color))
+	if !validHexColor(p.Color) {
+		p.Color = ""
+	}
+	var out []string
+	for _, n := range p.Exclude {
+		n = strings.TrimSpace(n)
+		if n != "" && !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, n) }) {
+			out = append(out, n)
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	p.Exclude = out
+}
+
+// validHexColor 报告 s 是不是 #RRGGBB。
+func validHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for _, c := range s[1:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func clamp(v, lo, hi int) int {
@@ -447,14 +703,28 @@ func clamp(v, lo, hi int) int {
 func ParseConfig(data []byte) (*Config, error) {
 	c := DefaultConfig()
 	var raw struct {
-		Modules map[string]json.RawMessage `json:"modules"`
+		Modules    map[string]json.RawMessage `json:"modules"`
+		Web        json.RawMessage            `json:"web"`
+		WebPresets *int                       `json:"webPresets"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, describeJSONError(data, err)
 	}
 	modules := DefaultModules() // Unmarshal 会整项替换 map 的值，所以这里单独按字段合并
+	// 网页搜索整张表按文件里的来。直接解到默认值上会按位置一项项合并：文件里没写的字段
+	// （比如关掉了的 fallback，存盘时省略）会留着默认值，关掉的百度重启后又打开了。
+	c.Web = nil
 	if err := json.Unmarshal(data, c); err != nil {
 		return nil, describeJSONError(data, err)
+	}
+	switch {
+	case raw.Web == nil:
+		c.Web = nil
+		c.addWebPresets(0)
+	case raw.WebPresets == nil:
+		c.addWebPresets(1) // 还没有这个记号的配置，自带的第一版已经在里面了
+	default:
+		c.addWebPresets(*raw.WebPresets)
 	}
 	for id, msg := range raw.Modules {
 		m := modules[id]

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"yojigen-pocket/internal/platform"
 )
 
 // Store 是一个目录里的文件库。
@@ -29,6 +31,7 @@ type Node struct {
 	IsDir    bool   `json:"isDir"`
 	Size     int64  `json:"size"`
 	Modified int64  `json:"modified"`
+	Created  int64  `json:"created,omitempty"` // 创建时间（毫秒），文件系统不记的时候没有
 	Children []Node `json:"children,omitempty"`
 }
 
@@ -125,6 +128,9 @@ func (s *Store) list(r *os.Root, dir string, depth int) ([]Node, error) {
 			continue
 		}
 		n := Node{Path: path.Join(dir, name), Name: name, IsDir: e.IsDir(), Modified: info.ModTime().UnixMilli()}
+		if created, _ := platform.FileTimes(info); !created.IsZero() && created.Unix() > 0 {
+			n.Created = created.UnixMilli()
+		}
 		if e.IsDir() {
 			n.Children, _ = s.list(r, n.Path, depth+1)
 		} else {

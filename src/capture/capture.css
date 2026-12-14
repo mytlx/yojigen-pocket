@@ -1,0 +1,267 @@
+/* 框选界面盖在任意画面上，所以浮层固定用深色，不跟随深浅色主题；强调色跟随设置。 */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  font: 12px/1.4 var(--font-ui);
+}
+.cp-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+.cp-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cp-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.cp-select {
+  position: absolute;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.42);
+}
+.cp-select::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  pointer-events: none;
+}
+.cp-select.is-picked {
+  cursor: move;
+}
+.cp-size {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(24, 26, 32, 0.88);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cp-size.is-inside {
+  top: 6px;
+  bottom: auto;
+  left: 6px;
+}
+
+/* 手柄看起来是小圆点，能点的范围大一圈；四条边整条都能拖。 */
+.cp-handle {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px;
+}
+.cp-handle::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.cp-handle.is-n,
+.cp-handle.is-s {
+  left: 9px;
+  right: 9px;
+  width: auto;
+  cursor: ns-resize;
+}
+.cp-handle.is-w,
+.cp-handle.is-e {
+  top: 9px;
+  bottom: 9px;
+  height: auto;
+  cursor: ew-resize;
+}
+.cp-handle.is-n::after,
+.cp-handle.is-s::after {
+  left: calc(50% - 4px);
+  right: auto;
+  width: 5px;
+}
+.cp-handle.is-w::after,
+.cp-handle.is-e::after {
+  top: calc(50% - 4px);
+  bottom: auto;
+  height: 5px;
+}
+.cp-handle.is-n,
+.cp-handle.is-nw,
+.cp-handle.is-ne {
+  top: 0;
+}
+.cp-handle.is-s,
+.cp-handle.is-sw,
+.cp-handle.is-se {
+  bottom: 0;
+}
+.cp-handle.is-w,
+.cp-handle.is-nw,
+.cp-handle.is-sw {
+  left: 0;
+}
+.cp-handle.is-e,
+.cp-handle.is-ne,
+.cp-handle.is-se {
+  right: 0;
+}
+.cp-handle.is-nw,
+.cp-handle.is-se {
+  z-index: 1;
+  cursor: nwse-resize;
+}
+.cp-handle.is-ne,
+.cp-handle.is-sw {
+  z-index: 1;
+  cursor: nesw-resize;
+}
+
+.cp-lens {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(24, 26, 32, 0.94);
+  color: #fff;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+.cp-lens-view {
+  position: relative;
+  line-height: 0;
+}
+.cp-lens-view::before,
+.cp-lens-view::after {
+  content: "";
+  position: absolute;
+  background: rgba(var(--accent-rgb), 0.4);
+}
+.cp-lens-view::before {
+  left: 0;
+  right: 0;
+  top: calc(50% - 4px);
+  height: 8px;
+}
+.cp-lens-view::after {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 4px);
+  width: 8px;
+}
+.cp-lens-view i {
+  position: absolute;
+  z-index: 1;
+  left: calc(50% - 4px);
+  top: calc(50% - 4px);
+  outline: 1px solid #fff;
+}
+.cp-lens p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 9px 0;
+  font: 11px/1.5 var(--font-mono);
+  white-space: nowrap;
+}
+.cp-lens p em {
+  margin-left: auto;
+  font-style: normal;
+  opacity: 0.75;
+}
+.cp-lens p.cp-tip {
+  padding: 4px 9px 8px;
+  font: 11px/1.4 var(--font-ui);
+  opacity: 0.7;
+}
+.cp-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+.cp-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 11px;
+  background: rgba(24, 26, 32, 0.94);
+  color: #fff;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  cursor: default;
+  white-space: nowrap;
+}
+.cp-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cp-bar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.cp-bar button.is-icon {
+  padding: 0 7px;
+}
+.cp-bar button.is-main {
+  margin-left: 2px;
+  background: var(--accent-fill);
+  font-weight: 500;
+}
+.cp-bar button.is-main:hover {
+  filter: brightness(1.1);
+}
+.cp-bar kbd {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: 11px var(--font-ui);
+  opacity: 0.65;
+}
+.cp-bar hr {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.18);
+}
+.cp-error {
+  padding: 0 8px;
+  color: #ffb4a8;
+}
