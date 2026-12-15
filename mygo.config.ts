@@ -22,6 +22,10 @@ export default defineConfig({
   bindings: "src/mygo.ts",
   out: "build",
   urlSchemes: ["yojigen-pocket"],
+  updates: {
+    publicKey: "YoEPie+QKpnPBOMnedwWllaciYmBkyWQq3+IwVx9kvA=",
+    github: "mytlx/yojigen-pocket",
+  },
   macos: {
     // macOS 的图标四周要留边，Windows 的要撑满，所以分开两份（都由 tools/gen-icons 生成）。
     icon: "resources/icon.icns",

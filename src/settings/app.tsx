@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-preact";
 import { onFileDrop } from "mygo-runtime";
-import { Extensions, Launcher, Settings, events, type AppInfo, type Config, type ConfigView } from "../mygo";
+import { Extensions, Launcher, Settings, Updater, events, type AppInfo, type Config, type ConfigView } from "../mygo";
 import { applyAppearance, applyUserStyles } from "../shared/theme";
 import { About } from "./about";
 import { Appearance } from "./appearance";
@@ -132,6 +132,7 @@ export function App() {
   const [arg, setArg] = useState(initial[1]);
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const [updates, setUpdates] = useState(0); // 可以更新的扩展有几个（侧栏「扩展」上的角标）
+  const [appUpdateBadge, setAppUpdateBadge] = useState(false); // 主程序有可用更新或已就绪待重启（侧栏「关于」上的角标）
   // 从外面（托盘、搜索框里的命令）再跳一次：哪怕分区和参数都没变，也让它重新定位，比如又切回「商店」。
   const [visit, setVisit] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
@@ -180,6 +181,7 @@ export function App() {
         setVisit((n) => n + 1);
       }),
       events.resultsChanged.on(() => void Extensions.updateCount().then(setUpdates)),
+      events.updateChanged.on((s) => setAppUpdateBadge(!!s?.hasBadge)),
       // 扩展包拖进设置窗口的任何地方都能装：不在扩展分区时先切过去，由它接着装。
       onFileDrop(({ paths }) => {
         if (sectionRef.current === "extensions") return; // 扩展分区自己处理
@@ -192,6 +194,7 @@ export function App() {
       }),
     ];
     void Extensions.updateCount().then(setUpdates);
+    void Updater.state().then((s) => setAppUpdateBadge(!!s?.hasBadge));
     return () => offs.forEach((off) => off());
   }, []);
 
@@ -389,6 +392,9 @@ export function App() {
                   <span>{s.title}</span>
                   {s.id === "extensions" && updates > 0 && (
                     <em class="st-nav-badge" title={`${updates} 个扩展可以更新`}>{updates}</em>
+                  )}
+                  {s.id === "about" && appUpdateBadge && (
+                    <em class="st-nav-badge" title="有新版本可用">新</em>
                   )}
                 </button>
               )),

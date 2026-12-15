@@ -518,6 +518,7 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 	}
 	items = append(items,
 		mygo.Separator(),
+		a.trayUpdateMenuItem(),
 		&mygo.MenuItem{Label: "打开配置目录", Click: func(*mygo.MenuItem, *mygo.Window) { _ = openPath(a.paths.Home) }},
 		&mygo.MenuItem{Label: "重新加载", Click: func(*mygo.MenuItem, *mygo.Window) { a.reloadAll() }},
 		mygo.Separator(),
@@ -527,6 +528,28 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 	a.trayItems = items
 	a.trayMu.Unlock()
 	return mygo.NewMenu(items)
+}
+
+func (a *App) trayUpdateMenuItem() *mygo.MenuItem {
+	if a.updater != nil {
+		snap := a.updater.State()
+		switch {
+		case snap.Status == "ready" && snap.LatestVersion != "":
+			return &mygo.MenuItem{
+				Label: "重启以更新到 v" + snap.LatestVersion,
+				Click: func(*mygo.MenuItem, *mygo.Window) { a.updater.Relaunch() },
+			}
+		case snap.Status == "available" && snap.HasBadge && snap.LatestVersion != "":
+			return &mygo.MenuItem{
+				Label: "发现新版本 v" + snap.LatestVersion + "…",
+				Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings("about", "") },
+			}
+		}
+	}
+	return &mygo.MenuItem{
+		Label: "检查更新…",
+		Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings("about", "check") },
+	}
 }
 
 func (a *App) refreshTray(list []WindowInfo) {

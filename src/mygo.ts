@@ -293,6 +293,7 @@ export interface Config {
   uriAllowlist: string[];
   keys: Keys;
   plugins: PluginsConfig;
+  update: UpdateConfig;
   disabledPlugins: string[];
   detachOnHotkey: Record<string, boolean>;
   hotkeyInput: Record<string, string>;
@@ -1232,6 +1233,40 @@ export interface TranslateService {
   on: boolean;
 }
 
+export interface UpdateConfig {
+  autoCheck: boolean;
+  intervalHours: number;
+  autoDownload: boolean;
+  channel: string;
+}
+
+/** UpdateSnapshot 描述主程序版本更新的实时状态，供设置页与托盘菜单展示。 */
+export interface UpdateSnapshot {
+  currentVersion: string;
+  platform: string;
+  arch: string;
+  /** self | manual | dev */
+  mode: string;
+  /** idle | checking | up_to_date | available | downloading | installing | ready | error */
+  status: string;
+  channel: string;
+  latestVersion?: string;
+  releaseNotes?: string;
+  releaseDate?: string;
+  releaseUrl?: string;
+  archiveSize?: number;
+  deltaSize?: number;
+  usingDelta?: boolean;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  lastCheckAt?: string;
+  skippedVersion?: string;
+  /** 有未跳过的新版本或已就绪待重启 */
+  hasBadge: boolean;
+  error?: string;
+  mirrorActive?: boolean;
+}
+
 /** UserAssets 是用户的主题和界面钩子文件内容。 */
 export interface UserAssets {
   themeCss: string;
@@ -1871,6 +1906,24 @@ export const Extensions = {
   updateCount: bind<[], number>("Extensions.UpdateCount", () => []),
 } as const;
 
+/** Updater 是暴露给前端设置页的软件更新服务。 */
+export const Updater = {
+  /** Cancel 取消正在进行的检查或下载。 */
+  cancel: bind<[], void>("Updater.Cancel", () => []),
+  /** Check 检查主程序是否有新版本；manual 为 true 时显示曾忽略的版本并保留错误信息。 */
+  check: bind<[boolean], UpdateSnapshot>("Updater.Check", (manual: boolean) => [manual]),
+  /** DownloadAndInstall 下载并安装已发现的新版本（使用应用生命周期上下文，关闭设置窗口后仍继续）。 */
+  downloadAndInstall: bind<[], void>("Updater.DownloadAndInstall", () => []),
+  /** OpenURL 在默认浏览器中打开外部链接（用于更新日志链接或发布页，不隐藏当前窗口）。 */
+  openURL: bind<[string], void>("Updater.OpenURL", (target: string) => [target]),
+  /** Relaunch 重启应用以启用已安装的新版本。 */
+  relaunch: bind<[], void>("Updater.Relaunch", () => []),
+  /** SkipVersion 忽略指定版本，后台自动检查不再提示该版本。 */
+  skipVersion: bind<[string], UpdateSnapshot>("Updater.SkipVersion", (version: string) => [version]),
+  /** State 返回当前更新状态快照。 */
+  state: bind<[], UpdateSnapshot>("Updater.State", () => []),
+} as const;
+
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
@@ -1913,6 +1966,8 @@ export const events = {
   clipboardChanged: event<{}>("clipboard:changed"),
   /** HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。 */
   hotkeyCaptured: event<string>("hotkey:captured"),
+  /** UpdateChanged 在主程序版本检查或更新下载状态变化时发送。 */
+  updateChanged: event<UpdateSnapshot>("update:changed"),
   /** DictChanged 在离线词库的状态变化时发出（下载进度、装好、删除）。 */
   dictChanged: event<Status[]>("dict:changed"),
 } as const;

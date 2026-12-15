@@ -290,3 +290,31 @@ func TestPinConfig(t *testing.T) {
 		t.Errorf("不是 #rrggbb 的颜色改回跟随系统，粗细 0 回到默认：%+v", c.Pin)
 	}
 }
+
+func TestUpdateConfig(t *testing.T) {
+	// 旧配置里没有 update：默认开启每天一次检查，稳定版通道
+	c, err := ParseConfig([]byte(`{"hotkey":"Alt+Space"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Update; !u.AutoCheck || u.IntervalHours != 24 || u.AutoDownload || u.Channel != "stable" {
+		t.Errorf("默认更新配置不对：%+v", u)
+	}
+
+	// 显式关闭自动检查与设置测试通道应当保留；非法周期与通道应被规范化
+	c, err = ParseConfig([]byte(`{"update":{"autoCheck":false,"intervalHours":72,"autoDownload":true,"channel":"beta"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Update; u.AutoCheck || u.IntervalHours != 72 || !u.AutoDownload || u.Channel != "beta" {
+		t.Errorf("更新配置解析失败：%+v", u)
+	}
+
+	c, err = ParseConfig([]byte(`{"update":{"intervalHours":99,"channel":"nightly"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Update; !u.AutoCheck || u.IntervalHours != 24 || u.Channel != "stable" {
+		t.Errorf("越界更新配置应回到默认：%+v", u)
+	}
+}

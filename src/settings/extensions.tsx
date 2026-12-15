@@ -443,7 +443,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
               )}
             </div>
             <div class="ct-ext-source-foot">
-              <span>所有远程包均强制校验 SHA-256 哈希与路径安全，第三方镜像无法篡改内容。</span>
+              <span>该镜像同时用于扩展商店、离线词库与软件更新；所有下载均强制校验 SHA-256 或 Ed25519 签名，第三方镜像无法篡改内容。</span>
               <button class="ui-btn is-small is-primary q-press" disabled={savingSource} onClick={saveSourceConfig}>
                 {savingSource ? "保存中…" : "保存并刷新"}
               </button>
@@ -506,7 +506,15 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                         </em>
                       )}
                       {remote?.requiresAppUpdate && (
-                        <em class="ct-ext-badge is-warn">有新版 {remote.latestVersion}（需升级主程序）</em>
+                        <button
+                          type="button"
+                          class="ct-ext-badge is-warn"
+                          style={{ border: 0, cursor: "pointer" }}
+                          title="点击检查并更新 Yojigen Pocket"
+                          onClick={() => navigate("about", "check")}
+                        >
+                          有新版 {remote.latestVersion}（需升级主程序）
+                        </button>
                       )}
                     </b>
                     <span>{p.problem || p.description || p.id}</span>
@@ -711,11 +719,12 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                     </span>
                   ) : (
                     <button
-                      class="ui-btn is-small is-primary q-press"
-                      disabled={incompatible || busy || remoteBusy}
-                      onClick={() => installRemoteOne(item, hasUpdate ? "更新" : "安装")}
+                      class={`ui-btn is-small${incompatible ? "" : " is-primary"} q-press`}
+                      disabled={incompatible ? false : busy || remoteBusy}
+                      title={incompatible ? "点击检查并更新 Yojigen Pocket" : undefined}
+                      onClick={() => (incompatible ? navigate("about", "check") : installRemoteOne(item, hasUpdate ? "更新" : "安装"))}
                     >
-                      <Download size={13} /> {incompatible ? "需升级应用" : isInstalling ? (hasUpdate ? "更新中…" : "安装中…") : hasUpdate ? `更新到 ${versionLabel}` : "安装"}
+                      {incompatible ? <ArrowUpCircle size={13} /> : <Download size={13} />} {incompatible ? "升级应用" : isInstalling ? (hasUpdate ? "更新中…" : "安装中…") : hasUpdate ? `更新到 ${versionLabel}` : "安装"}
                     </button>
                   )}
                 </div>

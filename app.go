@@ -121,6 +121,7 @@ type App struct {
 	lastHidden  atomic.Int64
 	panelInTool atomic.Bool
 	cancel      context.CancelFunc
+	updater     *appUpdater
 }
 
 // ready 在应用就绪后初始化一切。
@@ -159,6 +160,7 @@ func (a *App) ready() {
 	cfg := a.config.Get()
 	a.applyTheme(cfg)
 	a.createPanel(cfg)
+	a.initUpdater()
 	a.createTray()
 	a.pluginHost.restoreFloats()
 	a.startReminders()
@@ -380,6 +382,13 @@ func (a *App) selfCommands() []*providers.SelfCommand {
 				r.Toast("已重新加载")
 				return nil
 			}},
+		{ID: "check-update", Title: "检查更新", Subtitle: "检查 Yojigen Pocket 新版本并查看更新日志", Icon: "svg:refresh",
+			Keywords: []string{"update", "upgrade", "version", "gx", "jcgx", "版本", "更新", "升级"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.openSettings("about", "check")
+				return nil
+			}},
 		{ID: "clear-usage", Title: "清空使用记录", Subtitle: "排序回到初始状态，首页只保留固定项", Icon: "svg:eraser",
 			Keywords: []string{"clear usage", "reset"}, Confirm: "确定清空使用记录？固定的项目会保留。", KeepOpen: true,
 			Run: func(_ context.Context, r *core.Run) error {
@@ -411,6 +420,9 @@ func (a *App) reloadAll() {
 }
 
 func (a *App) flush() {
+	if a.updater != nil {
+		a.updater.Stop()
+	}
 	if a.cancel != nil {
 		a.cancel()
 	}
@@ -739,6 +751,9 @@ func (a *App) configApplied() {
 	}
 	if a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff {
 		a.refreshTray(a.windowList()) // 托盘菜单里「禁用全部快捷键」的勾跟着变
+	}
+	if a.updater != nil {
+		a.updater.ApplyConfig(cfg)
 	}
 	ConfigChanged.Broadcast(a.configView())
 }

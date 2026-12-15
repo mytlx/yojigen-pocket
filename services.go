@@ -51,6 +51,8 @@ var (
 	ClipboardChanged = mygo.NewEvent[struct{}]("clipboard:changed")
 	// HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。
 	HotkeyCaptured = mygo.NewEvent[string]("hotkey:captured")
+	// UpdateChanged 在主程序版本检查或更新下载状态变化时发送。
+	UpdateChanged = mygo.NewEvent[UpdateSnapshot]("update:changed")
 )
 
 // PanelShownEvent 描述这次唤出。

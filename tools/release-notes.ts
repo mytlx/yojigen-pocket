@@ -42,6 +42,7 @@ export function buildAppReleaseNotes(opts: {
   repo?: string;
   tagSummary?: string;
   extensions?: ExtensionSummary[];
+  heading?: string;
 }): string {
   const buckets = new Map<string, string[]>();
   for (const g of COMMIT_GROUPS) buckets.set(g.key, []);
@@ -101,7 +102,11 @@ export function buildAppReleaseNotes(opts: {
     sections.push(`---\n完整提交记录：[${opts.prevTag}...${opts.tag}](https://github.com/${opts.repo}/compare/${encodeURIComponent(opts.prevTag)}...${encodeURIComponent(opts.tag)})`);
   }
 
-  return sections.join("\n\n") + "\n";
+  const body = sections.join("\n\n") + "\n";
+  if (opts.heading?.trim()) {
+    return `## ${opts.heading.trim()}\n\n${body}`;
+  }
+  return body;
 }
 
 function main() {
@@ -109,6 +114,7 @@ function main() {
   const tag = flagStr(flags, "tag") ?? "HEAD";
   const repo = flagStr(flags, "repo");
   const out = flagStr(flags, "out");
+  const heading = flagStr(flags, "heading");
   const root = resolve(import.meta.dirname, "..");
 
   const prevTag = findPreviousTagMatching(root, (t) => /^v[0-9]/.test(t), tag);
@@ -120,7 +126,7 @@ function main() {
   const hostApi = readHostAPIVersion(root);
   const extensions = listAllExtensionIDs(root).map((id) => validateExtensionManifest(readManifest(root, id), id, hostApi));
 
-  const notes = buildAppReleaseNotes({ tag, prevTag, commits, repo, tagSummary, extensions });
+  const notes = buildAppReleaseNotes({ tag, prevTag, commits, repo, tagSummary, extensions, heading });
   if (out) {
     mkdirSync(dirname(resolve(out)), { recursive: true });
     writeFileSync(out, notes, "utf8");
