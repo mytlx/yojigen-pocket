@@ -1,5 +1,7 @@
 // 主程序发布说明生成器：按 Conventional Commit 类型自动分类，并附带随版本打包的扩展清单。
 // 用法：bun tools/release-notes.ts --tag v0.2.0 --repo mytlx/yojigen-pocket [--out release-notes.md]
+// 加 --heading 0.2.0 时生成给 mygo 在线更新用的 CHANGELOG.md：多一个「## 版本」标题，不附扩展清单
+// （这份说明显示在应用的「关于」页，那里不渲染表格，扩展也有自己的更新入口）。
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
@@ -91,7 +93,8 @@ export function buildAppReleaseNotes(opts: {
     sections.push("### 更新说明\n\n- 常规版本发布与维护更新");
   }
 
-  if (opts.extensions && opts.extensions.length > 0) {
+  const forUpdater = !!opts.heading?.trim();
+  if (!forUpdater && opts.extensions && opts.extensions.length > 0) {
     const rows = opts.extensions.map((e) => `| ${e.name}（\`${e.id}\`） | \`${e.version}\` | API v${e.api} |`);
     sections.push(
       `### 🧩 配套扩展包\n\n扩展包不内置于安装包中，可在应用内「设置 → 扩展」在线安装或批量拖入对应 \`.zip\` 包：\n\n| 扩展 | 版本 | 接口要求 |\n| --- | --- | --- |\n${rows.join("\n")}`,
@@ -103,8 +106,8 @@ export function buildAppReleaseNotes(opts: {
   }
 
   const body = sections.join("\n\n") + "\n";
-  if (opts.heading?.trim()) {
-    return `## ${opts.heading.trim()}\n\n${body}`;
+  if (forUpdater) {
+    return `## ${opts.heading!.trim()}\n\n${body}`;
   }
   return body;
 }

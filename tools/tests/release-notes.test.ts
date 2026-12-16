@@ -45,8 +45,12 @@ describe("buildAppReleaseNotes", () => {
       prevTag: "v0.3.1",
       commits: ["feat(updater): add app auto update"],
       heading: "0.4.0",
+      extensions: [{ id: "editors", name: "写作与代码", version: "1.0.1", api: 1 }],
     });
     expect(out.startsWith("## 0.4.0\n\n")).toBe(true);
     expect(out).toContain("### ✨ 新功能\n\n- **updater**：add app auto update");
+    // 「关于」页不渲染表格，在线更新的说明里不带扩展清单。
+    expect(out).not.toContain("配套扩展包");
+    expect(out).not.toContain("| --- |");
   });
 });

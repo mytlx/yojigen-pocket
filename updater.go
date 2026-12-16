@@ -659,13 +659,13 @@ func (u *appUpdater) DownloadAndInstall(manual bool) error {
 				u.snap.TotalBytes = total
 			}
 			u.snap.UsingDelta = rel.Meta.DeltaSize > 0 && total == rel.Meta.DeltaSize
-			phaseChanged := false
+			// 下载完转入「安装中」；增量补丁下完却用不上时，mygo 会改下完整包，进度从头开始，这时要切回「下载中」。
+			phase := "downloading"
 			if total > 0 && downloaded >= total {
-				if u.snap.Status != "installing" {
-					u.snap.Status = "installing"
-					phaseChanged = true
-				}
+				phase = "installing"
 			}
+			phaseChanged := u.snap.Status != phase
+			u.snap.Status = phase
 			now := time.Now()
 			if phaseChanged || u.lastProgressEmit.IsZero() || now.Sub(u.lastProgressEmit) >= updateProgressWindow {
 				u.lastProgressEmit = now

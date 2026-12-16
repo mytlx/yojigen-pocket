@@ -255,3 +255,48 @@ func TestAppUpdaterSkipAutoDownloadAndManualMode(t *testing.T) {
 		t.Fatal("expected manual mode DownloadAndInstall to return error")
 	}
 }
+
+// 增量补丁下载完但用不上时，mygo 会改下完整包，进度从 0 重新开始：状态要从「安装中」切回「下载中」。
+func TestAppUpdaterDeltaFallbackBackToDownloading(t *testing.T) {
+	u, _, _ := newTestUpdater(t, "self", store.UpdateConfig{
+		AutoCheck:     false,
+		IntervalHours: 24,
+		Channel:       "stable",
+	})
+	var phases []UpdateSnapshot
+	u.selfCheck = func(context.Context) (*checkedRelease, error) {
+		return &checkedRelease{
+			Version: "0.4.0",
+			Meta:    updater.Meta{Version: "0.4.0", ArchiveSize: 10 << 20, DeltaSize: 2 << 20},
+			Install: func(_ context.Context, progress func(downloaded, total int64)) error {
+				progress(2<<20, 2<<20) // 增量补丁下载完
+				phases = append(phases, u.State())
+				progress(1<<20, 10<<20) // 补丁用不上，改下完整包
+				phases = append(phases, u.State())
+				progress(10<<20, 10<<20)
+				phases = append(phases, u.State())
+				return nil
+			},
+		}, nil
+	}
+	u.start()
+	u.Check(true)
+	if err := u.DownloadAndInstall(true); err != nil {
+		t.Fatalf("DownloadAndInstall failed: %v", err)
+	}
+	if len(phases) != 3 {
+		t.Fatalf("expected 3 progress phases, got %d", len(phases))
+	}
+	if s := phases[0]; s.Status != "installing" || !s.UsingDelta {
+		t.Fatalf("after delta downloaded: %+v", s)
+	}
+	if s := phases[1]; s.Status != "downloading" || s.UsingDelta || s.DownloadedBytes != 1<<20 || s.TotalBytes != 10<<20 {
+		t.Fatalf("after falling back to the archive: %+v", s)
+	}
+	if s := phases[2]; s.Status != "installing" {
+		t.Fatalf("after archive downloaded: %+v", s)
+	}
+	if s := u.State(); s.Status != "ready" {
+		t.Fatalf("expected ready, got %+v", s)
+	}
+}
