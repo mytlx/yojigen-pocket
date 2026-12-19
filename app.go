@@ -223,7 +223,9 @@ func (a *App) buildEngine(ctx context.Context) {
 	a.clipboard = &providers.Clipboard{Config: get, Source: clipSource{}, Dir: a.paths.Data,
 		Enabled: func() bool { return a.config.Get().Modules["clipboard"].Enabled },
 		Changed: func() { ClipboardChanged.Broadcast(struct{}{}) }}
-	a.clipboard.Load()
+	if err := a.clipboard.Load(); err != nil {
+		logWarn("clipboard", "%v", err)
+	}
 	a.clipboard.Start(ctx)
 	go a.pruneCachesLoop(ctx)
 
@@ -746,6 +748,9 @@ func (a *App) configApplied() {
 	}
 	a.applyHotkeys(cfg)
 	a.applyPin(cfg)
+	if a.clipboard != nil {
+		a.clipboard.Prune() // 改短了保留天数或条数，马上按新设置清理
+	}
 	if len(cfg.BlockApps) > 0 {
 		a.blockWatch.Do(func() { go a.watchBlockedApps() })
 	}

@@ -4,6 +4,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Paths 是用户目录下的各个位置。
@@ -59,6 +60,12 @@ func (p Paths) Ensure() error {
 		return os.WriteFile(ignore, []byte("data/\ncache/\nlogs/\n"), 0o644)
 	}
 	return nil
+}
+
+// BackupBroken 把读不懂的数据文件改名留作备份（加上 .broken- 和时间），让程序从空数据开始，
+// 又不会在下次保存时把原文件覆盖掉：里面的内容也许还能手动救回来。
+func BackupBroken(path string) error {
+	return os.Rename(path, path+".broken-"+time.Now().Format("20060102-150405"))
 }
 
 // WriteFileAtomic 先写临时文件再改名，避免写到一半崩溃损坏数据。

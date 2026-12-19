@@ -318,3 +318,35 @@ func TestUpdateConfig(t *testing.T) {
 		t.Errorf("越界更新配置应回到默认：%+v", u)
 	}
 }
+
+// 使用记录（含固定到首页的项）损坏时留备份，读不出来时不覆盖。
+func TestUsageBrokenFileKept(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "usage.json")
+	original := `{"entries":{"a":`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := NewUsage(path)
+	backups, _ := filepath.Glob(path + ".broken-*")
+	if len(backups) != 1 {
+		t.Fatalf("应留一份备份：%v", backups)
+	}
+	if data, _ := os.ReadFile(backups[0]); string(data) != original {
+		t.Fatalf("备份内容变了：%q", data)
+	}
+	if err := u.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	bad := filepath.Join(dir, "unreadable.json")
+	if err := os.MkdirAll(filepath.Join(bad, "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewUsage(bad).Flush(); err == nil {
+		t.Fatal("读不出来的使用记录不该被写回")
+	}
+	if _, err := os.Stat(filepath.Join(bad, "keep")); err != nil {
+		t.Fatalf("原来的东西被动了：%v", err)
+	}
+}

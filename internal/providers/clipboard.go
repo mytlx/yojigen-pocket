@@ -6,8 +6,10 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,6 +73,8 @@ type Clipboard struct {
 	last *ClipEntry
 	// suppressUntil 之前的剪贴板变化不记录：读取选中文字时会临时复制一次，再把原内容放回去。
 	suppressUntil atomic.Int64
+	// loadErr 是历史文件读不出来的原因。这时不往回写，免得把还能恢复的历史覆盖成空的。
+	loadErr error
 }
 
 // Suppress 在接下来的一段时间里不记录剪贴板变化。
@@ -93,15 +97,30 @@ func (c *Clipboard) Entrance() core.Scope {
 func (c *Clipboard) file() string { return filepath.Join(c.Dir, "clipboard.json") }
 
 // Load 读取历史。
-func (c *Clipboard) Load() {
+// 文件读不出来（没有权限之类）时记下原因，之后不往回写；内容坏了时先把原文件改名留作备份，再从空历史开始。
+// 以前两种情况都当成没有历史，退出时把空列表写回去，原来的历史和收藏就被覆盖了。
+// 返回的错误只用来记日志：历史有问题也不影响启动。
+func (c *Clipboard) Load() error {
 	_ = os.MkdirAll(filepath.Join(c.Dir, "clipboard"), 0o700)
 	raw, err := os.ReadFile(c.file())
 	if err != nil {
-		return
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		c.mu.Lock()
+		c.loadErr = fmt.Errorf("剪贴板历史读不出来，这次运行不保存历史：%w", err)
+		c.mu.Unlock()
+		return c.loadErr
 	}
 	var entries []*ClipEntry
-	if json.Unmarshal(raw, &entries) != nil {
-		return
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		if rerr := store.BackupBroken(c.file()); rerr != nil {
+			c.mu.Lock()
+			c.loadErr = fmt.Errorf("剪贴板历史文件损坏（%v），备份也没成功，这次运行不保存历史：%w", err, rerr)
+			c.mu.Unlock()
+			return c.loadErr
+		}
+		return fmt.Errorf("剪贴板历史文件损坏，已改名备份（clipboard.json.broken-…），从空历史开始：%w", err)
 	}
 	for _, e := range entries {
 		e.prepare()
@@ -111,7 +130,40 @@ func (c *Clipboard) Load() {
 	}
 	c.mu.Lock()
 	c.entries = entries
+	changed := c.pruneLocked()
+	kept := slices.Clone(c.entries)
 	c.mu.Unlock()
+	if changed {
+		c.mu.Lock()
+		c.scheduleSave()
+		c.mu.Unlock()
+	}
+	c.removeOrphanImages(kept)
+	return nil
+}
+
+// removeOrphanImages 删掉图片目录里历史已经不引用的图片（和缩略图）。
+// 以前「不记录这些应用」里复制的图片会先存盘再被过滤掉，历史里没有它，清空历史也删不到。
+// 只在历史文件读得好好的时候调用；按文件名比对，数据目录换过位置也不会误删。
+func (c *Clipboard) removeOrphanImages(entries []*ClipEntry) {
+	keep := map[string]bool{}
+	for _, e := range entries {
+		if e.Image != "" {
+			keep[filepath.Base(e.Image)] = true
+			keep[filepath.Base(ClipThumbPath(e.Image))] = true
+		}
+	}
+	dir := filepath.Join(c.Dir, "clipboard")
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, f := range files {
+		if f.IsDir() || !strings.EqualFold(filepath.Ext(f.Name()), ".png") || keep[f.Name()] {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, f.Name()))
+	}
 }
 
 func (e *ClipEntry) prepare() {
@@ -171,11 +223,16 @@ func (c *Clipboard) Start(ctx context.Context) {
 		if seq, ok := platform.ClipboardSeq(); ok {
 			lastSeq = seq // 启动前的内容不算新复制
 		}
+		lastPrune := time.Now()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+			}
+			if time.Since(lastPrune) > time.Hour {
+				lastPrune = time.Now()
+				c.Prune() // 一直没有新复制时，过期的历史也要按时清掉
 			}
 			seq, ok := platform.ClipboardSeq()
 			if ok {
@@ -201,15 +258,16 @@ func (c *Clipboard) capture() {
 		return
 	}
 	cfg := c.Config()
-	entry := c.read(cfg)
-	if entry == nil {
-		return
-	}
+	// 先看是从哪个应用复制的，再读内容：被忽略的应用复制的东西一点都不读，图片也不会存到磁盘上。
 	front := platform.FrontApp()
 	for _, ignore := range cfg.Clipboard.IgnoreApps {
 		if ignore != "" && strings.EqualFold(front.Name, ignore) {
 			return
 		}
+	}
+	entry := c.read(cfg)
+	if entry == nil {
+		return
 	}
 	entry.App, entry.AppPath = front.Name, front.Path
 	c.mu.Lock()
@@ -225,9 +283,7 @@ func (c *Clipboard) read(cfg *store.Config) *ClipEntry {
 		return &ClipEntry{ID: hashText("files:" + strings.Join(files, "\n")), Kind: "files", Files: files, Time: now}
 	}
 	if text := c.Source.ReadText(); strings.TrimSpace(text) != "" {
-		if len(text) > maxClipText {
-			text = text[:maxClipText]
-		}
+		text = truncateBytes(text, maxClipText)
 		return &ClipEntry{ID: hashText("text:" + text), Kind: "text", Text: text, Size: int64(len(text)), Time: now}
 	}
 	if cfg.Clipboard.Images && c.Source.HasImage() {
@@ -325,6 +381,25 @@ func (c *Clipboard) add(e *ClipEntry, cfg *store.Config) {
 	c.scheduleSave()
 }
 
+// Prune 按现在的设置淘汰过期和超出条数的历史。改短保留天数后、以及长时间没有新复制时也要清，不能等下一次复制。
+func (c *Clipboard) Prune() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pruneLocked() {
+		c.scheduleSave()
+	}
+}
+
+// pruneLocked 按当前配置淘汰，返回有没有删掉东西。调用方持有锁。
+func (c *Clipboard) pruneLocked() bool {
+	if c.Config == nil {
+		return false
+	}
+	before := len(c.entries)
+	c.prune(c.Config())
+	return len(c.entries) != before
+}
+
 // prune 按数量和时间淘汰。收藏的不淘汰，也不算在条数里。
 func (c *Clipboard) prune(cfg *store.Config) {
 	deadline := time.Now().AddDate(0, 0, -cfg.Clipboard.MaxDays)
@@ -355,10 +430,19 @@ func (c *Clipboard) scheduleSave() {
 	c.timer = time.AfterFunc(time.Second, func() { _ = c.Flush() })
 }
 
-// Flush 立即写盘。
+// Flush 立即写盘。历史文件当初没读出来时不写，保留原文件。
 func (c *Clipboard) Flush() error {
 	c.mu.RLock()
-	raw, err := json.Marshal(c.entries)
+	if c.loadErr != nil {
+		err := c.loadErr
+		c.mu.RUnlock()
+		return err
+	}
+	entries := c.entries
+	if entries == nil {
+		entries = []*ClipEntry{}
+	}
+	raw, err := json.Marshal(entries)
 	c.mu.RUnlock()
 	if err != nil {
 		return err
@@ -391,6 +475,7 @@ func (c *Clipboard) Clear() {
 		}
 	}
 	c.entries = kept
+	c.last = nil // 清空以后，唤出时也不再带入刚才复制的内容
 	c.scheduleSave()
 }
 
@@ -535,6 +620,9 @@ func (c *Clipboard) remove(id string) {
 		removeImage(c.entries[i].Image)
 		c.entries = slices.Delete(c.entries, i, i+1)
 	}
+	if c.last != nil && c.last.ID == id {
+		c.last = nil // 删掉的这条，唤出时也不再带入
+	}
 	c.scheduleSave()
 }
 
@@ -657,3 +745,14 @@ func (c *Clipboard) Entry(id string) (ClipEntry, bool) {
 
 // Remove 删除一条。
 func (c *Clipboard) Remove(id string) { c.remove(id) }
+
+// truncateBytes 把 s 截到不超过 n 个字节，并且不把一个字截成两半（中文、表情都是多字节的）。
+func truncateBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
