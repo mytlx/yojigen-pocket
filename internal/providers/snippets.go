@@ -3,6 +3,8 @@ package providers
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -80,7 +82,21 @@ func (s *Snippets) List() []Snippet {
 
 var badName = regexp.MustCompile(`[\\/:*?"<>|\x00-\x1f]`)
 
-// Save 新建或更新片段。oldName 非空且与 name 不同时视为改名。
+var errSnippetExists = errors.New("已经有同名的片段了")
+
+// findLocked 按名字找片段，同名时取第一个（和搜索结果、Resolve 一致）。调用方持有锁。
+func (s *Snippets) findLocked(name string) *Snippet {
+	for _, x := range s.list {
+		if x.Name == name {
+			return x
+		}
+	}
+	return nil
+}
+
+// Save 新建或更新片段。oldName 非空时更新这个片段，name 和它不同就是改名。
+// 重名检查不分大小写：macOS 和 Windows 默认不区分文件名大小写，Demo.md 和 demo.md 是同一个文件，
+// 以前把 Demo 改成 demo 时先写 demo.md（其实写进了 Demo.md），再删 Demo.md，结果片段整个没了。
 func (s *Snippets) Save(oldName, name, body string) error {
 	name = strings.TrimSpace(badName.ReplaceAllString(name, "-"))
 	name = strings.TrimLeft(name, ".")
@@ -89,41 +105,78 @@ func (s *Snippets) Save(oldName, name, body string) error {
 	}
 	s.mu.RLock()
 	var oldPath string
-	exists := false
-	for _, x := range s.list {
-		if x.Name == oldName {
+	if oldName != "" {
+		if x := s.findLocked(oldName); x != nil {
 			oldPath = x.Path
 		}
-		if x.Name == name && oldName != name {
+	}
+	exists := false
+	for _, x := range s.list {
+		if x.Path != oldPath && strings.EqualFold(x.Name, name) {
 			exists = true
 		}
 	}
 	s.mu.RUnlock()
 	if exists {
-		return errors.New("已经有同名的片段了")
+		return errSnippetExists
+	}
+	defer s.Reload()
+
+	// 名字没变：原地更新正文。
+	if oldPath != "" && oldName == name {
+		return os.WriteFile(oldPath, []byte(body), 0o644)
 	}
 	path := filepath.Join(s.Dir, name+".md")
-	if oldPath != "" && oldName == name {
-		path = oldPath
+	if oldPath != "" {
+		if info, err := os.Stat(path); err == nil {
+			oldInfo, oerr := os.Stat(oldPath)
+			if oerr != nil || !os.SameFile(info, oldInfo) {
+				return errSnippetExists
+			}
+			// 只改了大小写，新旧路径是同一个文件：直接改名，再写正文，不能先写后删。
+			if err := os.Rename(oldPath, path); err != nil {
+				return err
+			}
+			return os.WriteFile(path, []byte(body), 0o644)
+		}
 	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	// 新建，或改成了一个新名字：独占创建，目录里已经有这个文件（哪怕只差大小写）就不覆盖。
+	if err := createExclusive(path, body); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return errSnippetExists
+		}
 		return err
 	}
-	if oldPath != "" && oldPath != path {
-		_ = os.Remove(oldPath)
+	if oldPath != "" {
+		if err := os.Remove(oldPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("已经按新名字保存了，但旧文件删不掉：%v", err)
+		}
 	}
-	s.Reload()
 	return nil
+}
+
+// createExclusive 新建文件并写入；文件已存在时返回 fs.ErrExist，不覆盖。写失败时删掉写了一半的文件。
+func createExclusive(path, body string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
 }
 
 // Delete 删除片段。
 func (s *Snippets) Delete(name string) error {
 	s.mu.RLock()
 	var path string
-	for _, x := range s.list {
-		if x.Name == name {
-			path = x.Path
-		}
+	if x := s.findLocked(name); x != nil {
+		path = x.Path
 	}
 	s.mu.RUnlock()
 	if path == "" {
