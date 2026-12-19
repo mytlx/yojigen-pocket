@@ -443,7 +443,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
               )}
             </div>
             <div class="ct-ext-source-foot">
-              <span>该镜像同时用于扩展商店、离线词库与软件更新；所有下载均强制校验 SHA-256 或 Ed25519 签名，第三方镜像无法篡改内容。</span>
+              <span>这个镜像用于扩展商店、离线词库和软件更新。软件更新带发布者签名，镜像改不了；扩展的索引和安装包都从镜像下载，只能查出下载出错，查不出镜像有意的改动。扩展可能带本地程序、以你的权限运行，请只用信得过的镜像。</span>
               <button class="ui-btn is-small is-primary q-press" disabled={savingSource} onClick={saveSourceConfig}>
                 {savingSource ? "保存中…" : "保存并刷新"}
               </button>
