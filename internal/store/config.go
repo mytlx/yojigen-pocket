@@ -771,7 +771,10 @@ func describeJSONError(data []byte, err error) error {
 
 // ConfigStore 持有当前生效的配置。配置写错时保留上一份有效配置，并记录错误。
 type ConfigStore struct {
-	mu      sync.RWMutex
+	mu sync.RWMutex
+	// writeMu 让每次写配置（包括 Update 的「读取、修改、保存」整个过程）排队进行。
+	// 只锁单次读写不够：两个 Update 同时读到旧配置，各改一处，后保存的会把先保存的那处改回去。
+	writeMu sync.Mutex
 	path    string
 	cfg     *Config
 	loadErr string
@@ -826,6 +829,12 @@ func (s *ConfigStore) Reload() bool {
 
 // Save 校验并写入配置。
 func (s *ConfigStore) Save(c *Config) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.save(c)
+}
+
+func (s *ConfigStore) save(c *Config) error {
 	c.Normalize()
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
@@ -841,8 +850,10 @@ func (s *ConfigStore) Save(c *Config) error {
 	return nil
 }
 
-// Update 在当前配置的副本上修改并保存。
+// Update 在当前配置的副本上修改并保存。几处同时 Update 时依次进行，后一个在前一个保存的结果上改。
 func (s *ConfigStore) Update(fn func(*Config)) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	data, err := json.Marshal(s.Get())
 	if err != nil {
 		return err
@@ -852,5 +863,5 @@ func (s *ConfigStore) Update(fn func(*Config)) error {
 		return err
 	}
 	fn(c)
-	return s.Save(c)
+	return s.save(c)
 }

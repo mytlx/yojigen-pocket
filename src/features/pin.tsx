@@ -173,6 +173,7 @@ export function PinPage({ ctx }: FeatureProps) {
   const [cfg, setCfg] = useState<PinConfig | null>(null);
   const [conflict, setConflict] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  const pending = useRef<PinConfig | null>(null); // 还在等防抖、没存出去的设置
 
   const load = () =>
     Pin.state().then((s) => {
@@ -185,6 +186,10 @@ export function PinPage({ ctx }: FeatureProps) {
     return () => {
       off();
       clearTimeout(timer.current);
+      // 改完马上离开页面：还没到时间的那次保存现在就存，不然最后一次修改会丢。
+      const last = pending.current;
+      pending.current = null;
+      if (last) void Pin.save(last).catch((e: Error) => ctx.toast(e.message, true));
     };
   }, []);
 
@@ -192,8 +197,10 @@ export function PinPage({ ctx }: FeatureProps) {
     if (!cfg) return;
     const next = { ...cfg, ...patch };
     setCfg(next);
+    pending.current = next;
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
+      pending.current = null;
       try {
         const msg = await Pin.save(next);
         setConflict(msg);

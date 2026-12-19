@@ -350,3 +350,44 @@ func TestUsageBrokenFileKept(t *testing.T) {
 		t.Fatalf("原来的东西被动了：%v", err)
 	}
 }
+
+// 几处同时改配置的不同字段，每一处都要留下来。
+func TestConfigConcurrentUpdatesKeepAll(t *testing.T) {
+	s := NewConfigStore(filepath.Join(t.TempDir(), "config.json"))
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Update(func(c *Config) {
+			close(started)
+			<-release // 停在中间：别的更新在这时保存
+			c.MaxResults = 42
+		})
+	}()
+	<-started
+	second := make(chan error, 1)
+	go func() { second <- s.Update(func(c *Config) { c.HotkeysOff = true }) }()
+	// 给第二处一点时间：不排队的话它会在第一处中途保存完，随后被第一处改回去。
+	secondDone := false
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondDone = true
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !secondDone {
+		if err := <-second; err != nil {
+			t.Fatal(err)
+		}
+	}
+	reread := NewConfigStore(s.path).Get()
+	if reread.MaxResults != 42 || !reread.HotkeysOff {
+		t.Fatalf("两处修改都应保存下来：MaxResults=%d HotkeysOff=%v", reread.MaxResults, reread.HotkeysOff)
+	}
+}
