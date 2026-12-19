@@ -127,12 +127,9 @@ func (l *Library) Import(file string) (Book, error) {
 	}
 	sum := sha1.Sum(raw)
 	id := hex.EncodeToString(sum[:8])
-	l.mu.Lock()
-	if b := l.find(id); b != nil {
-		l.mu.Unlock()
-		return *b, nil
+	if b, ok := l.existing(id); ok {
+		return b, nil
 	}
-	l.mu.Unlock()
 
 	title := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
 	var text string
@@ -156,18 +153,37 @@ func (l *Library) Import(file string) (Book, error) {
 	if strings.TrimSpace(text) == "" {
 		return Book{}, errors.New("没有读到文字内容")
 	}
-	if err := os.WriteFile(l.textPath(id), []byte(text), 0o644); err != nil {
+	// 解析的时候没加锁，同一本书可能已经被另一次导入加进来了：那就用已有的那本，
+	// 不再写一遍正文（正在读它的人可能会读到写了一半的文件），也不重复加进书库。
+	if b, ok := l.existing(id); ok {
+		return b, nil
+	}
+	// 先写临时文件再改名：另一次导入同时在写同一本时，读的人看到的总是完整的文件。
+	if err := store.WriteFileAtomic(l.textPath(id), []byte(text)); err != nil {
 		return Book{}, err
 	}
 	toc, _ := json.Marshal(chapters)
-	if err := os.WriteFile(l.tocPath(id), toc, 0o644); err != nil {
+	if err := store.WriteFileAtomic(l.tocPath(id), toc); err != nil {
 		return Book{}, err
 	}
 	b := &Book{ID: id, Title: title, Format: format, Chars: utf8.RuneCountInString(text), Chapters: len(chapters), Added: time.Now()}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if old := l.find(id); old != nil {
+		return *old, nil
+	}
 	l.books = append(l.books, b)
 	return *b, l.save()
+}
+
+// existing 在锁里找书库里已有的这本，并在锁里复制出来：解锁后再读 *b，会和保存阅读进度同时读写。
+func (l *Library) existing(id string) (Book, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if b := l.find(id); b != nil {
+		return *b, true
+	}
+	return Book{}, false
 }
 
 // Remove 从书库删除一本书。
