@@ -12,6 +12,8 @@ const presets = [
   { name: "中文", re: "[\\u4e00-\\u9fa5]+" },
 ];
 
+const LIMIT = 500; // 最多找这么多处，再多就显示「至少 500 处」
+
 const escape = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 
 export function RegexTool({ input, ctx }: FeatureProps) {
@@ -23,19 +25,30 @@ export function RegexTool({ input, ctx }: FeatureProps) {
   useEffect(() => setText(input), [input]);
   useEffect(() => ctx.remember(text), [text]);
 
+  const global = flags.includes("g");
   const result = useMemo(() => {
-    if (!pattern) return { re: null as RegExp | null, error: "", matches: [] as RegExpExecArray[] };
+    if (!pattern) return { re: null as RegExp | null, error: "", matches: [] as RegExpMatchArray[], more: false };
     try {
-      const re = new RegExp(pattern, flags.includes("g") ? flags : flags + "g");
-      const matches: RegExpExecArray[] = [];
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(text)) && matches.length < 500) {
-        matches.push(m);
-        if (m[0] === "") re.lastIndex++;
+      // 按用户选的标志来：没开 g 时和替换一样只认第一处。以前总是补上 g，高亮了所有匹配，替换却只换第一处。
+      const re = new RegExp(pattern, flags);
+      const matches: RegExpMatchArray[] = [];
+      let more = false;
+      if (global) {
+        // matchAll 遇到空匹配时自己往后挪；开了 u 时按整个字符挪，不会把表情这类字符从中间劈开。
+        for (const m of text.matchAll(re)) {
+          if (matches.length >= LIMIT) {
+            more = true;
+            break;
+          }
+          matches.push(m);
+        }
+      } else {
+        const m = re.exec(text);
+        if (m) matches.push(m);
       }
-      return { re, error: "", matches };
+      return { re, error: "", matches, more };
     } catch (e) {
-      return { re: null, error: (e as Error).message, matches: [] };
+      return { re: null, error: (e as Error).message, matches: [], more: false };
     }
   }, [pattern, flags, text]);
 
@@ -44,8 +57,9 @@ export function RegexTool({ input, ctx }: FeatureProps) {
     let out = "";
     let last = 0;
     result.matches.forEach((m, i) => {
-      out += escape(text.slice(last, m.index)) + `<mark class="fx-mark fx-mark-${i % 2}">${escape(m[0]) || "&#8203;"}</mark>`;
-      last = m.index + m[0].length;
+      const at = m.index ?? 0;
+      out += escape(text.slice(last, at)) + `<mark class="fx-mark fx-mark-${i % 2}">${escape(m[0]) || "&#8203;"}</mark>`;
+      last = at + m[0].length;
     });
     return out + escape(text.slice(last));
   }, [text, result.matches]);
@@ -93,7 +107,15 @@ export function RegexTool({ input, ctx }: FeatureProps) {
         <div class="fx-out">
           <pre class="fx-out-text is-wrap" dangerouslySetInnerHTML={{ __html: highlighted || '<span class="fx-hint">匹配会高亮在这里</span>' }} />
           <div class="fx-out-bar">
-            <span class="fx-meta">{pattern && !result.error ? `${result.matches.length} 处匹配` : ""}</span>
+            <span class="fx-meta">
+              {!pattern || result.error
+                ? ""
+                : result.more
+                  ? `至少 ${LIMIT} 处匹配，只标出前 ${LIMIT} 处`
+                  : !global && result.matches.length
+                    ? "第一处匹配（打开 g 找全部）"
+                    : `${result.matches.length} 处匹配`}
+            </span>
           </div>
         </div>
       </div>
