@@ -153,24 +153,24 @@ func (l *Library) Import(file string) (Book, error) {
 	if strings.TrimSpace(text) == "" {
 		return Book{}, errors.New("没有读到文字内容")
 	}
-	// 解析的时候没加锁，同一本书可能已经被另一次导入加进来了：那就用已有的那本，
-	// 不再写一遍正文（正在读它的人可能会读到写了一半的文件），也不重复加进书库。
-	if b, ok := l.existing(id); ok {
-		return b, nil
-	}
-	// 先写临时文件再改名：另一次导入同时在写同一本时，读的人看到的总是完整的文件。
-	if err := store.WriteFileAtomic(l.textPath(id), []byte(text)); err != nil {
-		return Book{}, err
-	}
-	toc, _ := json.Marshal(chapters)
-	if err := store.WriteFileAtomic(l.tocPath(id), toc); err != nil {
+	toc, err := json.Marshal(chapters)
+	if err != nil {
 		return Book{}, err
 	}
 	b := &Book{ID: id, Title: title, Format: format, Chars: utf8.RuneCountInString(text), Chapters: len(chapters), Added: time.Now()}
+	// 解析的时候没加锁；落盘正文/目录和写书库在锁里串行做，同一本书同时导入时只写一次，
+	// 避免多个协程在 Windows 上同时 rename 到同一路径报 Access is denied，也避免和 Remove 交叉。
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if old := l.find(id); old != nil {
 		return *old, nil
+	}
+	if err := store.WriteFileAtomic(l.textPath(id), []byte(text)); err != nil {
+		return Book{}, err
+	}
+	if err := store.WriteFileAtomic(l.tocPath(id), toc); err != nil {
+		_ = os.Remove(l.textPath(id))
+		return Book{}, err
 	}
 	l.books = append(l.books, b)
 	return *b, l.save()
