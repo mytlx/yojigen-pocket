@@ -148,10 +148,17 @@ export function ScratchTool({ input, ctx }: FeatureProps) {
     }
   };
   const refresh = () => Scratch.list().then((list) => setFiles((list ?? []).filter((n) => !n.isDir)), fail);
-  const flush = () => {
+  // 保存当前这份。成功（或没有要存的）返回 true；失败时提示一下、保留未保存的状态，返回 false。
+  const flush = (): Promise<boolean> => {
     clearTimeout(saveTimer.current);
     const d = doc.current;
-    return enqueue(() => writeNow(d)).catch(fail);
+    return enqueue(() => writeNow(d)).then(
+      () => true,
+      (e) => {
+        fail(e);
+        return false;
+      },
+    );
   };
   const show = (d: Omit<Doc, "id">) => {
     doc.current = { ...d, id: doc.current.id + 1 };
@@ -164,7 +171,11 @@ export function ScratchTool({ input, ctx }: FeatureProps) {
     Scratch.setLast(d.path);
   };
   const open = async (p: string) => {
-    void flush();
+    // 这份没存上就不切走：切过去会用另一份的内容替换编辑器，没存的改动就丢了。
+    if (!(await flush())) {
+      setLoaded(true);
+      return;
+    }
     try {
       const text = await enqueue(() => Scratch.read(p));
       show({ path: p, code: text, dirty: false });

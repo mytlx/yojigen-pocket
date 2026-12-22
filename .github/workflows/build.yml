@@ -18,6 +18,8 @@ jobs:
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -55,6 +57,8 @@ jobs:
           - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -82,7 +86,23 @@ jobs:
           security list-keychain -d user -s "$keychain"
           rm -f "$RUNNER_TEMP/sign.p12"
           echo "POCKET_SIGN_IDENTITY=$MACOS_SIGN_IDENTITY" >> "$GITHUB_ENV"
+      - name: Verify tag matches mygo.config.ts version
+        run: |
+          tag_ver="${GITHUB_REF_NAME#v}"
+          cfg_ver="$(bun -e 'import cfg from "./mygo.config.ts"; console.log(cfg.version ?? "")')"
+          if [ "$tag_ver" != "$cfg_ver" ]; then
+            echo "::error::Tag version ($tag_ver) does not match mygo.config.ts version ($cfg_ver)"
+            exit 1
+          fi
+      - name: Generate updater changelog
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          bun tools/release-notes.ts --tag "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --heading "${GITHUB_REF_NAME#v}" --out CHANGELOG.md
       - name: Build
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: bunx mygo build -platform ${{ matrix.platform }}
       - name: Package portable Windows archives
         if: matrix.name == 'Windows'
@@ -106,6 +126,9 @@ jobs:
             build/**/*.dmg
             build/**/*-setup-*.exe
             build/**/*-portable.zip
+            build/**/*.tar.gz
+            build/**/*.delta
+            build/**/update-*.json
             build/extensions/*.zip
 
   release:
@@ -141,11 +164,15 @@ jobs:
         run: |
           mapfile -d '' files < <(find release-assets -type f -print0 | sort -z)
           printf 'Uploading: %s\n' "${files[@]}"
+          extra_flags=()
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            extra_flags+=(--prerelease)
+          fi
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             gh release upload "${GITHUB_REF_NAME}" "${files[@]}" --clobber
-            gh release edit "${GITHUB_REF_NAME}" --notes-file .ext-release/release-notes.md
+            gh release edit "${GITHUB_REF_NAME}" --notes-file .ext-release/release-notes.md "${extra_flags[@]}"
           else
-            gh release create "${GITHUB_REF_NAME}" "${files[@]}" --notes-file .ext-release/release-notes.md
+            gh release create "${GITHUB_REF_NAME}" "${files[@]}" --notes-file .ext-release/release-notes.md "${extra_flags[@]}"
           fi
       - name: Sync extension registry (extensions.json)
         env:

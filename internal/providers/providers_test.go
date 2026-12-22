@@ -164,6 +164,66 @@ func TestSnippetsCRUD(t *testing.T) {
 	}
 }
 
+// 只改大小写的改名、只差大小写的新建、目录里已有但列表里还没有的文件：都不能删掉或覆盖已有内容。
+func TestSnippetsCaseRenameKeepsFile(t *testing.T) {
+	s := &Snippets{Dir: t.TempDir()}
+	files := func() []string {
+		entries, _ := os.ReadDir(s.Dir)
+		var out []string
+		for _, e := range entries {
+			out = append(out, e.Name())
+		}
+		return out
+	}
+	body := func(name string) string {
+		data, err := os.ReadFile(filepath.Join(s.Dir, name))
+		if err != nil {
+			t.Fatalf("读 %s：%v", name, err)
+		}
+		return string(data)
+	}
+	if err := s.Save("", "Demo", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save("Demo", "demo", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(); len(got) != 1 || got[0] != "demo.md" || body("demo.md") != "second" {
+		t.Fatalf("只改大小写后：文件 %v", got)
+	}
+	if list := s.List(); len(list) != 1 || list[0].Name != "demo" {
+		t.Fatalf("只改大小写后的列表：%+v", list)
+	}
+	if err := s.Save("", "DEMO", "third"); err == nil || !strings.Contains(err.Error(), "同名") {
+		t.Fatalf("只差大小写的新建应报同名，得到 %v", err)
+	}
+	if got := files(); len(got) != 1 || body("demo.md") != "second" {
+		t.Fatalf("同名新建被拒后：文件 %v，正文 %q", got, body("demo.md"))
+	}
+	// 目录里已经有、还没重新读进列表的文件也不能被新建或改名覆盖。
+	if err := os.WriteFile(filepath.Join(s.Dir, "taken.md"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save("", "taken", "new"); err == nil {
+		t.Fatal("已有文件的名字新建应报错")
+	}
+	if err := s.Save("demo", "taken", "new"); err == nil {
+		t.Fatal("改名到已有文件应报错")
+	}
+	if body("taken.md") != "keep" || body("demo.md") != "second" {
+		t.Fatalf("已有文件被改了：taken=%q demo=%q", body("taken.md"), body("demo.md"))
+	}
+	if err := s.Save("demo", "Other", "fourth"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Dir, "demo.md")); !os.IsNotExist(err) {
+		t.Fatalf("改成新名字后旧文件应删掉：%v", err)
+	}
+	if body("Other.md") != "fourth" {
+		t.Fatalf("新名字的正文：%q", body("Other.md"))
+	}
+}
+
 func TestExpandTemplate(t *testing.T) {
 	got := ExpandTemplate("{clipboard}-{cursor}-{date}", "剪贴板")
 	if !strings.HasPrefix(got, "剪贴板--") || strings.Contains(got, "{") {

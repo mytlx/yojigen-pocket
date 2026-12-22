@@ -236,11 +236,20 @@ func Evaluate(text string) ([]CalcResult, error) {
 	if v == math.Trunc(v) && math.Abs(v) < 1<<53 && p.nonDecimal {
 		n := int64(v)
 		out = append(out,
-			CalcResult{Text: "0x" + strconv.FormatInt(n, 16), Label: "十六进制"},
-			CalcResult{Text: "0b" + strconv.FormatInt(n, 2), Label: "二进制"},
+			CalcResult{Text: formatBase(n, 16), Label: "十六进制"},
+			CalcResult{Text: formatBase(n, 2), Label: "二进制"},
 		)
 	}
 	return out, nil
+}
+
+// formatBase 按进制写出整数，负号写在前缀前面：-15 写成 -0xf（0x-f 再读回来会出错）。
+func formatBase(n int64, base int) string {
+	prefix := map[int]string{16: "0x", 2: "0b", 8: "0o", 10: ""}[base]
+	if n < 0 {
+		return "-" + prefix + strconv.FormatUint(uint64(-n), base)
+	}
+	return prefix + strconv.FormatInt(n, base)
 }
 
 // formatNumber 去掉浮点误差（0.1+0.2 显示 0.3）。
@@ -332,21 +341,16 @@ func (p *calcParser) term() (float64, error) {
 			}
 			v /= r
 		case '%':
+			// 百分号已经在 percent 里处理了，到这里的 % 都是取模：10%3。
 			p.pos++
-			// 结尾或后面跟运算符时是百分号，否则是取模。
-			switch next := p.peek(); {
-			case next == 0 || next == ')' || next == '+' || next == '-' || next == '*' || next == '/':
-				v /= 100
-			default:
-				r, err := p.unary()
-				if err != nil {
-					return 0, err
-				}
-				if r == 0 {
-					return 0, errors.New("不能对 0 取模")
-				}
-				v = math.Mod(v, r)
+			r, err := p.unary()
+			if err != nil {
+				return 0, err
 			}
+			if r == 0 {
+				return 0, errors.New("不能对 0 取模")
+			}
+			v = math.Mod(v, r)
 		default:
 			return v, nil
 		}
@@ -367,7 +371,7 @@ func (p *calcParser) unary() (float64, error) {
 }
 
 func (p *calcParser) power() (float64, error) {
-	base, err := p.primary()
+	base, err := p.percent()
 	if err != nil {
 		return 0, err
 	}
@@ -383,6 +387,26 @@ func (p *calcParser) power() (float64, error) {
 		return math.Pow(base, exp), nil
 	}
 	return base, nil
+}
+
+// percent 读一个数，后面紧跟百分号时除以 100。百分号只作用于它前面这一个数（或括号）：
+// 100/50% 是 100 除以 0.5 得 200。以前百分号在乘除那一层处理，算成 (100/50)/100 = 0.02。
+// % 后面是结尾、右括号、运算符或逗号时才是百分号，后面跟着数时是取模（10%3），留给 term 处理。
+func (p *calcParser) percent() (float64, error) {
+	v, err := p.primary()
+	if err != nil {
+		return 0, err
+	}
+	if p.peek() == '%' {
+		save := p.pos
+		p.pos++
+		switch p.peek() {
+		case 0, ')', '+', '-', '*', '/', '×', '÷', '^', ',', '%':
+			return v / 100, nil
+		}
+		p.pos = save
+	}
+	return v, nil
 }
 
 func (p *calcParser) primary() (float64, error) {
@@ -439,13 +463,28 @@ func (p *calcParser) number() (float64, error) {
 			return float64(n), nil
 		}
 	}
+	fraction := false // 已经过了小数点或指数：后面不能再有千分位
 	for p.pos < len(p.src) {
 		r := p.src[p.pos]
-		if unicode.IsDigit(r) || r == '.' || (r == ',' && p.inCall == 0) {
+		if unicode.IsDigit(r) {
+			p.pos++
+			continue
+		}
+		if r == '.' {
+			fraction = true
+			p.pos++
+			continue
+		}
+		if r == ',' && p.inCall == 0 {
+			// 千分位：逗号后面正好三位数字。1,2+3 不再当成 12+3 算出 15。
+			if fraction || !p.thousands(p.pos) {
+				return 0, errors.New("千分位要每三位一个逗号，比如 1,000")
+			}
 			p.pos++
 			continue
 		}
 		if r == 'e' && p.pos+1 < len(p.src) && (unicode.IsDigit(p.src[p.pos+1]) || p.src[p.pos+1] == '-' || p.src[p.pos+1] == '+') {
+			fraction = true
 			p.pos += 2
 			continue
 		}
@@ -457,6 +496,15 @@ func (p *calcParser) number() (float64, error) {
 		return 0, fmt.Errorf("数字写法有误：%s", s)
 	}
 	return v, nil
+}
+
+// thousands 报告 at 处的逗号后面是不是正好三位数字（再往后不是数字）。
+func (p *calcParser) thousands(at int) bool {
+	n := 0
+	for i := at + 1; i < len(p.src) && unicode.IsDigit(p.src[i]); i++ {
+		n++
+	}
+	return n == 3
 }
 
 func (p *calcParser) call(name string) (float64, error) {
@@ -601,16 +649,32 @@ func tempUnit(s string) string {
 }
 
 func (c *conversion) run() ([]CalcResult, error) {
-	n := int64(c.value)
+	base := 0
 	switch c.to {
 	case "hex", "十六进制":
-		return []CalcResult{{Text: "0x" + strconv.FormatInt(n, 16)}}, nil
+		base = 16
 	case "bin", "二进制":
-		return []CalcResult{{Text: "0b" + strconv.FormatInt(n, 2)}}, nil
+		base = 2
 	case "oct", "八进制":
-		return []CalcResult{{Text: "0o" + strconv.FormatInt(n, 8)}}, nil
+		base = 8
 	case "dec", "十进制":
-		return []CalcResult{{Text: strconv.FormatInt(n, 10)}}, nil
+		base = 10
+	}
+	if base != 0 {
+		v := c.value
+		switch {
+		case math.IsNaN(v) || math.IsInf(v, 0):
+			return nil, errors.New("结果不是有限数")
+		case v != math.Trunc(v):
+			if base == 10 {
+				return []CalcResult{{Text: formatNumber(v)}}, nil
+			}
+			// 以前直接截掉小数（1.9 转成 0x1），看不出来结果是错的。
+			return nil, errors.New("进制转换只支持整数")
+		case math.Abs(v) >= 1<<63:
+			return nil, errors.New("数太大，没法转换进制")
+		}
+		return []CalcResult{{Text: formatBase(int64(v), base)}}, nil
 	}
 	if from, to := tempUnit(c.from), tempUnit(c.to); from != "" && to != "" {
 		k := c.value

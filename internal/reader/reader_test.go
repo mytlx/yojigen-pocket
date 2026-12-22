@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -131,5 +132,68 @@ func TestImportEPUB(t *testing.T) {
 	ch2, _ := lib.Chapter(book.ID, 1)
 	if !strings.Contains(ch2.Text, "夏天\n") {
 		t.Errorf("段落应换行：%q", ch2.Text)
+	}
+}
+
+// 重复导入同一本书和保存阅读进度同时进行：不能有数据竞争（用 -race 跑），也不能重复加进书库。
+func TestImportConcurrentWithProgress(t *testing.T) {
+	dir := t.TempDir()
+	lib := Open(dir)
+	p := filepath.Join(dir, "sample.txt")
+	if err := os.WriteFile(p, []byte("第一章 开始\n正文"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := lib.Import(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 60 {
+			if _, err := lib.Import(p); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	wg.Go(func() {
+		for range 40 {
+			if err := lib.SaveProgress(b.ID, 0, 0.25); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	wg.Wait()
+
+	// 一本新书同时导入多次：只加进书库一次。
+	q := filepath.Join(dir, "other.txt")
+	if err := os.WriteFile(q, []byte("另一本书的正文"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ids := make(chan string, 8)
+	for range 8 {
+		wg.Go(func() {
+			got, err := lib.Import(q)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			ids <- got.ID
+		})
+	}
+	wg.Wait()
+	close(ids)
+	first := ""
+	for id := range ids {
+		if first == "" {
+			first = id
+		} else if id != first {
+			t.Fatalf("同一本书导入得到了不同的 ID：%s %s", first, id)
+		}
+	}
+	if n := len(lib.Books()); n != 2 {
+		t.Fatalf("同一本书同时导入多次，书库里应只有一份：%d 本", n)
+	}
+	if text, err := os.ReadFile(lib.textPath(b.ID)); err != nil || !strings.Contains(string(text), "正文") {
+		t.Fatalf("正文文件不完整：%q %v", text, err)
 	}
 }

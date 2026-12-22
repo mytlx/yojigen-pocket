@@ -4,8 +4,11 @@
 package workspace
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -276,8 +279,8 @@ func (s *Store) Write(p, content string) error {
 		return err
 	}
 	defer r.Close()
-	tmp := local(p) + ".tmp~"
-	if err := r.WriteFile(tmp, []byte(content), 0o644); err != nil {
+	tmp, err := writeTemp(r, p, []byte(content))
+	if err != nil {
 		return err
 	}
 	if err := r.Rename(tmp, local(p)); err != nil {
@@ -285,6 +288,36 @@ func (s *Store) Write(p, content string) error {
 		return err
 	}
 	return nil
+}
+
+// writeTemp 在 p 旁边新建一个只给这次写入用的临时文件，写入 data 并关闭，返回它的路径。
+// 名字带随机数、以点开头（不会出现在文件列表里），用独占方式创建。
+// 以前所有写入共用「文件名.tmp~」：两个窗口同时保存同一篇时会互相改名、删掉对方的临时文件，保存失败；
+// 目录里原本就有这个名字的文件也会被覆盖。
+func writeTemp(r *os.Root, p string, data []byte) (string, error) {
+	dir, base := path.Split(p)
+	for range 10 {
+		var b [6]byte
+		_, _ = rand.Read(b[:])
+		tmp := local(path.Join(dir, "."+base+"."+hex.EncodeToString(b[:])+".tmp~"))
+		f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			_ = r.Remove(tmp)
+			return "", err
+		}
+		return tmp, nil
+	}
+	return "", errors.New("没法新建临时文件")
 }
 
 // unique 在目录里找一个没被占用的名字：笔记.md、笔记 2.md、笔记 3.md……
@@ -355,8 +388,8 @@ func (s *Store) CreateBinary(dir, name string, data []byte) (string, error) {
 	}
 	name = unique(r, dir, strings.TrimSpace(name))
 	p := path.Join(dir, name)
-	tmp := local(p) + ".tmp~"
-	if err := r.WriteFile(tmp, data, 0o644); err != nil {
+	tmp, err := writeTemp(r, p, data)
+	if err != nil {
 		return "", err
 	}
 	if err := r.Rename(tmp, local(p)); err != nil {

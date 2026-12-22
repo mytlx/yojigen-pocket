@@ -75,6 +75,20 @@ func (e *Engine) off(cfg *store.Config, id string) bool {
 	return owner != "" && slices.Contains(cfg.Disabled, owner)
 }
 
+// moduleOff 报告数据源是不是在「搜索来源」里被停用了。没有设置的数据源不算停用。
+// 普通搜索、首页（固定项、常用项、来源入口）和进入来源的范围搜索都按它来，停用了就都看不到。
+func moduleOff(cfg *store.Config, id string) bool {
+	m, ok := cfg.Modules[id]
+	return ok && !m.Enabled
+}
+
+// sourceOf 返回一个结果 ID 属于哪个数据源：scope:snippets 属于 snippets，snippets:签名 也属于 snippets。
+func sourceOf(id string) string {
+	id = strings.TrimPrefix(id, "scope:")
+	pid, _, _ := strings.Cut(id, ":")
+	return pid
+}
+
 const registryLimit = 5000
 
 // NewEngine 创建引擎。
@@ -125,7 +139,7 @@ func (e *Engine) route(cfg *store.Config, q QueryRequest) ([]Provider, *Request)
 	c := e.Context()
 	if q.Scope != "" {
 		id, _, _ := strings.Cut(q.Scope, ":")
-		if p := e.provider(id); p != nil {
+		if p := e.provider(id); p != nil && !moduleOff(cfg, id) {
 			return []Provider{p}, newRequest(q.Text, q.Scope, true, c)
 		}
 		return nil, newRequest(q.Text, q.Scope, true, c)
@@ -480,7 +494,7 @@ func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
 	var out []Item
 	add := func(en store.Entry, pinned, used bool) {
-		if seen[en.ID] || len(out) >= homeSize || e.off(cfg, en.ID) {
+		if seen[en.ID] || len(out) >= homeSize || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
 			return
 		}
 		it, ok := e.resolve(en.ID)
@@ -545,9 +559,9 @@ func (e *Engine) resolve(id string) (Item, bool) {
 			continue
 		}
 		if r, ok := p.(Resolver); ok {
-			if it, ok := r.Resolve(id); ok {
-				return it, true
-			}
+			// 能按 ID 找回结果的数据源说找不到，就是真没了（比如片段被删了）：不再拿缓存里的旧结果顶上，
+			// 否则首页还显示已删的片段和它的旧正文。重启后缓存是空的，本来也找不回来。
+			return r.Resolve(id)
 		}
 	}
 	e.regMu.RLock()
@@ -582,7 +596,12 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 		scope.Icon = e.NormalizeIcon(scope.Icon)
 		it.Scope = &scope
 	}
-	actions := slices.Clone(it.Actions)
+	base := it.Actions
+	if it.decorated {
+		base = it.baseActions
+	}
+	it.decorated, it.baseActions = true, base
+	actions := slices.Clone(base)
 	for i := range actions {
 		if actions[i].Scope != nil {
 			scope := *actions[i].Scope

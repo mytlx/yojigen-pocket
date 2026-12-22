@@ -452,22 +452,31 @@ export function NotesTool({ input, ctx }: FeatureProps) {
   );
   const fail = (e: Error) => ctx.toast(e.message, true);
 
-  const flush = useCallback(() => {
+  // 保存当前这篇。成功（或没有要存的）返回 true；失败时提示一下、保留未保存的状态，返回 false。
+  const flush = useCallback((): Promise<boolean> => {
     clearTimeout(timer.current);
     const s = state.current;
-    if (!s.path || !s.dirty) return Promise.resolve();
+    if (!s.path || !s.dirty) return Promise.resolve(true);
     lastWrittenRef.current = { path: s.path, content: s.content, at: Date.now() };
-    return Notes.write(s.path, s.content).then(() => {
-      if (state.current.path === s.path && state.current.content === s.content) {
-        state.current = { ...state.current, dirty: false };
-        setDirty(false);
-        setSaved(formatTime(new Date(), "HH:mm"));
-      }
-    }, fail);
+    return Notes.write(s.path, s.content).then(
+      () => {
+        if (state.current.path === s.path && state.current.content === s.content) {
+          state.current = { ...state.current, dirty: false };
+          setDirty(false);
+          setSaved(formatTime(new Date(), "HH:mm"));
+        }
+        return true;
+      },
+      (e: Error) => {
+        fail(e);
+        return false;
+      },
+    );
   }, []);
 
   const openNote = async (p: string) => {
-    await flush();
+    // 这篇没存上就不切走：切过去会用另一篇的内容替换编辑器，没存的改动就丢了。
+    if (!(await flush())) return;
     try {
       const text = await Notes.read(p);
       setSourceMenu(null);

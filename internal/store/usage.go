@@ -2,6 +2,8 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"math"
 	"os"
 	"slices"
@@ -34,6 +36,8 @@ type Usage struct {
 	data  usageFile
 	timer *time.Timer
 	now   func() time.Time
+	// loadErr 是使用记录文件读不出来的原因，这时不往回写。
+	loadErr error
 }
 
 const (
@@ -42,14 +46,21 @@ const (
 	maxEntries       = 2000
 )
 
-// NewUsage 读取使用记录。文件损坏时从空开始，不影响启动。
+// NewUsage 读取使用记录。文件损坏时先改名留作备份，再从空开始，不影响启动；
+// 文件读不出来（没有权限之类）时之后也不往回写，免得把固定项和使用记录覆盖掉。
 func NewUsage(path string) *Usage {
 	u := &Usage{path: path, now: time.Now, data: usageFile{Entries: map[string]*Entry{}}}
-	if raw, err := os.ReadFile(path); err == nil {
+	raw, err := os.ReadFile(path)
+	switch {
+	case err == nil:
 		var f usageFile
 		if json.Unmarshal(raw, &f) == nil && f.Entries != nil {
 			u.data = f
+		} else if berr := BackupBroken(path); berr != nil {
+			u.loadErr = berr
 		}
+	case !errors.Is(err, fs.ErrNotExist):
+		u.loadErr = err
 	}
 	return u
 }
@@ -227,8 +238,11 @@ func (u *Usage) scheduleSave() {
 	u.timer = time.AfterFunc(800*time.Millisecond, func() { _ = u.Flush() })
 }
 
-// Flush 立即写盘。
+// Flush 立即写盘。使用记录当初没读出来时不写，保留原文件。
 func (u *Usage) Flush() error {
+	if u.loadErr != nil {
+		return u.loadErr
+	}
 	u.mu.RLock()
 	raw, err := json.Marshal(u.data)
 	u.mu.RUnlock()

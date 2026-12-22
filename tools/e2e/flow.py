@@ -280,6 +280,12 @@ vals=texts('.pk-feature .fx-kv-val'); check('时间戳转换', any(v.startswith(
 shot('feature-timestamp'); press('Escape'); wait(0.2)
 open_feature('regex'); fill('.pk-feature .fx-regex-bar input', r'\d+'); fill('.pk-feature textarea', 'a1 b22 c333'); wait(0.3)
 check('正则高亮匹配', js('document.querySelectorAll(".fx-mark").length')==3)
+check('没开全局匹配 g 时只标出第一处，和替换一致', click_text('.pk-feature .fx-regex-bar button', 'g') and wait_for('document.querySelectorAll(".fx-mark").length===1') and '第一处' in text_of('.pk-feature .fx-out-bar'), text_of('.pk-feature .fx-out-bar'))
+click_text('.pk-feature .fx-regex-bar button', 'g'); click_text('.pk-feature .fx-regex-bar button', 'u')
+fill('.pk-feature .fx-regex-bar input', '(?:)'); fill('.pk-feature textarea', 'a😀b'); wait(0.3)
+check('开了 u 时空匹配按整个字符前进，不把表情劈开', js('document.querySelectorAll(".fx-mark").length')==4 and '😀' in text_of('.pk-feature .fx-out-text'), (js('document.querySelectorAll(".fx-mark").length'), text_of('.pk-feature .fx-out-text')))
+fill('.pk-feature .fx-regex-bar input', '.'); fill('.pk-feature textarea', 'x'*600); wait(0.3)
+check('超过 500 处时说至少 500 处', '至少 500' in text_of('.pk-feature .fx-out-bar'), text_of('.pk-feature .fx-out-bar'))
 press('Escape'); wait(0.2)
 open_feature('jwt'); fill('.pk-feature textarea', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMiLCJleHAiOjEwMDAwMDAwMDB9.x'); wait(0.3)
 check('JWT 解码并提示已过期', '已过期' in js('document.querySelector(".fx-jwt")?.innerText||""'))
@@ -800,7 +806,7 @@ def open_tool(keyword, ready, timeout=10):
     typed(''); typed(keyword); press('Enter'); wait(0.8)
     return wait_for('!!window.__pluginEval', 5) and ewait_for(ready, timeout)
 
-edzip=os.path.join(EXT,'editors-1.2.0.zip')
+edzip=os.path.join(EXT,'editors-1.2.1.zip')
 info=js('mygo.call("Extensions.Install",%s)' % json.dumps(edzip)) if os.path.exists(edzip) else {}
 check('安装“写作与代码”扩展包（三个工具）', (info or {}).get('tools')==['Markdown 笔记','代码草稿','文本对比'], info or edzip)
 show(); typed('diff'); wait(0.4); r=rows(); check('主程序里已经没有这三个工具，装了扩展才有', r[:1]==['文本对比'], r[:3])

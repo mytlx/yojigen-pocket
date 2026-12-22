@@ -210,10 +210,10 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "extensions:mirror",
     section: "extensions",
     sectionTitle: "扩展",
-    title: "扩展下载源与 GitHub 加速镜像",
+    title: "GitHub 下载加速镜像与扩展下载源",
     arg: "source",
     selector: ".ct-ext-source",
-    keywords: ["mirror", "proxy", "gh-proxy", "github", "registry", "镜像源", "下载慢", "扩展源", "下载源"],
+    keywords: ["mirror", "proxy", "gh-proxy", "github", "registry", "镜像源", "下载慢", "扩展源", "下载源", "软件更新镜像", "应用更新"],
   },
 
   // --- 搜索来源 ---
@@ -409,6 +409,30 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
   },
 
   // --- 关于 ---
+  {
+    id: "about:update",
+    section: "about",
+    sectionTitle: "关于",
+    title: "软件更新与检查更新",
+    focusText: "软件更新",
+    keywords: ["update", "upgrade", "check update", "version", "检查更新", "在线更新", "版本更新", "升级", "更新日志"],
+  },
+  {
+    id: "about:auto-update",
+    section: "about",
+    sectionTitle: "关于",
+    title: "自动检查更新、检查频率与后台下载",
+    focusText: "自动检查更新",
+    keywords: ["auto update", "auto check", "interval", "自动检查", "自动下载", "静默更新", "检查频率"],
+  },
+  {
+    id: "about:channel",
+    section: "about",
+    sectionTitle: "关于",
+    title: "更新通道（稳定版 / 测试版 Beta）",
+    focusText: "更新通道",
+    keywords: ["channel", "beta", "prerelease", "stable", "测试版", "稳定版", "预览版", "更新通道"],
+  },
   {
     id: "about:info",
     section: "about",

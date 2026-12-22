@@ -445,3 +445,89 @@ func TestHomeForget(t *testing.T) {
 		t.Error("移除后首页上不该再有它")
 	}
 }
+
+type deletableProvider struct {
+	gone bool
+}
+
+func (p *deletableProvider) Info() Info { return Info{ID: "snip", Title: "片段"} }
+func (p *deletableProvider) Search(context.Context, *Request) []Item {
+	if p.gone {
+		return nil
+	}
+	return []Item{{ID: "snip:签名", Title: "签名", Source: "snip", Score: 1, Actions: []Action{{Type: ActionCopy, Text: "旧正文"}}}}
+}
+func (p *deletableProvider) Resolve(id string) (Item, bool) {
+	items := p.Search(context.Background(), nil)
+	for _, it := range items {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return Item{}, false
+}
+
+func homeBatch(e *Engine, t *testing.T) Batch {
+	t.Helper()
+	var last Batch
+	if err := e.Query(context.Background(), QueryRequest{}, func(b Batch) error { last = b; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return last
+}
+
+func findItem(b Batch, id string) *Item {
+	for i := range b.Items {
+		if b.Items[i].ID == id {
+			return &b.Items[i]
+		}
+	}
+	return nil
+}
+
+// 固定到首页的项：数据源找不到它（删掉了）就不再显示；刷新多少次动作数量都不变；来源停用后首页和范围搜索都看不到。
+func TestHomePinnedItemDeletedOrSourceOff(t *testing.T) {
+	snip := &deletableProvider{}
+	plain := &fakeProvider{id: "plain", items: []string{"plain item"}}
+	e, _, cfg := newEngine(t, snip, plain)
+	if got := titles(e, t, QueryRequest{Text: "plain"}); !slices.Contains(got, "plain item") {
+		t.Fatalf("先搜到它（进了结果缓存）：%v", got)
+	}
+	e.usage.TogglePin(store.Entry{ID: "snip:签名", Title: "签名", Source: "snip"})
+	e.usage.TogglePin(store.Entry{ID: "plain:plain item", Title: "plain item", Source: "plain"})
+
+	var counts []int
+	for range 4 {
+		b := homeBatch(e, t)
+		it := findItem(b, "plain:plain item")
+		if it == nil || findItem(b, "snip:签名") == nil {
+			t.Fatalf("两个固定项都应在首页：%v", b.Items)
+		}
+		counts = append(counts, len(it.Actions))
+	}
+	for _, n := range counts[1:] {
+		if n != counts[0] {
+			t.Fatalf("首页刷新时动作不能越叠越多：%v", counts)
+		}
+	}
+
+	snip.gone = true
+	if it := findItem(homeBatch(e, t), "snip:签名"); it != nil {
+		t.Fatalf("删掉的片段不该再出现在首页：%+v", it)
+	}
+
+	snip.gone = false
+	if err := cfg.Update(func(c *store.Config) {
+		m := c.Modules["snip"]
+		m.Enabled = false
+		c.Modules["snip"] = m
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if it := findItem(homeBatch(e, t), "snip:签名"); it != nil {
+		t.Fatalf("来源停用后固定项不该出现在首页：%+v", it)
+	}
+	if got := titles(e, t, QueryRequest{Scope: "snip", Text: ""}); len(got) != 0 {
+		t.Fatalf("来源停用后范围搜索也不该有结果：%v", got)
+	}
+}

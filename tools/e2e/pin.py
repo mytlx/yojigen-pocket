@@ -106,6 +106,11 @@ check('「设置 → 快捷键」里有窗口置顶这一行，去功能页改',
 msg=js('mygo.call("Pin.Save",%s)' % json.dumps(dict(cfg(), hotkey='Ctrl+Win+T')))
 check('改回默认快捷键', msg=='' and cfg().get('hotkey')=='Ctrl+Win+T')
 
+# 改完马上离开页面：防抖里还没存的那次修改也要存下去
+gone=js('''(async()=>{const el=(%s)?.querySelector(".fx-num input");if(!el)return "no-input";Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,"9");el.dispatchEvent(new Event("input",{bubbles:true}));document.querySelector(".pk-panel").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true,cancelable:true}));await new Promise(r=>setTimeout(r,80));return !document.querySelector(".fx-pin")})()''' % row('粗细'))
+check('改粗细后不到 250 毫秒就离开了置顶页', gone==True, gone)
+check('离开页面时把没存的修改补存了', saved('c.get("thickness")==9'), cfg())
+
 check('没有置顶的窗口时取消全部也不出错', js('mygo.call("Pin.UnpinAll").then(()=>1)')==1)
 check('置顶列表是空的', state().get('windows')==[], state().get('windows'))
 print('ALL OK' if not fails else 'FAILS: %s' % fails)

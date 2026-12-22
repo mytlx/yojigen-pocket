@@ -38,4 +38,19 @@ describe("buildAppReleaseNotes", () => {
     const out = buildAppReleaseNotes({ tag: "v0.2.1", prevTag: "v0.2.0", commits: [] });
     expect(out).toContain("常规版本发布与维护更新");
   });
+
+  test("prepends changelog heading when requested for mygo updater", () => {
+    const out = buildAppReleaseNotes({
+      tag: "v0.4.0",
+      prevTag: "v0.3.1",
+      commits: ["feat(updater): add app auto update"],
+      heading: "0.4.0",
+      extensions: [{ id: "editors", name: "写作与代码", version: "1.0.1", api: 1 }],
+    });
+    expect(out.startsWith("## 0.4.0\n\n")).toBe(true);
+    expect(out).toContain("### ✨ 新功能\n\n- **updater**：add app auto update");
+    // 「关于」页不渲染表格，在线更新的说明里不带扩展清单。
+    expect(out).not.toContain("配套扩展包");
+    expect(out).not.toContain("| --- |");
+  });
 });

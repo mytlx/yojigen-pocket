@@ -3,6 +3,8 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -125,5 +127,51 @@ func TestNaturalSort(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("自然排序不对:\n got=%v\nwant=%v", got, want)
 		}
+	}
+}
+
+// 保存用的临时文件每次都不一样：目录里原有的同名文件不受影响，两个窗口同时保存同一篇也不会失败。
+func TestWriteUsesPrivateTempFile(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	backup := filepath.Join(s.Dir, "note.md.tmp~")
+	if err := os.WriteFile(backup, []byte("backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write("note.md", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(backup); err != nil || string(b) != "backup" {
+		t.Fatalf("目录里原有的文件被动了：%q %v", b, err)
+	}
+
+	a, b := strings.Repeat("A", 1<<20), strings.Repeat("B", 1<<20)
+	var wg sync.WaitGroup
+	errs := make(chan error, 20)
+	for _, body := range []string{a, b} {
+		wg.Go(func() {
+			for range 10 {
+				if err := s.Write("note.md", body); err != nil {
+					errs <- err
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("同时保存失败：%v", err)
+	}
+	got, err := s.Read("note.md")
+	if err != nil || (got != a && got != b) {
+		t.Fatalf("最后的内容应是其中一份完整的：len=%d %v", len(got), err)
+	}
+	entries, _ := os.ReadDir(s.Dir)
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp~") && e.Name() != "note.md.tmp~" {
+			t.Errorf("留下了临时文件：%s", e.Name())
+		}
+	}
+	if _, err := s.CreateBinary("", "pic.png", []byte("png")); err != nil {
+		t.Fatal(err)
 	}
 }

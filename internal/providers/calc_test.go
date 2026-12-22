@@ -34,6 +34,24 @@ func TestEvaluate(t *testing.T) {
 		"255 to hex":   "0xff",
 		"5 to bin":     "0b101",
 		"1 斤 to g":     "500 g",
+		// 负数转进制：负号写在前缀前面
+		"-15 to hex": "-0xf",
+		"-5 to bin":  "-0b101",
+		"-8 to oct":  "-0o10",
+		"-15 to dec": "-15",
+		"1.5 to dec": "1.5",
+		// 百分号只作用于它前面那个数
+		"100/50%":    "200",
+		"100/(50%)":  "200",
+		"50%×2":      "1",
+		"50%*2":      "1",
+		"2^50%":      "1.4142135624",
+		"max(50%,2)": "2",
+		"10 % 3":     "1",
+		// 千分位
+		"1,000,000+1": "1000001",
+		"1,234.5":     "1234.5",
+		"max(1,2)":    "2",
 	}
 	for in, want := range cases {
 		got, err := Evaluate(in)
@@ -48,7 +66,8 @@ func TestEvaluate(t *testing.T) {
 }
 
 func TestEvaluateErrors(t *testing.T) {
-	for _, in := range []string{"1/0", "1+", "(1", "foo(1)", "1 2", "10%0", "sqrt(-1)"} {
+	for _, in := range []string{"1/0", "1+", "(1", "foo(1)", "1 2", "10%0", "sqrt(-1)",
+		"1,2+3", "1,0000", "1.5,000", "1.9 to hex", "0.5 to bin", "1e30 to hex"} {
 		if got, err := Evaluate(in); err == nil {
 			t.Errorf("%q 应报错，得到 %v", in, got)
 		}
@@ -104,5 +123,16 @@ func TestEvaluateLines(t *testing.T) {
 	// 出错的行不影响后面的行，也不计入合计。
 	if out := EvaluateLines([]string{"2", "x x", "3", "sum", "sum"}); out[3].Text != "5" || out[4].Text != "5" {
 		t.Errorf("合计应为 5（看合计的那一行自己不算进去），得到 %q / %q", out[3].Text, out[4].Text)
+	}
+}
+
+func TestNonDecimalNegativeShowsBases(t *testing.T) {
+	got, err := Evaluate("0x10-0x20")
+	if err != nil || len(got) != 3 || got[0].Text != "-16" || got[1].Text != "-0x10" || got[2].Text != "-0b10000" {
+		t.Errorf("%+v %v", got, err)
+	}
+	// 写出来的结果能原样再算回去。
+	if back, err := Evaluate(got[1].Text); err != nil || back[0].Text != "-16" {
+		t.Errorf("%q 再算一次：%+v %v", got[1].Text, back, err)
 	}
 }

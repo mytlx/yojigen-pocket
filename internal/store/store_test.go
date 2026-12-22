@@ -290,3 +290,104 @@ func TestPinConfig(t *testing.T) {
 		t.Errorf("不是 #rrggbb 的颜色改回跟随系统，粗细 0 回到默认：%+v", c.Pin)
 	}
 }
+
+func TestUpdateConfig(t *testing.T) {
+	// 旧配置里没有 update：默认开启每天一次检查，稳定版通道
+	c, err := ParseConfig([]byte(`{"hotkey":"Alt+Space"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Update; !u.AutoCheck || u.IntervalHours != 24 || u.AutoDownload || u.Channel != "stable" {
+		t.Errorf("默认更新配置不对：%+v", u)
+	}
+
+	// 显式关闭自动检查与设置测试通道应当保留；非法周期与通道应被规范化
+	c, err = ParseConfig([]byte(`{"update":{"autoCheck":false,"intervalHours":72,"autoDownload":true,"channel":"beta"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Update; u.AutoCheck || u.IntervalHours != 72 || !u.AutoDownload || u.Channel != "beta" {
+		t.Errorf("更新配置解析失败：%+v", u)
+	}
+
+	c, err = ParseConfig([]byte(`{"update":{"intervalHours":99,"channel":"nightly"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Update; !u.AutoCheck || u.IntervalHours != 24 || u.Channel != "stable" {
+		t.Errorf("越界更新配置应回到默认：%+v", u)
+	}
+}
+
+// 使用记录（含固定到首页的项）损坏时留备份，读不出来时不覆盖。
+func TestUsageBrokenFileKept(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "usage.json")
+	original := `{"entries":{"a":`
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := NewUsage(path)
+	backups, _ := filepath.Glob(path + ".broken-*")
+	if len(backups) != 1 {
+		t.Fatalf("应留一份备份：%v", backups)
+	}
+	if data, _ := os.ReadFile(backups[0]); string(data) != original {
+		t.Fatalf("备份内容变了：%q", data)
+	}
+	if err := u.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	bad := filepath.Join(dir, "unreadable.json")
+	if err := os.MkdirAll(filepath.Join(bad, "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewUsage(bad).Flush(); err == nil {
+		t.Fatal("读不出来的使用记录不该被写回")
+	}
+	if _, err := os.Stat(filepath.Join(bad, "keep")); err != nil {
+		t.Fatalf("原来的东西被动了：%v", err)
+	}
+}
+
+// 几处同时改配置的不同字段，每一处都要留下来。
+func TestConfigConcurrentUpdatesKeepAll(t *testing.T) {
+	s := NewConfigStore(filepath.Join(t.TempDir(), "config.json"))
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Update(func(c *Config) {
+			close(started)
+			<-release // 停在中间：别的更新在这时保存
+			c.MaxResults = 42
+		})
+	}()
+	<-started
+	second := make(chan error, 1)
+	go func() { second <- s.Update(func(c *Config) { c.HotkeysOff = true }) }()
+	// 给第二处一点时间：不排队的话它会在第一处中途保存完，随后被第一处改回去。
+	secondDone := false
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondDone = true
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !secondDone {
+		if err := <-second; err != nil {
+			t.Fatal(err)
+		}
+	}
+	reread := NewConfigStore(s.path).Get()
+	if reread.MaxResults != 42 || !reread.HotkeysOff {
+		t.Fatalf("两处修改都应保存下来：MaxResults=%d HotkeysOff=%v", reread.MaxResults, reread.HotkeysOff)
+	}
+}

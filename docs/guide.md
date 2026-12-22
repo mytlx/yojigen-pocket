@@ -4,7 +4,7 @@
 
 一个类似 uTools 的桌面启动器：按一个快捷键，敲几个字母，打开应用、找文件、算数、翻剪贴板、跑你自己的脚本。支持 macOS 和 Windows。
 
-后端用 Go，界面是网页（系统自带的 WebView），基于 [mygo](https://github.com/egoist/mygo) 构建。程序约 30 MB，安装包约 8 MB；macOS 分 Apple 芯片和 Intel 两个包。不需要账号；除了你自己配置的翻译、识别接口和主动下载的词库、扩展，不会联网；所有配置都是普通文件。
+后端用 Go，界面是网页（系统自带的 WebView），基于 [mygo](https://github.com/egoist/mygo) 构建。程序约 30 MB，安装包约 8 MB；macOS 分 Apple 芯片和 Intel 两个包。不需要账号；除了自动检查软件更新（可在「设置 → 关于」关闭）、你自己配置的翻译和识别接口，以及主动下载的词库和扩展，不会联网；所有配置都是普通文件。
 
 ## 用起来
 
@@ -428,6 +428,14 @@ yojigen-pocket://run/<命令 ID>      执行命令
 - 打开「保存到日志文件」后同时写进 `logs/app.log`，满 2 MB 轮转成 `app.log.1`、`app.log.2`；重启后列表会接上之前的记录
 - 「详细日志」额外记录调试信息，例如读选中文字用的是哪种方式、执行了哪个动作；只记字数和耗时，不记你选中或输入的内容
 
+### 软件更新
+
+主程序支持应用内在线更新：
+
+- **检查与通知**：默认开启自动检查更新（每 24 小时一次），发现新版本时在「设置 → 关于」侧栏显示角标、更新托盘菜单并发送一次通知；也可以随时在「设置 → 关于」、托盘菜单「检查更新…」或搜索框输入「检查更新」手动检查，或忽略特定版本。
+- **增量下载与签名校验**：正式发布包附带 Ed25519 签名与最近几版的增量补丁（bsdiff），更新前强制校验签名并在安装目录（Windows 默认 `%LOCALAPPDATA%\Programs`、macOS `.app`）原地替换，重启后生效。只读安装目录会自动降级为仅检查并跳转发布页手动下载。
+- **更新设置**：在「设置 → 关于」中可以开关自动检查、调整检查周期（每天 / 每 3 天 / 每周）、开启后台静默下载（下次启动生效）、切换「稳定版 / 测试版」通道，以及前往「设置 → 扩展 → 下载源」配置与扩展、词库共用的 GitHub 加速镜像（失败自动回退直连）。
+
 ### 隐私
 
 剪贴板历史以明文保存在 `data/` 下，只留在本机。带「不要记录」标记的内容（密码管理器复制的密码）不入库，`clipboard.ignoreApps` 里的应用复制的内容也不记录，这个模块可以在设置里整个关掉。
@@ -468,7 +476,7 @@ bun run build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64
 bun run build:ext
 ```
 
-推送 `v*` 标签时，`.github/workflows/build.yml` 会在 CI 上测试并打包，按提交记录自动分类生成 Release Notes，并将安装包和扩展包一起发到 Release，同时更新在线扩展索引 `extensions.json`。如需单独发布某个扩展，推送 `ext-<id>-v<版本>` 标签或在 GitHub Actions 运行 `Release Extension`（由 `.github/workflows/release-extension.yml` 触发并自动提取 `changelog`）。
+推送 `v*` 标签时，`.github/workflows/build.yml` 会在 CI 上测试并打包，按提交记录自动分类生成 Release Notes（同时写入主程序更新日志），构建签名更新包、增量补丁和各平台 `update-<target>.json` 清单，并将安装包和扩展包一起发到 Release，同时更新在线扩展索引 `extensions.json`。如需单独发布某个扩展，推送 `ext-<id>-v<版本>` 标签或在 GitHub Actions 运行 `Release Extension`（由 `.github/workflows/release-extension.yml` 触发并自动提取 `changelog`）。
 
 端到端测试会启动一个真实的应用（只在 macOS 上跑过），用临时目录和测试热键，不影响你的配置，但主窗口会出现在屏幕上，运行期间剪贴板也会被覆盖：
 
@@ -501,10 +509,12 @@ internal/dict        离线词典：下载、整理成按词查的文件、查�
 internal/ocr         文字识别：macOS Vision、Windows.Media.Ocr、大模型
 internal/reminders   替扩展保管定时提醒，到点通知
 internal/reader      摸鱼阅读的书库：txt / epub 导入、章节、进度
+internal/updater     主程序更新源（GitHub / 加速镜像回退）与检查调度、状态持久化
 internal/workspace   限定在一个目录里的文件库（扩展的文件接口用它）
 internal/runner      运行和格式化代码（扩展的 runner 接口）
 auto.go              连点器和键盘宏的执行引擎
 pin.go               窗口置顶的快捷键、设置和页面服务（置顶和边框在 internal/platform/pin_windows.go）
+updater.go           主程序在线更新服务、自动检查调度与托盘/通知集成
 plugins_app.go       扩展的宿主接口、悬浮窗、安装和卸载
 plugins_backend.go   扩展自带的外部进程：启动、通信、空闲回收
 extensions/          官方扩展包的源码：editors（笔记、草稿、对比）、pet（桌面宠物）、todo（待办清单）、sdk（接口类型）

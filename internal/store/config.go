@@ -169,6 +169,14 @@ type PluginsConfig struct {
 	MirrorURL   string `json:"mirrorUrl"`   // 可选 GitHub 下载加速镜像前缀，支持 {url} 占位符
 }
 
+// UpdateConfig 是主程序版本更新设置。
+type UpdateConfig struct {
+	AutoCheck     bool   `json:"autoCheck"`     // 启动后及定期自动检查新版本（默认开启）
+	IntervalHours int    `json:"intervalHours"` // 自动检查间隔小时数：6 | 24 | 72 | 168（默认 24）
+	AutoDownload  bool   `json:"autoDownload"`  // 后台自动下载并安装更新，下次启动时生效
+	Channel       string `json:"channel"`       // 更新通道：stable | beta（默认 stable）
+}
+
 // LLMConfig 是一个大模型接口的设置。密钥不写在这里，存在系统的凭据管理器里。
 type LLMConfig struct {
 	BaseURL string `json:"baseUrl,omitempty"`
@@ -344,6 +352,7 @@ type Config struct {
 	URIAllowlist    []string            `json:"uriAllowlist"` // 允许通过 URI 直接执行的命令 ID
 	Keys            Keys                `json:"keys"`
 	Plugins         PluginsConfig       `json:"plugins"`
+	Update          UpdateConfig        `json:"update"`
 	DisabledPlugins []string            `json:"disabledPlugins"` // 停用的扩展：不加载、不占快捷键、窗口和后端进程都关掉
 	DetachOnHotkey  map[string]bool     `json:"detachOnHotkey"`  // 这些命令按直达热键时直接以独立窗口打开
 	HotkeyInput     map[string]string   `json:"hotkeyInput"`     // 这些命令按直达热键时带入的内容：selection（默认）| clipboard | both | none
@@ -418,6 +427,7 @@ func DefaultConfig() *Config {
 		Interpreters:    map[string]string{},
 		URIAllowlist:    []string{},
 		Keys:            Keys{Detach: "CmdOrCtrl+D"},
+		Update:          UpdateConfig{AutoCheck: true, IntervalHours: 24, AutoDownload: false, Channel: "stable"},
 		DisabledPlugins: []string{},
 		DetachOnHotkey:  map[string]bool{},
 		HotkeyInput:     map[string]string{},
@@ -571,6 +581,14 @@ func (c *Config) Normalize() {
 		c.HotkeyInput = map[string]string{}
 	}
 	c.Pin.Normalize()
+	switch c.Update.IntervalHours {
+	case 6, 24, 72, 168:
+	default:
+		c.Update.IntervalHours = d.Update.IntervalHours
+	}
+	if c.Update.Channel != "beta" {
+		c.Update.Channel = "stable"
+	}
 	for id, mode := range c.HotkeyInput {
 		switch mode {
 		case "clipboard", "both", "none":
@@ -753,7 +771,10 @@ func describeJSONError(data []byte, err error) error {
 
 // ConfigStore 持有当前生效的配置。配置写错时保留上一份有效配置，并记录错误。
 type ConfigStore struct {
-	mu      sync.RWMutex
+	mu sync.RWMutex
+	// writeMu 让每次写配置（包括 Update 的「读取、修改、保存」整个过程）排队进行。
+	// 只锁单次读写不够：两个 Update 同时读到旧配置，各改一处，后保存的会把先保存的那处改回去。
+	writeMu sync.Mutex
 	path    string
 	cfg     *Config
 	loadErr string
@@ -808,6 +829,12 @@ func (s *ConfigStore) Reload() bool {
 
 // Save 校验并写入配置。
 func (s *ConfigStore) Save(c *Config) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.save(c)
+}
+
+func (s *ConfigStore) save(c *Config) error {
 	c.Normalize()
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
@@ -823,8 +850,10 @@ func (s *ConfigStore) Save(c *Config) error {
 	return nil
 }
 
-// Update 在当前配置的副本上修改并保存。
+// Update 在当前配置的副本上修改并保存。几处同时 Update 时依次进行，后一个在前一个保存的结果上改。
 func (s *ConfigStore) Update(fn func(*Config)) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	data, err := json.Marshal(s.Get())
 	if err != nil {
 		return err
@@ -834,5 +863,5 @@ func (s *ConfigStore) Update(fn func(*Config)) error {
 		return err
 	}
 	fn(c)
-	return s.Save(c)
+	return s.save(c)
 }

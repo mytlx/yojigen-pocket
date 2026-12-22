@@ -47,6 +47,7 @@ func main() {
 	mygo.Bind(&Auto{a: a})
 	mygo.Bind(&Pin{a: a})
 	mygo.Bind(&Extensions{a: a})
+	mygo.Bind(&Updater{a: a})
 	if bindExtra != nil {
 		bindExtra(a)
 	}

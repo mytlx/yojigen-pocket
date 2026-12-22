@@ -1324,3 +1324,90 @@ button.st-kbd-link:hover {
   font-size: 12.5px;
   color: var(--text-2);
 }
+
+/* --- 关于：软件更新 --- */
+.st-update-box {
+  border-bottom: 0.5px solid var(--line);
+}
+.st-update-box > .st-row {
+  border-bottom: 0;
+}
+.st-update-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sel-fill);
+  box-shadow: inset 0 0 0 0.5px var(--sel-rim);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+:root[data-theme="dark"] .st-update-tag {
+  color: color-mix(in srgb, var(--accent) 65%, #fff);
+}
+.st-update-tag.is-muted {
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  color: var(--text-2);
+}
+.st-update-notes-wrap {
+  padding: 0 14px 12px;
+}
+.st-update-notes {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text);
+}
+.st-update-notes h1,
+.st-update-notes h2,
+.st-update-notes h3,
+.st-update-notes h4 {
+  margin: 8px 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.st-update-notes > :first-child {
+  margin-top: 0;
+}
+.st-update-notes > :last-child {
+  margin-bottom: 0;
+}
+.st-update-notes ul,
+.st-update-notes ol {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.st-update-notes p {
+  margin: 4px 0;
+}
+.st-update-notes code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.14);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.st-update-notes a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.st-update-notes a:hover {
+  text-decoration: underline;
+}
+.st-update-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b45309;
+}
+:root[data-theme="dark"] .st-update-hint {
+  color: #fbbf24;
+}

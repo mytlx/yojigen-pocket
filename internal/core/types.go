@@ -88,6 +88,11 @@ type Item struct {
 	Dedup  string  `json:"-"`                  // 去重键，例如文件路径
 	Ephem  bool    `json:"-"`                  // 临时结果：不记录使用，不能置顶
 	Bottom bool    `json:"fallback,omitempty"` // 兜底结果：总在最后
+
+	// decorated 表示已经补过通用动作，baseActions 是补之前数据源给的动作。
+	// 再补一次时从 baseActions 重来，不会一层层叠上去（首页刷新时会对缓存的结果再补一次）。
+	decorated   bool
+	baseActions []Action
 }
 
 // View 是结果的展示方式。
