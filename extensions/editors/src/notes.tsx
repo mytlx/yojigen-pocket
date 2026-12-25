@@ -41,6 +41,7 @@ import {
   X,
 } from "lucide-preact";
 import { editorClipboard, isImageFile, isMarkdownFile, Notes, openExternal, type FeatureProps, type FsChange, type Node } from "./host";
+import { removeWorkspaceDocs, syncWorkspaceIndex, upsertWorkspaceDoc } from "./searchIndex";
 import { CodeEditor, linkOpener } from "./code/editor";
 import { Btn, Empty, Seg } from "../../../src/features/ui";
 import { applySourceFormat, applySourceParagraph, buildSourceInsert, type BlockKind } from "./notes/blockops";
@@ -360,7 +361,7 @@ function fingerprint(text: string) {
 }
 
 /** Markdown 笔记：左边是文件夹和笔记，右边编辑。笔记就是用户目录 notes 里的 .md 文件。 */
-export function NotesTool({ input, ctx }: FeatureProps) {
+export function NotesTool({ input, args, ctx }: FeatureProps) {
   const [rawTree, setTree] = useState<Node[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [path, setPath] = useState("");
@@ -465,6 +466,7 @@ export function NotesTool({ input, ctx }: FeatureProps) {
           setDirty(false);
           setSaved(formatTime(new Date(), "HH:mm"));
         }
+        void upsertWorkspaceDoc("notes", s.path, s.content);
         return true;
       },
       (e: Error) => {
@@ -606,8 +608,11 @@ export function NotesTool({ input, ctx }: FeatureProps) {
       const list = t ?? [];
       setTree(list);
       setLoaded(true);
+      void syncWorkspaceIndex("notes", list, Notes.read);
       const mdFiles = flatten(list).filter((n) => !n.isDir && isMarkdownFile(n.name));
-      if (input.trim()) void importText(input, mdFiles);
+      const targetPath = args?.path;
+      if (targetPath && mdFiles.some((f) => f.path === targetPath)) void openNote(targetPath);
+      else if (input.trim()) void importText(input, mdFiles);
       else {
         const first = mdFiles.find((f) => f.path === (last ?? "")) ?? [...mdFiles].sort((a, b) => b.modified - a.modified)[0];
         if (first) void openNote(first.path);
@@ -624,15 +629,20 @@ export function NotesTool({ input, ctx }: FeatureProps) {
     };
   }, []);
 
-  // 窗口开着的时候又带着内容被叫到。
+  // 窗口开着的时候又带着内容或指定笔记路径被叫到。
   const firstInput = useRef(true);
   useEffect(() => {
     if (firstInput.current) {
       firstInput.current = false;
       return;
     }
+    if (args?.path) {
+      const target = all.find((n) => !n.isDir && n.path === args.path);
+      if (target) void openNote(target.path);
+      return;
+    }
     if (input.trim()) void importText(input, all.filter((n) => !n.isDir && isMarkdownFile(n.name)));
-  }, [input]);
+  }, [input, args?.path, args?._ts]);
 
   // 同一篇笔记可能同时开在主窗口和独立窗口里。别处改了文件，这边跟着变，不会各改各的。
   useEffect(() => {
@@ -654,7 +664,20 @@ export function NotesTool({ input, ctx }: FeatureProps) {
         return;
       }
       clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => void refresh(), 120);
+      refreshTimer = setTimeout(() => {
+        void Notes.tree().then((t) => {
+          const list = t ?? [];
+          setTree(list);
+          const valid = new Set(flatten(list).map((n) => n.path));
+          setSelected((sel) => sel.filter((p) => valid.has(p)));
+          void syncWorkspaceIndex("notes", list, Notes.read);
+        });
+      }, 120);
+      if (ev.op === "delete") {
+        void removeWorkspaceDocs("notes", [ev.path]);
+      } else if (ev.op === "rename" && ev.to) {
+        void removeWorkspaceDocs("notes", [ev.path]);
+      }
       const inside = s.path === ev.path || s.path.startsWith(ev.path + "/");
       if (!inside) return;
       if (ev.op === "rename" && ev.to) {

@@ -112,15 +112,22 @@ export function App({ ctx }: { ctx: PocketContext }) {
   const envRef = useRef(env);
   envRef.current = env;
 
-  // 从搜索框带着文字进来：填进添加框。从提醒的通知点进来：打开那个任务。
+  // 从搜索框带着文字进来：填进添加框。从提醒通知或主搜索结果点进来：打开那个任务。
   const ready = store.ready && !!layout;
   useEffect(() => {
     if (!ready) return;
-    const id = ctx.args.reminder?.split("~")[0];
+    const reminderId = ctx.args.reminder?.split("~")[0];
+    const taskId = ctx.args.task;
     if (ctx.args.reminder !== undefined) {
-      const t = store.state.tasks.find((x) => x.id === id && !x.deleted);
+      const t = store.state.tasks.find((x) => x.id === reminderId && !x.deleted);
       env.go(t && !(t.due && t.due <= today) ? (t.list ? `list:${t.list}` : "inbox") : "today");
       if (t) setSelected([t.id]);
+    } else if (taskId) {
+      const t = store.state.tasks.find((x) => x.id === taskId && !x.deleted);
+      if (t) {
+        env.go(t.done ? "done" : t.due && t.due <= today ? "today" : t.list ? `list:${t.list}` : "inbox");
+        setSelected([t.id]);
+      }
     } else if (ctx.input.trim()) {
       if (["done", "trash", "calendar", "matrix"].includes(view)) env.go("inbox");
       setQuery("");

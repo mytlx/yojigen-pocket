@@ -56,6 +56,31 @@ export interface Reminder {
   body?: string;
 }
 
+export interface SearchAction {
+  type: "openTool" | "copy" | "paste" | "open" | "notify";
+  title?: string;
+  tool?: string;
+  args?: Record<string, string>;
+  text?: string;
+  target?: string;
+  shortcut?: string;
+  keepOpen?: boolean;
+}
+
+export interface SearchDoc {
+  id: string;
+  title: string;
+  subtitle?: string;
+  keywords?: string[];
+  body?: string;
+  icon?: string;
+  preview?: { type: "text" | "code" | "image"; text?: string; url?: string; info?: string };
+  tool?: string;
+  args?: Record<string, string>;
+  actions?: SearchAction[];
+  updatedAt?: number;
+}
+
 export interface FetchResult {
   status: number;
   ok: boolean;
@@ -134,6 +159,16 @@ export interface Pocket {
    * set 每次给出全部提醒，换掉之前登记的；点通知会打开登记它的工具，args.reminder 是那条的 id。
    */
   reminders?: { set(list: Reminder[]): Promise<void>; list(): Promise<Reminder[]> };
+  /**
+   * 静态搜索索引（API 4，要声明 permissions.search 与 plugin.json 的 search）：
+   * 交给宿主保管后，工具关着、应用重启过也能在主搜索框里毫秒级检索。
+   */
+  search?: {
+    replace(scope: string, docs: SearchDoc[]): Promise<void>;
+    upsert(scope: string, docs: SearchDoc[]): Promise<void>;
+    remove(scope: string, ids: string[]): Promise<void>;
+    clear(scope: string): Promise<void>;
+  };
   /** 点对点直传（需声明 permissions.peer）。 */
   peer?: {
     status(): Promise<unknown>;

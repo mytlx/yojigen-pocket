@@ -381,15 +381,17 @@ func DefaultModules() map[string]Module {
 		"self":      {Enabled: true, Global: true, Weight: 1, Prefix: "pocket"},
 		"calc":      {Enabled: true, Global: true, Weight: 1, Prefix: "="},
 		"tools":     {Enabled: true, Global: true, Weight: 0.95},
-		"snippets":  {Enabled: true, Global: true, Weight: 0.9, Prefix: "sn"},
-		"clipboard": {Enabled: true, Global: false, Weight: 1, Prefix: "cb"},
-		"files":     {Enabled: true, Global: true, Weight: 0.7, Prefix: "f"},
-		"paths":     {Enabled: true, Global: true, Weight: 1},
-		"shell":     {Enabled: true, Global: false, Weight: 1, Prefix: ">"},
-		"features":  {Enabled: true, Global: true, Weight: 1.05},
-		"windows":   {Enabled: true, Global: true, Weight: 1.1},
-		"web":       {Enabled: true, Global: true, Weight: 0.5, Prefix: "?"},
-		"wintools":  {Enabled: true, Global: true, Weight: 1},
+		"snippets":      {Enabled: true, Global: true, Weight: 0.9, Prefix: "sn"},
+		"clipboard":     {Enabled: true, Global: false, Weight: 1, Prefix: "cb"},
+		"knowledge":     {Enabled: true, Global: false, Weight: 1, Prefix: "? ？"},
+		"files":         {Enabled: true, Global: true, Weight: 0.7, Prefix: "f"},
+		"paths":         {Enabled: true, Global: true, Weight: 1},
+		"shell":         {Enabled: true, Global: false, Weight: 1, Prefix: ">"},
+		"features":      {Enabled: true, Global: true, Weight: 1.05},
+		"windows":       {Enabled: true, Global: true, Weight: 1.1},
+		"web":           {Enabled: true, Global: true, Weight: 0.5, Prefix: ""},
+		"plugin-search": {Enabled: true, Global: true, Weight: 1},
+		"wintools":      {Enabled: true, Global: true, Weight: 1},
 	}
 }
 
@@ -750,6 +752,13 @@ func ParseConfig(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("modules.%s: %w", id, err)
 		}
 		modules[id] = m
+	}
+	// 老配置升级：新增 knowledge（默认前缀 ? ？）时，若旧配置的 web 仍占着默认 "?" 则释放给 knowledge。
+	if _, hasKnowledge := raw.Modules["knowledge"]; !hasKnowledge {
+		if web, ok := modules["web"]; ok && strings.TrimSpace(web.Prefix) == "?" {
+			web.Prefix = ""
+			modules["web"] = web
+		}
 	}
 	c.Modules = modules
 	c.Normalize()

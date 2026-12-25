@@ -1,0 +1,62 @@
+{
+  "id": "dev-radar",
+  "name": "开发者雷达",
+  "version": "1.0.0",
+  "api": 4,
+  "description": "监听端口查询与一键结束进程、~/.ssh/config 主机直连、本地 Git 项目快速打开",
+  "icon": "svg:activity",
+  "tools": [
+    {
+      "id": "radar",
+      "title": "开发者雷达",
+      "description": "监听端口、SSH 主机与本地 Git 项目",
+      "icon": "svg:activity",
+      "category": "开发工具",
+      "keywords": ["radar", "dev", "port", "ssh", "repo", "端口", "雷达"],
+      "entry": "index.html",
+      "width": 920,
+      "height": 560
+    }
+  ],
+  "search": [
+    {
+      "id": "ports",
+      "title": "监听端口",
+      "icon": "svg:network",
+      "placeholder": "输入端口号或进程名…",
+      "mode": "backend",
+      "tool": "radar",
+      "prefixes": ["port", "dk"],
+      "delay": 120
+    },
+    {
+      "id": "ssh",
+      "title": "SSH 主机",
+      "icon": "svg:terminal",
+      "placeholder": "搜索 ~/.ssh/config 主机…",
+      "mode": "backend",
+      "prefixes": ["ssh"],
+      "delay": 120
+    },
+    {
+      "id": "repos",
+      "title": "本地项目",
+      "icon": "svg:folder",
+      "placeholder": "搜索本地 Git 仓库…",
+      "mode": "backend",
+      "prefixes": ["repo", "proj"],
+      "delay": 120
+    }
+  ],
+  "permissions": { "search": true },
+  "backend": {
+    "mode": "on-demand",
+    "idle": 300,
+    "commands": {
+      "windows/amd64": ["bin/dev-radar-windows-amd64.exe"],
+      "windows/arm64": ["bin/dev-radar-windows-arm64.exe"],
+      "darwin/arm64": ["bin/dev-radar-darwin-arm64"],
+      "darwin/amd64": ["bin/dev-radar-darwin-amd64"]
+    }
+  }
+}

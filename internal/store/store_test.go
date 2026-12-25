@@ -319,6 +319,29 @@ func TestUpdateConfig(t *testing.T) {
 	}
 }
 
+func TestKnowledgePrefixMigration(t *testing.T) {
+	// 老配置：没有 knowledge，且 web 仍占着默认 "?" -> 自动释放给 knowledge
+	oldCfg, err := ParseConfig([]byte(`{"modules":{"web":{"enabled":true,"global":true,"weight":0.5,"prefix":"?"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldCfg.Modules["web"].Prefix != "" {
+		t.Errorf("老配置升级时 web 默认 '?' 应被清空，实际 %q", oldCfg.Modules["web"].Prefix)
+	}
+	if oldCfg.Modules["knowledge"].Prefix != "? ？" {
+		t.Errorf("knowledge 默认前缀应为 '? ？'，实际 %q", oldCfg.Modules["knowledge"].Prefix)
+	}
+
+	// 新配置（已包含 knowledge）：即使用户手动把 web 改回 "?" 也不覆盖
+	newCfg, err := ParseConfig([]byte(`{"modules":{"knowledge":{"enabled":true,"global":false,"weight":1,"prefix":"k"},"web":{"enabled":true,"global":true,"weight":0.5,"prefix":"?"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newCfg.Modules["web"].Prefix != "?" {
+		t.Errorf("包含 knowledge 的配置不应覆盖用户自定义的 web 前缀，实际 %q", newCfg.Modules["web"].Prefix)
+	}
+}
+
 // 使用记录（含固定到首页的项）损坏时留备份，读不出来时不覆盖。
 func TestUsageBrokenFileKept(t *testing.T) {
 	dir := t.TempDir()

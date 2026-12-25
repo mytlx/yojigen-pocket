@@ -21,6 +21,7 @@ import (
 	"yojigen-pocket/internal/dict"
 	"yojigen-pocket/internal/hosts"
 	"yojigen-pocket/internal/platform"
+	"yojigen-pocket/internal/pluginsearch"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/reader"
 	"yojigen-pocket/internal/reminders"
@@ -47,10 +48,12 @@ type App struct {
 
 	apps      *providers.Apps
 	clipboard *providers.Clipboard
-	snippets  *providers.Snippets
-	commands  *providers.Scripts
-	plugins   *providers.Plugins
-	files     *providers.Files
+	snippets            *providers.Snippets
+	commands            *providers.Scripts
+	plugins             *providers.Plugins
+	knowledge           *providers.Knowledge
+	pluginBackendSearch *providers.PluginBackendSearch
+	files               *providers.Files
 
 	panel    *mygo.Window
 	settings *mygo.Window
@@ -76,6 +79,7 @@ type App struct {
 	auto              *autoEngine
 	pluginHost        *pluginHost
 	reminders         *reminders.Scheduler
+	pluginSearch      *pluginsearch.Store
 	media             *mediaServer
 	calcHistory       *calcHistory
 	wintools          *providers.WinTools
@@ -247,6 +251,7 @@ func (a *App) buildEngine(ctx context.Context) {
 	a.commands.Reload()
 
 	a.pluginHost = newPluginHost(a)
+	a.startPluginSearch()
 	a.plugins = &providers.Plugins{
 		Dir: a.paths.Plugins, URL: a.pluginURL,
 		Disabled:  func(id string) bool { return slices.Contains(a.config.Get().DisabledPlugins, id) },
@@ -255,9 +260,22 @@ func (a *App) buildEngine(ctx context.Context) {
 			_, err := a.detach(detachRequestFor(v))
 			return err
 		},
+		Index:    a.pluginSearch,
+		OpenTool: a.openPluginTool,
 	}
 	a.plugins.Custom = a.customKeywords
 	a.plugins.Reload()
+	a.knowledge = &providers.Knowledge{
+		Snippets:  a.snippets,
+		Clipboard: a.clipboard,
+		Plugins:   a.plugins,
+	}
+	a.pluginBackendSearch = &providers.PluginBackendSearch{
+		Plugins:    a.plugins,
+		CallSearch: a.pluginHost.backendSearch,
+		CallAction: a.pluginHost.backendAction,
+		OpenTool:   a.openPluginTool,
+	}
 
 	a.files = &providers.Files{Config: get}
 	a.auto = newAutoEngine(filepath.Join(a.paths.Data, "auto.json"))
@@ -293,12 +311,14 @@ func (a *App) buildEngine(ctx context.Context) {
 		windows,
 		a.commands,
 		a.plugins,
+		a.pluginBackendSearch,
 		a.system,
 		a.self,
 		providers.Calc{Record: a.calcHistory.add},
 		providers.NewTools(),
 		a.snippets,
 		a.clipboard,
+		a.knowledge,
 		a.files,
 		providers.Paths{},
 		providers.Shell{},

@@ -378,6 +378,7 @@ var moduleDescriptions = map[string]string{
 	"tools":     "Base64、URL、JSON、哈希、UUID、时间戳……",
 	"snippets":  "常用文字模板，回车粘贴到当前窗口",
 	"clipboard": "记录复制过的文字、图片和文件",
+	"knowledge": "聚合搜索笔记、代码草稿、待办、文本片段与剪贴板（默认前缀 ? 或 ？）",
 	"files":     fileModuleDescription(),
 	"paths":     "以 / 或 ~ 或盘符开头时逐级浏览文件夹",
 	"shell":     "运行一行命令，输出显示在窗口里",

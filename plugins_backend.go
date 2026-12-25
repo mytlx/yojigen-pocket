@@ -60,14 +60,18 @@ type backendProc struct {
 	dead    bool
 }
 
-// backendCommand 找出这个系统上的启动命令。第一个词在扩展目录里有就用那个文件，否则当成 PATH 里的程序。
+// backendCommand 找出这个系统上的启动命令。优先按 GOOS/GOARCH 查找，再按 GOOS，最后回退到 command。
+// 第一个词在扩展目录里有就用那个文件，否则当成 PATH 里的程序。
 func backendCommand(dir string, b *providers.BackendDef) ([]string, error) {
-	cmd := b.Commands[runtime.GOOS]
+	cmd := b.Commands[runtime.GOOS+"/"+runtime.GOARCH]
+	if len(cmd) == 0 {
+		cmd = b.Commands[runtime.GOOS]
+	}
 	if len(cmd) == 0 {
 		cmd = b.Command
 	}
 	if len(cmd) == 0 {
-		return nil, fmt.Errorf("这个扩展没有提供 %s 上的后端程序", runtime.GOOS)
+		return nil, fmt.Errorf("这个扩展没有提供 %s/%s 上的后端程序", runtime.GOOS, runtime.GOARCH)
 	}
 	out := append([]string{}, cmd...)
 	local := filepath.Join(dir, filepath.FromSlash(out[0]))
@@ -294,6 +298,28 @@ func (h *pluginHost) getOrSpawnOnDemand(ctx context.Context, id, dir string, b *
 
 // backendCall 调扩展的后端程序。
 func (h *pluginHost) backendCall(ctx context.Context, id, dir string, m providers.Manifest, method string, params []any) (any, error) {
+	return h.backendCallWithTimeout(ctx, id, dir, m, method, params, 2*time.Minute)
+}
+
+// backendSearch 供主搜索框实时查询扩展后端（短超时 3s）。
+func (h *pluginHost) backendSearch(ctx context.Context, id, method string, params []any) (any, error) {
+	m, dir, ok := h.a.plugins.ManifestOf(id)
+	if !ok {
+		return nil, errors.New("扩展已停用或卸载")
+	}
+	return h.backendCallWithTimeout(ctx, id, dir, m, method, params, 3*time.Second)
+}
+
+// backendAction 供主搜索框执行扩展后端自定义动作（超时 30s）。
+func (h *pluginHost) backendAction(ctx context.Context, id, method string, params []any) (any, error) {
+	m, dir, ok := h.a.plugins.ManifestOf(id)
+	if !ok {
+		return nil, errors.New("扩展已停用或卸载")
+	}
+	return h.backendCallWithTimeout(ctx, id, dir, m, method, params, 30*time.Second)
+}
+
+func (h *pluginHost) backendCallWithTimeout(ctx context.Context, id, dir string, m providers.Manifest, method string, params []any, timeout time.Duration) (any, error) {
 	b := m.Backend
 	if b == nil {
 		return nil, errors.New("这个扩展没有后端程序")
@@ -301,7 +327,7 @@ func (h *pluginHost) backendCall(ctx context.Context, id, dir string, m provider
 	if method == "" {
 		return nil, errors.New("没有指定要调用的方法")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	if b.Mode == "oneshot" {

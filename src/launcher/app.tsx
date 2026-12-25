@@ -9,6 +9,7 @@ import { applyAppearance, applyUserStyles, keyLabel } from "../shared/theme";
 import { ActionPanel } from "./actions";
 import { ResizeEdges } from "./edges";
 import { Results, Home } from "./results";
+import { resolveBatchSelection } from "./selection";
 import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
 import { formatAccelerator } from "../shared/theme";
@@ -74,6 +75,8 @@ export function App() {
   const selectedId = useRef<string | null>(null);
   const userMoved = useRef(false);
   const composing = useRef(false);
+  const batchItemsRef = useRef<Item[]>([]);
+  batchItemsRef.current = batch.items;
   const latest = useRef({ text, scope });
   latest.current = { text, scope };
   const latestView = useRef<ActiveView | null>(null);
@@ -106,19 +109,17 @@ export function App() {
         setBusy(false);
       }
       const list = hooks.results(b.items ?? [], { text: queryText, scope: queryScope?.id ?? "" });
-      setBatch((prev) => {
-        // 作用域里的脚本结果晚到：等到有内容再换，不闪空白。
-        if (!b.done && list.length === 0 && prev.items.length > 0 && queryScope) return prev;
-        return { ...b, items: list };
+      // 作用域里的脚本结果晚到：等到有内容再换，不闪空白，也不覆盖当前选中。
+      if (!b.done && list.length === 0 && batchItemsRef.current.length > 0 && queryScope) return;
+      setBatch({ ...b, items: list });
+      const next = resolveBatchSelection({
+        prevId: selectedId.current,
+        list,
+        userMoved: userMoved.current,
+        keepSelection,
       });
-      // 选中项跟着条目走：晚到的结果插进来时，回车执行的还是看到的那一行。
-      // 例外：用户没动过选择、而当前选中的只是兜底项（网页搜索）时，有了真正的结果就选真正的结果。
-      const keep = selectedId.current;
-      const found = keep ? list.findIndex((it) => it.id === keep) : -1;
-      const stale = found >= 0 && !!list[found]?.fallback && !userMoved.current;
-      const next = found >= 0 && !stale ? found : 0;
-      setSelected(next);
-      selectedId.current = list[next]?.id ?? null;
+      setSelected(next.index);
+      selectedId.current = next.id;
     });
     queryChannel.current = ch;
     const finalText = hooks.query(queryText);

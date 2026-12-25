@@ -838,6 +838,7 @@ export interface Permissions {
   files?: boolean;
   clipboard?: boolean;
   reminders?: boolean;
+  search?: boolean;
 }
 
 export interface Phrase {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { pocket } from "../../sdk/pocket";
+import { pocket, type SearchDoc } from "../../sdk/pocket";
 import { dayOf, weekday } from "./core/dates";
 import { alarms, emptyState, merge, purgeTasks, readState, type State } from "./core/model";
 
@@ -21,6 +21,7 @@ class Store {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writing = false;
   private lastAlarms = "";
+  private lastSearch = "";
 
   private emit() {
     for (const fn of this.listeners) fn();
@@ -46,6 +47,7 @@ class Store {
       if (loadedText) await this.backup(loadedText);
       if (this.state.tasks.some((t) => t.deleted && t.deleted < old)) this.set(purgeTasks(this.state, (t) => !!t.deleted && t.deleted < old));
       this.syncAlarms();
+      this.syncSearch();
     } catch (e) {
       // 读不懂就停在这里：不能拿一份空的去盖掉它。
       this.error = (e as Error).message || String(e);
@@ -73,6 +75,7 @@ class Store {
         this.ready = true;
         this.error = "";
         this.syncAlarms();
+        this.syncSearch();
         this.emit();
         return b.path;
       } catch (e) {
@@ -136,6 +139,7 @@ class Store {
       await pocket.fs.write("", FILE, text);
       this.base = saving;
       this.syncAlarms();
+      this.syncSearch();
     } catch (e) {
       void pocket.ui.toast(`没有存下来：${(e as Error).message}`, true);
       this.schedule(3000);
@@ -159,6 +163,7 @@ class Store {
       this.state = next;
       this.own = [];
       this.undoStack = []; // 撤销会把对方的改动一起退回去，不如不给
+      this.syncSearch();
       this.emit();
       if (next !== theirs) this.schedule(0);
     } catch {
@@ -175,6 +180,56 @@ class Store {
     pocket.reminders.set(list).catch((e: Error) => {
       this.lastAlarms = "";
       void pocket.ui.toast(`提醒没有设好：${e.message}`, true);
+    });
+  }
+
+  /** 把待办任务同步到宿主静态搜索索引：页面关着也能在主搜索框里搜到。 */
+  private syncSearch() {
+    if (!pocket.search) return;
+    const listMap = new Map(this.state.lists.map((l) => [l.id, l.name]));
+    const priLabel = ["", "低优先级", "中优先级", "高优先级"];
+    const active = this.state.tasks.filter((t) => !t.deleted);
+    // 未完成的排前面，已完成的放后面
+    active.sort((a, b) => {
+      const ad = a.done ? 1 : 0;
+      const bd = b.done ? 1 : 0;
+      if (ad !== bd) return ad - bd;
+      return (b.created || 0) - (a.created || 0);
+    });
+    const docs: SearchDoc[] = active.map((t) => {
+      const parts: string[] = [];
+      if (t.done) parts.push("已完成");
+      const listName = t.list ? listMap.get(t.list) : "";
+      if (listName) parts.push(listName);
+      if (t.due) parts.push(t.time ? `${t.due} ${t.time}` : t.due);
+      if (t.priority) parts.push(priLabel[t.priority] ?? "");
+      if (t.tags?.length) parts.push(t.tags.map((g) => `#${g}`).join(" "));
+      const keywords = [...(t.tags ?? []), ...(listName ? [listName] : [])];
+      const previewLines = [t.done ? `[已完成] ${t.title}` : t.title];
+      if (parts.length) previewLines.push(parts.join(" · "));
+      if (t.note) previewLines.push("", t.note);
+      return {
+        id: t.id,
+        title: t.done ? `✓ ${t.title}` : t.title,
+        subtitle: parts.filter(Boolean).join(" · "),
+        keywords,
+        body: t.note ?? "",
+        icon: "svg:todo",
+        tool: "todo",
+        args: { task: t.id },
+        preview: { type: "text", text: previewLines.join("\n") },
+        actions: [
+          { type: "openTool", title: "在待办清单中打开", tool: "todo", args: { task: t.id } },
+          { type: "copy", title: "复制任务", text: t.note ? `${t.title}\n${t.note}` : t.title },
+        ],
+        updatedAt: t.created || 0,
+      };
+    });
+    const text = JSON.stringify(docs);
+    if (text === this.lastSearch) return;
+    this.lastSearch = text;
+    pocket.search.replace("todo", docs).catch(() => {
+      this.lastSearch = "";
     });
   }
 }

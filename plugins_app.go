@@ -135,6 +135,9 @@ func (h *pluginHost) call(ctx context.Context, id, tool, method string, raw []an
 	if name, ok := strings.CutPrefix(method, "reminders."); ok {
 		return h.reminderCall(m, id, tool, name, args)
 	}
+	if name, ok := strings.CutPrefix(method, "search."); ok {
+		return h.searchCall(m, id, tool, name, args)
+	}
 	if name, isFS := strings.CutPrefix(method, "fs."); isFS {
 		return h.fs(ctx, m, id, name, args, win)
 	}
@@ -1220,6 +1223,9 @@ func (e *Extensions) Uninstall(id string, removeData bool) error {
 	}
 	if a.reminders != nil {
 		a.reminders.Remove(id) // 重装后打开一次页面会重新登记
+	}
+	if a.pluginSearch != nil {
+		a.pluginSearch.RemovePlugin(id)
 	}
 	if removeData {
 		_ = os.Remove(a.pluginStoragePath(id))

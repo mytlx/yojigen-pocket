@@ -50,10 +50,32 @@ for (const id of ids) {
   } else {
     mkdirSync(target, { recursive: true });
   }
-  // 清单、图标、后端程序这些不经过构建的文件原样带上。
+  // 清单、图标、预构建后端程序这些不经过前端构建的文件原样带上。
   for (const name of readdirSync(dir)) {
-    if (["src", "index.html", "node_modules"].includes(name) || name.startsWith(".")) continue;
+    if (["src", "index.html", "node_modules", "backend"].includes(name) || name.startsWith(".")) continue;
     cpSync(join(dir, name), join(target, name), { recursive: true });
+  }
+  // 若带有 Go 后端源码（backend/main.go），交叉编译成零 cgo 二进制放进 bin/。
+  const backendDir = join(dir, "backend");
+  if (existsSync(join(backendDir, "main.go"))) {
+    const binDir = join(target, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const targets: Array<[string, string]> = [
+      ["windows", "amd64"],
+      ["windows", "arm64"],
+      ["darwin", "arm64"],
+      ["darwin", "amd64"],
+    ];
+    for (const [goos, goarch] of targets) {
+      const ext = goos === "windows" ? ".exe" : "";
+      const outBin = join(binDir, `${id}-${goos}-${goarch}${ext}`);
+      const b = spawnSync("go", ["build", "-trimpath", "-ldflags=-s -w", "-o", outBin, "."], {
+        cwd: backendDir,
+        env: { ...process.env, CGO_ENABLED: "0", GOOS: goos, GOARCH: goarch },
+        stdio: "inherit",
+      });
+      if (b.status !== 0) process.exit(b.status ?? 1);
+    }
   }
   const zip = join(out, `${id}-${manifest.version ?? "0.0.0"}.zip`);
   rmSync(zip, { force: true });

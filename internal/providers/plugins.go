@@ -14,6 +14,7 @@ import (
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
+	"yojigen-pocket/internal/pluginsearch"
 )
 
 // 扩展（plugins/<id>/）：一个文件夹加一份 plugin.json。界面是普通网页，跑在隔离的 iframe 里，
@@ -23,7 +24,7 @@ import (
 // 相当于只有一个工具。
 
 // APIVersion 是当前的扩展接口版本。清单里写的 api 比它大时，这个扩展不会被加载。
-const APIVersion = 3
+const APIVersion = 4
 
 // Manifest 是 plugin.json。
 type Manifest struct {
@@ -45,9 +46,67 @@ type Manifest struct {
 	Window   string      `json:"window,omitempty"`
 	Matches  []MatchRule `json:"matches,omitempty"`
 
-	Tools       []ToolDef   `json:"tools,omitempty"`
-	Permissions Permissions `json:"permissions,omitempty"`
-	Backend     *BackendDef `json:"backend,omitempty"`
+	Tools       []ToolDef           `json:"tools,omitempty"`
+	Search      []SearchProviderDef `json:"search,omitempty"`
+	Permissions Permissions         `json:"permissions,omitempty"`
+	Backend     *BackendDef         `json:"backend,omitempty"`
+}
+
+// SearchProviderDef 声明扩展向主搜索框提供的搜索入口（API 4）。
+type SearchProviderDef struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Icon        string   `json:"icon,omitempty"`
+	Placeholder string   `json:"placeholder,omitempty"`
+	Mode        string   `json:"mode,omitempty"`     // index（宿主代管静态索引，默认）| backend（实时调后端程序）
+	Tool        string   `json:"tool,omitempty"`     // 绑定的工具 ID：搜到该工具时按 Tab 进入此作用域
+	Prefixes    []string `json:"prefixes,omitempty"` // 直达前缀（如 ["port", "dk"]）
+	Global      *bool    `json:"global,omitempty"`   // 是否参与无前缀全局搜索；index 默认 true，backend 默认 false
+	Delay       int      `json:"delay,omitempty"`    // backend 防抖毫秒数，默认 120
+	Weight      float64  `json:"weight,omitempty"`   // 全局搜索权重；index 默认 0.88，backend 默认 1.0
+}
+
+// EffectiveMode 返回归一化后的搜索模式。
+func (s SearchProviderDef) EffectiveMode() string {
+	if s.Mode == "" {
+		return "index"
+	}
+	return s.Mode
+}
+
+// EffectiveGlobal 报告是否默认参与无前缀全局搜索。
+func (s SearchProviderDef) EffectiveGlobal() bool {
+	if s.Global != nil {
+		return *s.Global
+	}
+	return s.EffectiveMode() == "index"
+}
+
+// EffectiveWeight 返回全局搜索权重。
+func (s SearchProviderDef) EffectiveWeight() float64 {
+	if s.Weight > 0 {
+		return s.Weight
+	}
+	if s.EffectiveMode() == "index" {
+		return 0.88
+	}
+	return 1.0
+}
+
+// EffectiveDelay 返回 backend 搜索防抖毫秒数。
+func (s SearchProviderDef) EffectiveDelay() int {
+	if s.Delay > 0 {
+		return s.Delay
+	}
+	return 120
+}
+
+// ScopeID 返回此搜索入口在引擎中的作用域 ID。
+func (s SearchProviderDef) ScopeID(pluginID string) string {
+	if s.EffectiveMode() == "backend" {
+		return "plugin-search:" + pluginID + "/" + s.ID
+	}
+	return "plugins:" + pluginID + "/" + s.ID
 }
 
 // ToolDef 是扩展里的一个工具：搜索框里的一项，打开后是一个页面。
@@ -95,6 +154,8 @@ type Permissions struct {
 	Clipboard bool `json:"clipboard,omitempty"`
 	// Reminders 允许登记定时提醒，页面没开着时到点也会通知。
 	Reminders bool `json:"reminders,omitempty"`
+	// Search 允许在主搜索框中提供搜索结果（静态索引或动态后端）。
+	Search bool `json:"search,omitempty"`
 }
 
 // BackendDef 是扩展自带的后端程序。
@@ -165,6 +226,10 @@ type Plugins struct {
 	// OpenFloat 打开（或收起）悬浮窗工具；Detach 直接以独立窗口打开。
 	OpenFloat func(plugin, tool string) error
 	Detach    func(v *core.View) error
+	// Index 保管扩展推送的静态搜索索引（API 4）。
+	Index *pluginsearch.Store
+	// OpenTool 打开指定扩展工具并传入 args（搜到索引条目或动作触发）。
+	OpenTool func(plugin, tool string, args map[string]string) error
 	// Custom 查用户自己定的关键词（设置里可以改）。
 	Custom CustomKeywords
 	kws    keywordSet
@@ -269,6 +334,29 @@ func ReadManifest(dir, dirName string) (*Manifest, []*Tool, error) {
 		}
 		if b.Mode != "oneshot" && b.Mode != "on-demand" {
 			return &m, nil, fmt.Errorf("backend.mode 只能是 oneshot 或 on-demand")
+		}
+	}
+	if len(m.Search) > 0 {
+		if !m.Permissions.Search {
+			return &m, nil, fmt.Errorf("声明了 search 需要同时在 permissions 中开启 search")
+		}
+		seenSearch := map[string]bool{}
+		for i := range m.Search {
+			s := &m.Search[i]
+			if !ValidPluginID(s.ID) || seenSearch[s.ID] {
+				return &m, nil, fmt.Errorf("search 的 ID「%s」不合法或者重复了", s.ID)
+			}
+			seenSearch[s.ID] = true
+			if s.Title == "" {
+				s.Title = s.ID
+			}
+			mode := s.EffectiveMode()
+			if mode != "index" && mode != "backend" {
+				return &m, nil, fmt.Errorf("search「%s」的 mode 只能是 index 或 backend", s.ID)
+			}
+			if mode == "backend" && m.Backend == nil {
+				return &m, nil, fmt.Errorf("search「%s」使用了 backend 模式，但未声明 backend", s.ID)
+			}
 		}
 	}
 	return &m, tools, nil
@@ -460,6 +548,17 @@ func (p *Plugins) item(x *plugin, t *Tool, input string, args map[string]string)
 		ID: t.ItemID(), Title: t.Title, Subtitle: sub, Icon: p.icon(x, t.Icon), Source: "plugins", SourceLabel: label,
 		Path: filepath.Join(x.dir, "plugin.json"),
 	}
+	if sp, ok := searchDefForTool(x, t.ID); ok {
+		ic := sp.Icon
+		if ic == "" {
+			ic = t.Icon
+		}
+		ph := sp.Placeholder
+		if ph == "" {
+			ph = "搜索 " + sp.Title + "…"
+		}
+		it.Scope = &core.Scope{ID: sp.ScopeID(x.id), Title: sp.Title, Icon: p.icon(x, ic), Placeholder: ph}
+	}
 	view := p.View(x, t, input, args)
 	plug, tool := x.id, t.ID
 	reveal := core.Action{Type: core.ActionReveal, Title: "在文件夹中显示", Target: x.dir}
@@ -496,10 +595,28 @@ func problemItem(x *plugin) core.Item {
 // Search 实现 core.Provider。
 func (p *Plugins) Search(_ context.Context, req *core.Request) []core.Item {
 	p.mu.RLock()
-	defer p.mu.RUnlock()
+	list := slices.Clone(p.list)
+	p.mu.RUnlock()
+
+	if rest, ok := strings.CutPrefix(req.Scope, "plugins:"); ok {
+		plugID, searchID, hasScope := strings.Cut(rest, "/")
+		if !hasScope || p.Index == nil {
+			return nil
+		}
+		x := p.findIn(list, plugID)
+		if x == nil || x.disabled || x.problem != "" || !x.Permissions.Search {
+			return nil
+		}
+		sp, ok := findSearchDef(x, searchID, "index")
+		if !ok {
+			return nil
+		}
+		return p.searchIndexDef(x, sp, req, true, false, 100)
+	}
+
 	var out []core.Item
 	first := strings.ToLower(req.First)
-	for _, x := range p.list {
+	for _, x := range list {
 		if x.disabled {
 			continue
 		}
@@ -534,8 +651,284 @@ func (p *Plugins) Search(_ context.Context, req *core.Request) []core.Item {
 				out = append(out, it)
 			}
 		}
+		if p.Index != nil && x.Permissions.Search {
+			for _, sp := range x.Search {
+				if sp.EffectiveMode() != "index" {
+					continue
+				}
+				if hasPrefix(sp.Prefixes, first) {
+					subReq := &core.Request{
+						Text:    req.Rest,
+						Query:   match.NewQuery(req.Rest),
+						First:   req.Rest,
+						Scoped:  true,
+						Context: req.Context,
+					}
+					out = append(out, p.searchIndexDef(x, sp, subReq, true, true, 50)...)
+				} else if sp.EffectiveGlobal() && strings.TrimSpace(req.Text) != "" {
+					out = append(out, p.searchIndexDef(x, sp, req, false, false, 20)...)
+				}
+			}
+		}
 	}
 	return out
+}
+
+// SearchAllIndex 检索所有启用扩展的静态索引（供「个人内容」聚合搜索使用）。
+func (p *Plugins) SearchAllIndex(_ context.Context, req *core.Request) []core.Item {
+	if p.Index == nil {
+		return nil
+	}
+	p.mu.RLock()
+	list := slices.Clone(p.list)
+	p.mu.RUnlock()
+	var out []core.Item
+	for _, x := range list {
+		if x.disabled || x.problem != "" || !x.Permissions.Search {
+			continue
+		}
+		for _, sp := range x.Search {
+			if sp.EffectiveMode() != "index" {
+				continue
+			}
+			out = append(out, p.searchIndexDef(x, sp, req, true, false, 25)...)
+		}
+	}
+	return out
+}
+
+// ActiveSearchProvider 描述一个已启用扩展的搜索提供者。
+type ActiveSearchProvider struct {
+	PluginID    string
+	PluginTitle string
+	PluginIcon  string
+	Dir         string
+	Manifest    Manifest
+	Def         SearchProviderDef
+}
+
+// SearchProviders 返回所有启用且声明了指定 mode 搜索入口的扩展。
+func (p *Plugins) SearchProviders(mode string) []ActiveSearchProvider {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	var out []ActiveSearchProvider
+	for _, x := range p.list {
+		if x.disabled || x.problem != "" || !x.Permissions.Search {
+			continue
+		}
+		for _, sp := range x.Search {
+			if mode != "" && sp.EffectiveMode() != mode {
+				continue
+			}
+			out = append(out, ActiveSearchProvider{
+				PluginID:    x.id,
+				PluginTitle: x.Name,
+				PluginIcon:  p.icon(x, x.Icon),
+				Dir:         x.dir,
+				Manifest:    x.Manifest,
+				Def:         sp,
+			})
+		}
+	}
+	return out
+}
+
+func (p *Plugins) findIn(list []*plugin, id string) *plugin {
+	for _, x := range list {
+		if x.id == id {
+			return x
+		}
+	}
+	return nil
+}
+
+func findSearchDef(x *plugin, searchID, mode string) (SearchProviderDef, bool) {
+	for _, sp := range x.Search {
+		if sp.ID == searchID && (mode == "" || sp.EffectiveMode() == mode) {
+			return sp, true
+		}
+	}
+	return SearchProviderDef{}, false
+}
+
+func searchDefForTool(x *plugin, toolID string) (SearchProviderDef, bool) {
+	for _, sp := range x.Search {
+		if sp.Tool == toolID || (sp.Tool == "" && len(x.tools) == 1) {
+			return sp, true
+		}
+	}
+	return SearchProviderDef{}, false
+}
+
+func hasPrefix(prefixes []string, first string) bool {
+	if first == "" {
+		return false
+	}
+	for _, pr := range prefixes {
+		if strings.EqualFold(strings.TrimSpace(pr), first) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Plugins) searchIndexDef(x *plugin, sp SearchProviderDef, req *core.Request, scoped, prefixBoost bool, limit int) []core.Item {
+	hits := p.Index.Search(x.id, sp.ID, req, scoped, limit)
+	if len(hits) == 0 {
+		return nil
+	}
+	weight := sp.EffectiveWeight()
+	if scoped {
+		weight = 1
+	}
+	defaultIcon := sp.Icon
+	if defaultIcon == "" {
+		defaultIcon = x.Icon
+	}
+	defaultTool := sp.Tool
+	if defaultTool == "" && len(x.tools) > 0 {
+		defaultTool = x.tools[0].ID
+	}
+	sourceLabel := sp.Title
+	if t := toolByID(x, defaultTool); t != nil && t.Title != "" {
+		sourceLabel = t.Title
+	}
+	out := make([]core.Item, 0, len(hits))
+	for _, h := range hits {
+		d := h.Doc
+		icon := d.Icon
+		if icon == "" {
+			icon = defaultIcon
+		}
+		subtitle := d.Subtitle
+		if h.Snippet != "" {
+			if subtitle != "" {
+				subtitle += " · " + h.Snippet
+			} else {
+				subtitle = h.Snippet
+			}
+		}
+		preview := d.Preview
+		if preview == nil && d.Body != "" {
+			preview = &core.Preview{Type: "text", Text: truncate(d.Body, 20000)}
+		}
+		score := h.Score * weight
+		if prefixBoost {
+			score = max(score+0.2, 0.95)
+		}
+		actions := p.buildDocActions(x.id, defaultTool, d)
+		out = append(out, core.Item{
+			ID:          "pluginsearch:" + x.id + "/" + sp.ID + "/" + d.ID,
+			Title:       d.Title,
+			Subtitle:    subtitle,
+			Icon:        p.icon(x, icon),
+			Source:      "plugins",
+			SourceLabel: sourceLabel,
+			Highlights:  h.Highlights,
+			Preview:     preview,
+			Actions:     actions,
+			Ephem:       true,
+			Score:       score,
+			Exact:       prefixBoost && h.Score >= 0.99,
+		})
+	}
+	return out
+}
+
+func toolByID(x *plugin, id string) *Tool {
+	for _, t := range x.tools {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+func (p *Plugins) buildDocActions(pluginID, defaultTool string, d pluginsearch.Doc) []core.Action {
+	var actions []core.Action
+	for _, a := range d.Actions {
+		switch a.Type {
+		case "openTool":
+			tool := a.Tool
+			if tool == "" {
+				tool = d.Tool
+			}
+			if tool == "" {
+				tool = defaultTool
+			}
+			args := a.Args
+			if args == nil {
+				args = d.Args
+			}
+			title := a.Title
+			if title == "" {
+				title = "打开"
+			}
+			actions = append(actions, core.Action{
+				Type:     core.ActionFunc,
+				Title:    title,
+				Shortcut: a.Shortcut,
+				KeepOpen: a.KeepOpen,
+				Fn: func(_ context.Context, r *core.Run) error {
+					if p.OpenTool == nil {
+						return fmt.Errorf("无法打开扩展工具")
+					}
+					return p.OpenTool(pluginID, tool, args)
+				},
+			})
+		case "copy":
+			title := a.Title
+			if title == "" {
+				title = "复制"
+			}
+			actions = append(actions, core.Action{Type: core.ActionCopy, Title: title, Text: a.Text, Shortcut: a.Shortcut, KeepOpen: a.KeepOpen})
+		case "paste":
+			title := a.Title
+			if title == "" {
+				title = "粘贴到当前窗口"
+			}
+			actions = append(actions, core.Action{Type: core.ActionPaste, Title: title, Text: a.Text, Shortcut: a.Shortcut, KeepOpen: a.KeepOpen})
+		case "open":
+			if strings.HasPrefix(a.Target, "http://") || strings.HasPrefix(a.Target, "https://") {
+				title := a.Title
+				if title == "" {
+					title = "打开链接"
+				}
+				actions = append(actions, core.Action{Type: core.ActionOpen, Title: title, Target: a.Target, Shortcut: a.Shortcut, KeepOpen: a.KeepOpen})
+			}
+		case "notify":
+			title := a.Title
+			if title == "" {
+				title = "通知"
+			}
+			actions = append(actions, core.Action{Type: core.ActionNotify, Title: title, Text: a.Text, Shortcut: a.Shortcut, KeepOpen: a.KeepOpen})
+		}
+	}
+	if len(actions) == 0 {
+		tool := d.Tool
+		if tool == "" {
+			tool = defaultTool
+		}
+		args := d.Args
+		if tool != "" {
+			actions = append(actions, core.Action{
+				Type:  core.ActionFunc,
+				Title: "打开",
+				Fn: func(_ context.Context, _ *core.Run) error {
+					if p.OpenTool == nil {
+						return fmt.Errorf("无法打开扩展工具")
+					}
+					return p.OpenTool(pluginID, tool, args)
+				},
+			})
+		}
+		copyText := d.Body
+		if copyText == "" {
+			copyText = d.Title
+		}
+		actions = append(actions, core.Action{Type: core.ActionCopy, Title: "复制内容", Text: copyText})
+	}
+	return actions
 }
 
 // accepts 报告规则是不是接受这份带入的内容。
