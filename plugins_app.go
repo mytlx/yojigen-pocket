@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/textproto"
 	"net/url"
 	"os"
@@ -45,21 +46,33 @@ type PluginEventData struct {
 	Data   any    `json:"data"`
 }
 
+type activeRun struct {
+	cancel context.CancelFunc
+}
+
 type pluginHost struct {
 	a            *App
 	peerMu       sync.Mutex
 	peers        map[string]*peer.Service
 	peerStopping bool
 
-	mu      sync.Mutex
-	floats  map[string]*mygo.Window       // "扩展/工具" → 悬浮窗
-	running map[string]context.CancelFunc // "窗口 ID/扩展" → 正在运行的代码
-	backs   map[string]*backendProc       // 扩展 → 后端进程
-	drag    map[int]mygo.Point
+	mu         sync.Mutex
+	floats     map[string]*mygo.Window // "扩展/工具" → 悬浮窗
+	running    map[string]*activeRun   // "窗口 ID/扩展" → 正在运行的代码
+	backs      map[string]*backendProc // 扩展 → 后端进程
+	backStarts map[string]*backendStart
+	drag       map[int]mygo.Point
 }
 
 func newPluginHost(a *App) *pluginHost {
-	return &pluginHost{a: a, floats: map[string]*mygo.Window{}, running: map[string]context.CancelFunc{}, backs: map[string]*backendProc{}, drag: map[int]mygo.Point{}}
+	return &pluginHost{
+		a:          a,
+		floats:     map[string]*mygo.Window{},
+		running:    map[string]*activeRun{},
+		backs:      map[string]*backendProc{},
+		backStarts: map[string]*backendStart{},
+		drag:       map[int]mygo.Point{},
+	}
 }
 
 type callArgs []any
@@ -132,14 +145,23 @@ func (h *pluginHost) call(ctx context.Context, id, tool, method string, raw []an
 	case "copyText":
 		mygo.Clipboard.WriteText(args.str(0))
 	case "readClipboard":
+		if !m.Permissions.Clipboard {
+			return nil, errPermission
+		}
 		return mygo.Clipboard.ReadText(), nil
 	case "readClipboardImage":
+		if !m.Permissions.Clipboard {
+			return nil, errPermission
+		}
 		data := mygo.Clipboard.ReadImage()
 		if len(data) == 0 {
 			return "", nil
 		}
 		return base64.StdEncoding.EncodeToString(data), nil
 	case "pasteText":
+		if !m.Permissions.Clipboard {
+			return nil, errPermission
+		}
 		mygo.Clipboard.WriteText(args.str(0))
 		a.hidePanel()
 		return nil, platformPaste()
@@ -188,8 +210,8 @@ func (h *pluginHost) call(ctx context.Context, id, tool, method string, raw []an
 		return nil, h.run(ctx, id, args.obj(0), args.str(1), win)
 	case "runner.stop":
 		h.mu.Lock()
-		if cancel := h.running[runKey(win, id)]; cancel != nil {
-			cancel()
+		if cur := h.running[runKey(win, id)]; cur != nil {
+			cur.cancel()
 		}
 		h.mu.Unlock()
 	case "backend.call":
@@ -226,15 +248,18 @@ func (h *pluginHost) run(ctx context.Context, id string, req map[string]any, run
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	key := runKey(win, id)
+	entry := &activeRun{cancel: cancel}
 	h.mu.Lock()
 	if prev := h.running[key]; prev != nil {
-		prev()
+		prev.cancel()
 	}
-	h.running[key] = cancel
+	h.running[key] = entry
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
-		delete(h.running, key)
+		if h.running[key] == entry {
+			delete(h.running, key)
+		}
 		h.mu.Unlock()
 	}()
 	return runner.Run(ctx, l, code, stdin, filepath.Join(h.a.paths.Cache, "scratch"), min(timeout, 10*time.Minute), func(e runner.Event) {
@@ -446,10 +471,11 @@ func (h *pluginHost) fetch(ctx context.Context, m providers.Manifest, target str
 			}
 		}
 		h := make(textproto.MIMEHeader)
-		safeField := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(field)
-		safeFile := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(filename)
+		sanitizeHeader := strings.NewReplacer("\r", "", "\n", "")
+		safeField := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", "", "\n", "").Replace(field)
+		safeFile := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", "", "\n", "").Replace(filename)
 		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, safeField, safeFile))
-		h.Set("Content-Type", mimeType)
+		h.Set("Content-Type", sanitizeHeader.Replace(mimeType))
 		part, err := w.CreatePart(h)
 		if err != nil {
 			return nil, err
@@ -491,10 +517,7 @@ func (h *pluginHost) fetch(ctx context.Context, m providers.Manifest, target str
 			}
 		}
 	}
-	client := tts.HTTPClient // 走系统代理
-	if isPrivateHost(host) {
-		client = &http.Client{Timeout: 60 * time.Second}
-	}
+	client := newPluginFetchClient(m.Permissions.Fetch, isPrivateHost(host))
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -517,12 +540,107 @@ func (h *pluginHost) fetch(ctx context.Context, m providers.Manifest, target str
 	return out, nil
 }
 
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+
+func isPrivateIP(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	addr = addr.Unmap()
+	return addr.IsLoopback() ||
+		addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() ||
+		addr.IsUnspecified() ||
+		cgnatPrefix.Contains(addr)
+}
+
 func isPrivateHost(host string) bool {
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") {
 		return true
 	}
-	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified())
+	if base, _, ok := strings.Cut(h, "%"); ok {
+		h = base
+	}
+	addr, err := netip.ParseAddr(h)
+	return err == nil && isPrivateIP(addr)
+}
+
+// fetchExplicitHost 报告 host 是否被权限名单按精确主机名显式放行（而非通配符 "*" / "*.xxx"）。
+func fetchExplicitHost(allow []string, host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	for _, a := range allow {
+		if strings.ToLower(strings.TrimSpace(a)) == h {
+			return true
+		}
+	}
+	return false
+}
+
+// newPluginFetchClient 构造带防 SSRF 重定向校验和防 DNS 重绑定拨号器的客户端。
+func newPluginFetchClient(allow []string, directPrivate bool) *http.Client {
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	var tr *http.Transport
+	if base, ok := tts.HTTPClient.Transport.(*http.Transport); ok && !directPrivate {
+		tr = base.Clone()
+	} else {
+		tr = &http.Transport{ForceAttemptHTTP2: true}
+	}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		// 显式在清单里声明的本机/内网主机名允许直连；否则解析全部 IP 并拒绝任何内网/回环地址（防 DNS Rebinding）。
+		if fetchExplicitHost(allow, host) {
+			return dialer.DialContext(ctx, network, addr)
+		}
+		if isPrivateHost(host) {
+			return nil, fmt.Errorf("拒绝访问未显式授权的内网地址 %s", host)
+		}
+		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		if err != nil {
+			return nil, err
+		}
+		var safe []netip.Addr
+		for _, ip := range ips {
+			if isPrivateIP(ip) {
+				return nil, fmt.Errorf("域名 %s 解析到未授权的内网地址 %s，已拦截", host, ip.String())
+			}
+			safe = append(safe, ip)
+		}
+		if len(safe) == 0 {
+			return nil, fmt.Errorf("无法解析主机 %s", host)
+		}
+		var lastErr error
+		for _, ip := range safe {
+			conn, dErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if dErr == nil {
+				return conn, nil
+			}
+			lastErr = dErr
+		}
+		return nil, lastErr
+	}
+	return &http.Client{
+		Transport: tr,
+		Timeout:   60 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("重定向次数过多")
+			}
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return errors.New("重定向目标不是 http / https 地址")
+			}
+			h := strings.ToLower(req.URL.Hostname())
+			if h == "" || !fetchAllowed(allow, h) {
+				return fmt.Errorf("重定向目标 %s 未在扩展权限中声明", h)
+			}
+			return nil
+		},
+	}
 }
 
 // fetchAllowed 判断域名在不在允许的名单里。"*" 只放行公网地址；本机和内网地址必须写明。
@@ -663,7 +781,7 @@ func (h *pluginHost) closeToolFloat(id string) {
 	}
 }
 
-// stop 关掉一个扩展的悬浮窗和后端进程（停用、卸载、升级之前）。
+// stop 关掉一个扩展的悬浮窗、运行中代码任务和后端进程（停用、卸载、升级之前）。
 func (h *pluginHost) stop(plugin string, forget bool) {
 	h.mu.Lock()
 	var keys []string
@@ -672,9 +790,20 @@ func (h *pluginHost) stop(plugin string, forget bool) {
 			keys = append(keys, key)
 		}
 	}
+	var cancels []context.CancelFunc
+	suffix := "/" + plugin
+	for key, run := range h.running {
+		if strings.HasSuffix(key, suffix) {
+			cancels = append(cancels, run.cancel)
+			delete(h.running, key)
+		}
+	}
 	back := h.backs[plugin]
 	delete(h.backs, plugin)
 	h.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 	for _, key := range keys {
 		h.closeFloat(key, forget)
 	}
@@ -683,12 +812,17 @@ func (h *pluginHost) stop(plugin string, forget bool) {
 	}
 }
 
-// stopAll 在退出时关掉全部后端进程。
+// stopAll 在退出时关掉全部后端进程与运行中的代码任务。
 func (h *pluginHost) stopAll() {
 	h.mu.Lock()
 	backs := h.backs
 	h.backs = map[string]*backendProc{}
+	runs := h.running
+	h.running = map[string]*activeRun{}
 	h.mu.Unlock()
+	for _, run := range runs {
+		run.cancel()
+	}
 	for _, b := range backs {
 		b.stop()
 	}
@@ -850,10 +984,14 @@ const (
 
 // Install 安装一个扩展包：zip 文件，或者已经解开的文件夹。同名的扩展会被替换（升级），它的数据保留。
 func (e *Extensions) Install(source string) (*providers.PluginInfo, error) {
+	return e.installWithExpectedID(source, "")
+}
+
+func (e *Extensions) installWithExpectedID(source, expectedID string) (*providers.PluginInfo, error) {
 	e.installMu.Lock()
 	defer e.installMu.Unlock()
 
-	id, err := e.installOneLocked(source)
+	id, err := e.installOneLocked(source, expectedID)
 	if err != nil {
 		return nil, err
 	}
@@ -871,6 +1009,10 @@ func (e *Extensions) Install(source string) (*providers.PluginInfo, error) {
 
 // InstallMany 顺序批量安装多个扩展包（zip 或文件夹），全部处理完后统一重载一次。
 func (e *Extensions) InstallMany(sources []string) BatchInstallResult {
+	return e.installManyWithExpectedIDs(sources, nil)
+}
+
+func (e *Extensions) installManyWithExpectedIDs(sources []string, expectedIDs map[string]string) BatchInstallResult {
 	var unique []string
 	seen := map[string]bool{}
 	for _, src := range sources {
@@ -893,7 +1035,11 @@ func (e *Extensions) InstallMany(sources []string) BatchInstallResult {
 	var installedIDs []string
 	idSeen := map[string]bool{}
 	for _, src := range unique {
-		id, err := e.installOneLocked(src)
+		expectedID := ""
+		if expectedIDs != nil {
+			expectedID = expectedIDs[src]
+		}
+		id, err := e.installOneLocked(src, expectedID)
 		if err != nil {
 			result.Failed = append(result.Failed, InstallFailure{
 				Source: src,
@@ -926,7 +1072,7 @@ func (e *Extensions) InstallMany(sources []string) BatchInstallResult {
 	return result
 }
 
-func (e *Extensions) installOneLocked(source string) (string, error) {
+func (e *Extensions) installOneLocked(source, expectedID string) (string, error) {
 	a := e.a
 	if err := os.MkdirAll(a.paths.Plugins, 0o755); err != nil {
 		return "", err
@@ -959,6 +1105,9 @@ func (e *Extensions) installOneLocked(source string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("这不是一个能用的扩展包：%v", err)
 	}
+	if expectedID != "" && m.ID != expectedID {
+		return "", fmt.Errorf("扩展包清单 ID「%s」与请求的「%s」不一致，已拒绝安装", m.ID, expectedID)
+	}
 	if a.pluginHost != nil {
 		if err := a.pluginHost.stopPeer(m.ID); err != nil {
 			return "", err
@@ -966,16 +1115,31 @@ func (e *Extensions) installOneLocked(source string) (string, error) {
 		a.pluginHost.stop(m.ID, false)
 	}
 	target := filepath.Join(a.paths.Plugins, m.ID)
-	if err := os.RemoveAll(target); err != nil {
-		return "", err
+	var backup string
+	if _, err := os.Stat(target); err == nil {
+		backupDir, bErr := os.MkdirTemp(a.paths.Plugins, ".backup-"+m.ID+"-")
+		if bErr != nil {
+			return "", bErr
+		}
+		_ = os.Remove(backupDir)
+		if rErr := os.Rename(target, backupDir); rErr != nil {
+			return "", rErr
+		}
+		backup = backupDir
 	}
 	if err := os.Rename(root, target); err != nil {
+		if backup != "" {
+			_ = os.Rename(backup, target)
+		}
 		return "", err
+	}
+	if backup != "" {
+		_ = os.RemoveAll(backup)
 	}
 	return m.ID, nil
 }
 
-// unzip 解开压缩包。文件名里带 .. 或绝对路径的直接拒绝。
+// unzip 解开压缩包。文件名里带 .. 或绝对路径的直接拒绝；按实际写入总字节数限制防 Zip 炸弹。
 func unzip(file, dest string) error {
 	r, err := zip.OpenReader(file)
 	if err != nil {
@@ -985,7 +1149,7 @@ func unzip(file, dest string) error {
 	if len(r.File) > maxPackageFiles {
 		return errors.New("扩展包里的文件太多了")
 	}
-	var total uint64
+	remaining := int64(maxPackageBytes)
 	for _, f := range r.File {
 		name := path.Clean(strings.ReplaceAll(f.Name, `\`, "/"))
 		if name == "." || strings.HasPrefix(name, "__MACOSX/") || path.Base(name) == ".DS_Store" {
@@ -994,8 +1158,7 @@ func unzip(file, dest string) error {
 		if path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") || strings.Contains(name, ":") {
 			return errors.New("扩展包里有不安全的路径：" + f.Name)
 		}
-		total += f.UncompressedSize64
-		if total > maxPackageBytes {
+		if f.UncompressedSize64 > uint64(remaining) {
 			return errors.New("扩展包太大了")
 		}
 		out := filepath.Join(dest, filepath.FromSlash(name))
@@ -1020,8 +1183,9 @@ func unzip(file, dest string) error {
 			mode = 0o755 // 后端程序要能执行
 		}
 		dst, err := os.OpenFile(out, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+		var written int64
 		if err == nil {
-			_, err = io.Copy(dst, io.LimitReader(src, int64(maxPackageBytes)))
+			written, err = io.Copy(dst, io.LimitReader(src, remaining+1))
 			if cerr := dst.Close(); err == nil {
 				err = cerr
 			}
@@ -1030,6 +1194,10 @@ func unzip(file, dest string) error {
 		if err != nil {
 			return err
 		}
+		if written > remaining {
+			return errors.New("扩展包太大了")
+		}
+		remaining -= written
 	}
 	return nil
 }
@@ -1037,6 +1205,8 @@ func unzip(file, dest string) error {
 // Uninstall 卸载一个扩展：关掉它的窗口和进程，删掉它的文件夹。removeData 为真时连它存的设置和私有文件一起删；
 // 它在用户目录里声明的文件夹（比如笔记）不会动。
 func (e *Extensions) Uninstall(id string, removeData bool) error {
+	e.installMu.Lock()
+	defer e.installMu.Unlock()
 	a := e.a
 	if !providers.ValidPluginID(id) {
 		return errors.New("扩展的 ID 不对")
@@ -1071,6 +1241,8 @@ func (e *Extensions) Uninstall(id string, removeData bool) error {
 
 // SetEnabled 启用或停用一个扩展。停用后它不出现在搜索里，快捷键注销，窗口和后端进程都关掉。
 func (e *Extensions) SetEnabled(id string, enabled bool) error {
+	e.installMu.Lock()
+	defer e.installMu.Unlock()
 	a := e.a
 	if !enabled {
 		if err := a.pluginHost.stopPeer(id); err != nil {

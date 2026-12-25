@@ -91,6 +91,8 @@ type Permissions struct {
 	Runner bool `json:"runner,omitempty"`
 	// Files 允许弹出系统的“打开 / 另存为”对话框，读写用户选的那个文件。
 	Files bool `json:"files,omitempty"`
+	// Clipboard 允许读取系统剪贴板文本/图片，或将文本自动粘贴到原窗口。
+	Clipboard bool `json:"clipboard,omitempty"`
 	// Reminders 允许登记定时提醒，页面没开着时到点也会通知。
 	Reminders bool `json:"reminders,omitempty"`
 }

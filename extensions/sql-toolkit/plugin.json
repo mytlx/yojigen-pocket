@@ -41,6 +41,7 @@
     }
   ],
   "permissions": {
-    "files": true
+    "files": true,
+    "clipboard": true
   }
 }

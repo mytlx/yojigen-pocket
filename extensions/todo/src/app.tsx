@@ -212,8 +212,19 @@ export function App({ ctx }: { ctx: PocketContext }) {
   if (store.error) {
     return (
       <Empty title="数据没有读出来" desc={`${store.error}。为了不盖掉原来的内容，先停在这里；文件夹里有最近几天的备份（backup-1 到 backup-7）。`}>
+        <Btn
+          primary
+          onClick={() =>
+            void store.restoreLatestBackup().then(
+              (name) => void pocket.ui.toast(`已从备份 ${name} 恢复`),
+              (e: Error) => void pocket.ui.toast(e.message || "恢复备份失败", true),
+            )
+          }
+        >
+          从最近备份恢复
+        </Btn>
         <Btn onClick={() => void pocket.fs.reveal("")}>打开数据文件夹</Btn>
-        <Btn primary onClick={() => void store.load()}>再试一次</Btn>
+        <Btn onClick={() => void store.load()}>再试一次</Btn>
       </Empty>
     );
   }

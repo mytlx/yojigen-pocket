@@ -116,12 +116,14 @@ type App struct {
 	pendingURL string
 	isReady    bool
 
-	blurPaused  atomic.Bool
-	quitting    atomic.Bool
-	lastHidden  atomic.Int64
-	panelInTool atomic.Bool
-	cancel      context.CancelFunc
-	updater     *appUpdater
+	blurPaused    atomic.Bool
+	quitting      atomic.Bool
+	lastHidden    atomic.Int64
+	panelInTool   atomic.Bool
+	hostsSwitchMu sync.Mutex
+	runCtx        context.Context
+	cancel        context.CancelFunc
+	updater       *appUpdater
 }
 
 // ready 在应用就绪后初始化一切。
@@ -151,6 +153,7 @@ func (a *App) ready() {
 	a.host = &host{a: a}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	a.runCtx = ctx
 	a.cancel = cancel
 
 	a.startMedia()
@@ -752,7 +755,13 @@ func (a *App) configApplied() {
 		a.clipboard.Prune() // 改短了保留天数或条数，马上按新设置清理
 	}
 	if len(cfg.BlockApps) > 0 {
-		a.blockWatch.Do(func() { go a.watchBlockedApps() })
+		a.blockWatch.Do(func() {
+			ctx := a.runCtx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			go a.watchBlockedApps(ctx)
+		})
 	}
 	if a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff {
 		a.refreshTray(a.windowList()) // 托盘菜单里「禁用全部快捷键」的勾跟着变
@@ -785,8 +794,15 @@ func (a *App) blockedApp(cfg *store.Config) string {
 // watchBlockedApps 每半秒看一眼前台是谁：屏蔽名单上的程序到了前台，就把全局快捷键全部注销，
 // 按键原样交给它（只是不响应的话，按键还是被 Pocket 吞了）；它离开前台再注册回来。
 // 名单是空的时候不去读前台。
-func (a *App) watchBlockedApps() {
-	for range time.Tick(500 * time.Millisecond) {
+func (a *App) watchBlockedApps(ctx context.Context) {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 		name := a.blockedApp(a.config.Get())
 		a.hotkeyMu.Lock()
 		changed := a.blockedBy != name

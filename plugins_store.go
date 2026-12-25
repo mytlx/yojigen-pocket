@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +20,48 @@ import (
 	"yojigen-pocket/internal/store"
 	"yojigen-pocket/internal/tts"
 )
+
+// extensionRegistryPublicKey 与主程序更新共用官方 Ed25519 公钥，用于校验扩展索引签名（extensions.json.sig）。
+var extensionRegistryPublicKey = "YoEPie+QKpnPBOMnedwWllaciYmBkyWQq3+IwVx9kvA="
+
+func decodeRegistryPublicKey() (ed25519.PublicKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(extensionRegistryPublicKey))
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, errors.New("内置扩展索引公钥格式无效")
+	}
+	return ed25519.PublicKey(raw), nil
+}
+
+func verifyRegistrySignature(body []byte, sigBase64 string) error {
+	pub, err := decodeRegistryPublicKey()
+	if err != nil {
+		return err
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sigBase64))
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return errors.New("扩展索引签名格式无效")
+	}
+	if !ed25519.Verify(pub, body, sig) {
+		return errors.New("扩展索引 Ed25519 签名校验失败，索引可能已被篡改")
+	}
+	return nil
+}
+
+func storeHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Transport: tts.HTTPClient.Transport,
+		Timeout:   timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("重定向次数过多")
+			}
+			if _, err := providers.ValidateSecureHTTPURL(req.URL.String()); err != nil {
+				return fmt.Errorf("拒绝不安全的重定向地址：%w", err)
+			}
+			return nil
+		},
+	}
+}
 
 // StoreResult 是返回给设置里「扩展」分区的商店状态。
 type StoreResult struct {
@@ -87,11 +131,11 @@ func (e *Extensions) StoreConfig() store.PluginsConfig {
 
 // SaveStoreConfig 校验并保存扩展商店源地址和加速镜像配置。
 func (e *Extensions) SaveStoreConfig(cfg store.PluginsConfig) (store.PluginsConfig, error) {
-	regURL, err := providers.ValidateHTTPURL(cfg.RegistryURL)
+	regURL, err := providers.ValidateSecureHTTPURL(cfg.RegistryURL)
 	if err != nil {
 		return store.PluginsConfig{}, fmt.Errorf("扩展源地址无效：%w", err)
 	}
-	mirrorURL, err := providers.ValidateHTTPURL(cfg.MirrorURL)
+	mirrorURL, err := providers.ValidateSecureHTTPURL(cfg.MirrorURL)
 	if err != nil {
 		return store.PluginsConfig{}, fmt.Errorf("镜像地址无效：%w", err)
 	}
@@ -193,7 +237,7 @@ func (e *Extensions) InstallRemote(ctx context.Context, id string) (*providers.P
 	}
 	defer os.RemoveAll(tmpDir)
 
-	return e.Install(zipPath)
+	return e.installWithExpectedID(zipPath, id)
 }
 
 // UpdateAll 下载并批量更新商店里全部可更新的已安装扩展。
@@ -223,6 +267,7 @@ func (e *Extensions) UpdateAll(ctx context.Context) (*BatchInstallResult, error)
 	}()
 
 	var zipPaths []string
+	expectedIDs := map[string]string{}
 	for _, it := range toUpdate {
 		if err := e.beginDownload(it.ID); err != nil {
 			out.Failed = append(out.Failed, InstallFailure{Source: it.ID, Name: it.Name, Error: err.Error()})
@@ -236,10 +281,11 @@ func (e *Extensions) UpdateAll(ctx context.Context) (*BatchInstallResult, error)
 		}
 		tmpDirs = append(tmpDirs, tmpDir)
 		zipPaths = append(zipPaths, zipPath)
+		expectedIDs[filepath.Clean(zipPath)] = it.ID
 	}
 
 	if len(zipPaths) > 0 {
-		batch := e.InstallMany(zipPaths)
+		batch := e.installManyWithExpectedIDs(zipPaths, expectedIDs)
 		out.Installed = append(out.Installed, batch.Installed...)
 		out.Failed = append(out.Failed, batch.Failed...)
 	}
@@ -291,13 +337,23 @@ func parseRegistryJSON(raw []byte) (*providers.ExtensionRegistry, error) {
 }
 
 func (e *Extensions) fetchRegistry(ctx context.Context, registryURL, mirrorURL string) (*providers.ExtensionRegistry, error) {
+	if _, err := providers.ValidateSecureHTTPURL(registryURL); err != nil {
+		return nil, err
+	}
+	if _, err := providers.ValidateSecureHTTPURL(mirrorURL); err != nil {
+		return nil, err
+	}
 	urls, err := providers.ResolveDownloadURLs(registryURL, mirrorURL)
 	if err != nil {
 		return nil, err
 	}
-	client := &http.Client{Transport: tts.HTTPClient.Transport, Timeout: 12 * time.Second}
+	client := storeHTTPClient(12 * time.Second)
 	var lastErr error
 	for _, u := range urls {
+		if _, err := providers.ValidateSecureHTTPURL(u); err != nil {
+			lastErr = err
+			continue
+		}
 		reqCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u, nil)
 		if err != nil {
@@ -313,6 +369,7 @@ func (e *Extensions) fetchRegistry(ctx context.Context, registryURL, mirrorURL s
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		sigHeader := strings.TrimSpace(resp.Header.Get("X-Pocket-Signature"))
 		resp.Body.Close()
 		cancel()
 		if resp.StatusCode != http.StatusOK {
@@ -325,6 +382,21 @@ func (e *Extensions) fetchRegistry(ctx context.Context, registryURL, mirrorURL s
 				break
 			}
 			continue
+		}
+		// 若远端提供了签名头或伴随的 .sig 签名文件，强制校验 Ed25519 签名（防篡改）。
+		if sigHeader != "" {
+			if err := verifyRegistrySignature(body, sigHeader); err != nil {
+				lastErr = err
+				continue
+			}
+		} else if sigText, hasSig, sigErr := fetchCompanionSignature(ctx, client, u+".sig"); sigErr != nil {
+			lastErr = sigErr
+			continue
+		} else if hasSig {
+			if err := verifyRegistrySignature(body, sigText); err != nil {
+				lastErr = err
+				continue
+			}
 		}
 		reg, parseErr := parseRegistryJSON(body)
 		if parseErr != nil {
@@ -340,6 +412,35 @@ func (e *Extensions) fetchRegistry(ctx context.Context, registryURL, mirrorURL s
 		lastErr = errors.New("拉取扩展索引失败")
 	}
 	return nil, lastErr
+}
+
+func fetchCompanionSignature(ctx context.Context, client *http.Client, sigURL string) (string, bool, error) {
+	sigCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(sigCtx, http.MethodGet, sigURL, nil)
+	if err != nil {
+		return "", false, nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false, nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		return "", false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", false, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", false, err
+	}
+	sig := strings.TrimSpace(string(raw))
+	if sig == "" {
+		return "", false, errors.New("扩展索引签名文件为空")
+	}
+	return sig, true, nil
 }
 
 func (e *Extensions) downloadAndVerify(ctx context.Context, item providers.StoreExtension, mirrorURL string) (string, string, error) {
@@ -364,9 +465,13 @@ func (e *Extensions) downloadAndVerify(ctx context.Context, item providers.Store
 	}
 	zipPath := filepath.Join(tmpDir, asset)
 
-	client := &http.Client{Transport: tts.HTTPClient.Transport, Timeout: 2 * time.Minute}
+	client := storeHTTPClient(2 * time.Minute)
 	var lastErr error
 	for _, u := range urls {
+		if _, err := providers.ValidateSecureHTTPURL(u); err != nil {
+			lastErr = err
+			continue
+		}
 		if err := downloadFileWithSHA256(ctx, client, u, zipPath, wantSHA); err != nil {
 			lastErr = err
 			_ = os.Remove(zipPath)

@@ -4,6 +4,7 @@ package platform
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,6 +42,7 @@ var (
 	procGetAncestor         = user32.NewProc("GetAncestor")
 	procIsZoomed            = user32.NewProc("IsZoomed")
 	procIsWindow            = user32.NewProc("IsWindow")
+	procIsHungAppWindow     = user32.NewProc("IsHungAppWindow")
 	procUpdateLayeredWindow = user32.NewProc("UpdateLayeredWindow")
 	procSetWinEventHook     = user32.NewProc("SetWinEventHook")
 	procUnhookWinEvent      = user32.NewProc("UnhookWinEvent")
@@ -61,10 +63,11 @@ const (
 	gwlStyle       = -16
 	hwndMessage    = ^uintptr(2) // -3
 	hwndNoTopmost  = ^uintptr(1) // -2
-	swpNoSize      = 0x0001
-	swpNoMove      = 0x0002
-	swpNoZOrder    = 0x0004
-	swpShowWindow  = 0x0040
+	swpNoSize         = 0x0001
+	swpNoMove         = 0x0002
+	swpNoZOrder       = 0x0004
+	swpShowWindow     = 0x0040
+	swpAsyncWindowPos = 0x4000
 	swHide         = 0
 	gwHwndPrev     = 3
 	gaRoot         = 2
@@ -130,6 +133,7 @@ var pins struct {
 	started atomic.Bool
 	err     error
 	calls   chan func()
+	stopped chan struct{}
 	wnd     uintptr // 收命令用的消息窗口
 	eventCB uintptr // WinEvent 钩子的回调
 	class   *uint16
@@ -262,9 +266,14 @@ func pinStart() error {
 	pins.once.Do(func() {
 		ready := make(chan error, 1)
 		pins.calls = make(chan func(), 16)
+		pins.stopped = make(chan struct{})
 		go func() {
 			// 窗口和钩子的消息只送到创建它们的那个系统线程，这个 goroutine 不能换线程。
 			runtime.LockOSThread()
+			defer func() {
+				pins.started.Store(false)
+				close(pins.stopped)
+			}()
 			if err := pinSetup(); err != nil {
 				ready <- err
 				return
@@ -308,11 +317,29 @@ func pinCall(f func()) error {
 	if err := pinStart(); err != nil {
 		return err
 	}
+	if !pins.started.Load() {
+		return errors.New("窗口置顶线程已退出")
+	}
 	done := make(chan struct{})
-	pins.calls <- func() { defer close(done); f() }
-	procPostMessageW.Call(pins.wnd, wmPinCall, 0, 0)
-	<-done
-	return nil
+	fn := func() { defer close(done); f() }
+	select {
+	case pins.calls <- fn:
+	case <-pins.stopped:
+		return errors.New("窗口置顶线程已退出")
+	case <-time.After(3 * time.Second):
+		return errors.New("窗口置顶操作超时")
+	}
+	if r, _, err := procPostMessageW.Call(pins.wnd, wmPinCall, 0, 0); r == 0 {
+		return fmt.Errorf("通知窗口置顶线程失败：%v", err)
+	}
+	select {
+	case <-done:
+		return nil
+	case <-pins.stopped:
+		return errors.New("窗口置顶线程已退出")
+	case <-time.After(3 * time.Second):
+		return errors.New("窗口置顶操作超时")
+	}
 }
 
 // pinCallIfStarted 和 pinCall 一样，只是线程还没开（一个窗口都没置顶过）时什么都不做。
@@ -435,6 +462,9 @@ func pinToggle() (PinResult, error) {
 	if excluded {
 		return PinResult{}, ErrPinExcluded
 	}
+	if hung, _, _ := procIsHungAppWindow.Call(hwnd); hung != 0 {
+		return PinResult{}, errors.New("目标窗口当前无响应，无法置顶")
+	}
 	was := windowLong(hwnd, gwlExStyle)&wsExTopmost != 0
 	r, _, _ := procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 	if r == 0 || windowLong(hwnd, gwlExStyle)&wsExTopmost == 0 {
@@ -457,7 +487,8 @@ func pinToggle() (PinResult, error) {
 func pinRemove(f *pinFrame, restore bool) {
 	if restore && !f.wasTopmost {
 		if ok, _, _ := procIsWindow.Call(f.target); ok != 0 {
-			procSetWindowPos.Call(f.target, hwndNoTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+			// 使用 SWP_ASYNCWINDOWPOS，防止卡死的目标窗口同步拖死整个置顶消息线程。
+			procSetWindowPos.Call(f.target, hwndNoTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate|swpAsyncWindowPos)
 		}
 	}
 	if f.border != 0 {

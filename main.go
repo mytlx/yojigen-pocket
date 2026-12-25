@@ -83,6 +83,12 @@ func main() {
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		logInfo("app", "退出")
+		if a.cancel != nil {
+			a.cancel()
+		}
+		if a.media != nil {
+			a.media.close()
+		}
 		a.flush()
 		if a.dict != nil {
 			a.dict.Close()

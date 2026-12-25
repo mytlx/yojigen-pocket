@@ -118,11 +118,19 @@ func (l *Library) find(id string) *Book {
 
 // Import 导入一本书。同一个文件重复导入时返回已有的那本。
 func (l *Library) Import(file string) (Book, error) {
+	const maxImportBytes = 200 << 20
+	info, err := os.Stat(file)
+	if err != nil {
+		return Book{}, err
+	}
+	if info.Size() > maxImportBytes {
+		return Book{}, errors.New("文件太大（超过 200 MB）")
+	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return Book{}, err
 	}
-	if len(raw) > 200<<20 {
+	if len(raw) > maxImportBytes {
 		return Book{}, errors.New("文件太大（超过 200 MB）")
 	}
 	sum := sha1.Sum(raw)
@@ -408,6 +416,7 @@ func parseEPUB(raw []byte) (string, []Chapter, string, error) {
 
 	var b strings.Builder
 	var chapters []Chapter
+	const maxEPUBTotalBytes = 200 << 20
 	for i, ref := range tags(opf, "itemref") {
 		href, ok := manifest[ref["idref"]]
 		if !ok {
@@ -422,6 +431,9 @@ func parseEPUB(raw []byte) (string, []Chapter, string, error) {
 		body = NormalizeText(body)
 		if strings.TrimSpace(body) == "" {
 			continue
+		}
+		if b.Len()+len(body)+1 > maxEPUBTotalBytes {
+			return "", nil, "", errors.New("epub 正文体积超过 200 MB 上限")
 		}
 		if chTitle == "" {
 			chTitle = fmt.Sprintf("第 %d 部分", i+1)

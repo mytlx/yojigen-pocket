@@ -51,6 +51,7 @@ type Engine struct {
 
 	regMu    sync.RWMutex
 	registry map[string]Item
+	regOrder []string
 
 	context atomic.Pointer[Context]
 
@@ -358,17 +359,17 @@ func (e *Engine) run(ctx context.Context, cfg *store.Config, providers []Provide
 			collect(p)
 		}()
 	}
-	for range async {
+	for i := range async {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-results:
 		}
-		if err := flush(false); err != nil {
+		if err := flush(i == len(async)-1); err != nil {
 			return err
 		}
 	}
-	return flush(true)
+	return nil
 }
 
 func isAsync(p Provider, scope string) bool {
@@ -661,11 +662,19 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 func (e *Engine) register(items []Item) {
 	e.regMu.Lock()
 	defer e.regMu.Unlock()
-	if len(e.registry)+len(items) > registryLimit {
-		e.registry = make(map[string]Item, len(items))
-	}
 	for _, it := range items {
+		if _, exists := e.registry[it.ID]; !exists {
+			e.regOrder = append(e.regOrder, it.ID)
+		}
 		e.registry[it.ID] = it
+	}
+	// 超出上限时按 FIFO 渐进淘汰最旧条目，避免并发搜索时一次性清库导致条目瞬间找不到。
+	if excess := len(e.registry) - registryLimit; excess > 0 && len(e.regOrder) > 0 {
+		drop := min(excess, len(e.regOrder))
+		for _, id := range e.regOrder[:drop] {
+			delete(e.registry, id)
+		}
+		e.regOrder = slices.Clone(e.regOrder[drop:])
 	}
 }
 

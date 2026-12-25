@@ -836,6 +836,7 @@ export interface Permissions {
   fetch?: string[];
   runner?: boolean;
   files?: boolean;
+  clipboard?: boolean;
   reminders?: boolean;
 }
 

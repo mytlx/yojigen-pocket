@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha1"
 	_ "embed"
 	"encoding/hex"
@@ -238,8 +239,8 @@ func (a *App) registerProtocols() {
 	}
 }
 
-// iconLocks 同一个图标只画一次。
-var iconLocks sync.Map
+// iconLocks 用固定分片锁避免按路径无限增长导致内存泄漏。
+var iconLocks [64]sync.Mutex
 
 // serveIcon 提供系统图标（/file）和图片文件（/image）。
 func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
@@ -250,13 +251,15 @@ func (a *App) serveIcon(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/image":
-		// 只提供图片：这个协议不是通用的文件读取接口。
-		if !slices.Contains(imageExts, strings.ToLower(filepath.Ext(p))) {
+		// 只提供绝对路径下的图片：这个协议不是通用的文件读取接口，且对 SVG 等加 sandbox 防止脚本执行。
+		if !filepath.IsAbs(p) || !slices.Contains(imageExts, strings.ToLower(filepath.Ext(p))) {
 			http.Error(w, "not an image", http.StatusForbidden)
 			return
 		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "sandbox")
 		w.Header().Set("Cache-Control", "no-store")
-		http.ServeFile(w, r, p)
+		http.ServeFile(w, r, filepath.Clean(p))
 	case "/thumb":
 		// 剪贴板里图片的缩略图：只认剪贴板目录里的图片。
 		if a.clipboard == nil || filepath.Dir(filepath.Clean(p)) != filepath.Join(a.clipboard.Dir, "clipboard") || !slices.Contains(imageExts, strings.ToLower(filepath.Ext(p))) {
@@ -299,8 +302,7 @@ func (a *App) fileIcon(p string) ([]byte, error) {
 		store.TouchCache(cached) // 记下最近用过，清理缓存时留着它
 		return data, nil
 	}
-	lock, _ := iconLocks.LoadOrStore(name, &sync.Mutex{})
-	mu := lock.(*sync.Mutex)
+	mu := &iconLocks[sum[0]%uint8(len(iconLocks))]
 	mu.Lock()
 	defer mu.Unlock()
 	if data, err := os.ReadFile(cached); err == nil {
@@ -332,21 +334,34 @@ const pluginRuntime = `(() => {
   const pending = new Map();
   const listeners = {};
   const ready = new Promise((r) => (resolveReady = r));
-  const post = (msg) => window.parent.postMessage(msg, "*");
+  let parentOrigin = "*";
+  try {
+    if (document.referrer) {
+      const refOrigin = new URL(document.referrer).origin;
+      if (refOrigin && refOrigin !== "null") parentOrigin = refOrigin;
+    }
+  } catch {}
+  const post = (msg) => window.parent.postMessage(msg, parentOrigin);
   const emit = (name, data) => (listeners[name] || []).slice().forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } });
   const on = (name, fn) => {
     (listeners[name] = listeners[name] || []).push(fn);
     return () => { listeners[name] = (listeners[name] || []).filter((f) => f !== fn); };
   };
-  // 外观跟着宿主走：把宿主页面上的主题属性和 CSS 变量原样搬过来。
+  // 外观跟着宿主走：把宿主页面上的主题属性、CSS 变量及计算后的公共色彩 token 一并同步过来。
   const applyTheme = (t) => {
     if (!t) return;
     const el = document.documentElement;
     for (const [k, v] of Object.entries(t.attrs || {})) el.setAttribute(k, v);
     if (typeof t.style === "string") el.style.cssText = t.style;
+    if (t.vars && typeof t.vars === "object") {
+      for (const [k, v] of Object.entries(t.vars)) {
+        if (v) el.style.setProperty(k, v);
+      }
+    }
   };
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || !e.data) return;
+    if (e.origin && e.origin !== "null") parentOrigin = e.origin;
     const d = e.data;
     if (d.__pocketReply === true) {
       const p = pending.get(d.id);
@@ -589,8 +604,15 @@ func (a *App) pluginStorageSet(id, key string, value any) error {
 	defer pluginStorageMu.Unlock()
 	values := map[string]any{}
 	path := a.pluginStoragePath(id)
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, &values)
+	rawOld, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else if len(bytes.TrimSpace(rawOld)) > 0 {
+		if err := json.Unmarshal(rawOld, &values); err != nil {
+			return fmt.Errorf("插件数据已损坏，已拒绝覆盖：%w", err)
+		}
 	}
 	values[key] = value
 	raw, err := json.Marshal(values)

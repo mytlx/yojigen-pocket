@@ -33,15 +33,17 @@ class Store {
   async load() {
     try {
       const tree = await pocket.fs.tree("");
+      let loadedText = "";
       if (tree.some((n) => n.path === FILE)) {
-        const text = await pocket.fs.read("", FILE);
-        this.state = readState(text);
-        await this.backup(text);
+        loadedText = await pocket.fs.read("", FILE);
+        this.state = readState(loadedText);
       }
       const old = Date.now() - TRASH_DAYS * 86400000;
       this.base = this.state;
       this.ready = true;
       this.error = "";
+      // 先完成 this.base 和 this.ready 初始化，再执行每日备份，确保 settings.backup = today 能被 flush() 持久化写盘。
+      if (loadedText) await this.backup(loadedText);
       if (this.state.tasks.some((t) => t.deleted && t.deleted < old)) this.set(purgeTasks(this.state, (t) => !!t.deleted && t.deleted < old));
       this.syncAlarms();
     } catch (e) {
@@ -49,6 +51,35 @@ class Store {
       this.error = (e as Error).message || String(e);
     }
     this.emit();
+  }
+
+  /** 从最近一份可解析的按周轮换备份（backup-1.json ~ backup-7.json）恢复数据。 */
+  async restoreLatestBackup(): Promise<string> {
+    const tree = await pocket.fs.tree("");
+    const backups = tree
+      .filter((n) => !n.isDir && /^backup-[1-7]\.json$/i.test(n.path))
+      .sort((a, b) => (b.modified || 0) - (a.modified || 0));
+    if (!backups.length) {
+      throw new Error("没有找到可用的备份文件");
+    }
+    let lastErr: unknown;
+    for (const b of backups) {
+      try {
+        const text = await pocket.fs.read("", b.path);
+        const parsed = readState(text);
+        await pocket.fs.write("", FILE, JSON.stringify(parsed));
+        this.state = parsed;
+        this.base = parsed;
+        this.ready = true;
+        this.error = "";
+        this.syncAlarms();
+        this.emit();
+        return b.path;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw new Error(`全部备份均无法解析：${(lastErr as Error)?.message || String(lastErr)}`);
   }
 
   /** 每天第一次打开时留一份，按星期几轮换，最多七份。 */

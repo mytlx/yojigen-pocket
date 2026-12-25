@@ -276,7 +276,7 @@ func (s *MirrorSource) findHighestPrereleaseTag(ctx context.Context) (string, er
 	var bestTag, bestVer string
 	for page := 1; page <= maxPages; page++ {
 		apiURL := fmt.Sprintf("%s/repos/%s/releases?per_page=%d&page=%d", s.githubAPI(), s.repo(), perPage, page)
-		body, err := s.doGet(ctx, apiURL, "application/vnd.github+json")
+		body, err := s.openWithHeaders(ctx, apiURL, "application/vnd.github+json")
 		if err != nil {
 			return "", err
 		}
@@ -389,7 +389,18 @@ func (s *MirrorSource) httpClient() *http.Client {
 	if s.client == nil {
 		t := netproxy.Transport().Clone()
 		t.ResponseHeaderTimeout = defaultHeaderTimeout
-		s.client = &http.Client{Transport: t}
+		s.client = &http.Client{
+			Transport: t,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return errors.New("更新重定向次数过多")
+				}
+				if !isAllowedURL(req.URL.String()) {
+					return fmt.Errorf("拒绝不安全的更新重定向地址：%s", req.URL.String())
+				}
+				return nil
+			},
+		}
 	}
 	return s.client
 }

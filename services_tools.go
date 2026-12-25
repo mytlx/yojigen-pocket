@@ -31,6 +31,16 @@ type mediaServer struct {
 	base  string
 	token string
 	cache string
+	srv   *http.Server
+}
+
+func (m *mediaServer) close() {
+	if m == nil || m.srv == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = m.srv.Shutdown(ctx)
 }
 
 func (a *App) startMedia() {
@@ -61,8 +71,9 @@ func (a *App) startMedia() {
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, p)
 	})
+	m.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	a.media = m
-	go func() { _ = (&http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}).Serve(ln) }()
+	go func() { _ = m.srv.Serve(ln) }()
 }
 
 func (m *mediaServer) allowed(p string) bool {
