@@ -22,6 +22,12 @@ export interface Action {
 
 export type ActionType = string;
 
+export interface AppBlockRule {
+  app: string;
+  mode?: string;
+  hotkeys?: string[];
+}
+
 /** AppInfo 是页面启动时需要的信息。 */
 export interface AppInfo {
   /** 测试构建：允许端到端测试查看扩展页面内部 */
@@ -284,6 +290,8 @@ export interface Config {
   hotkey: string;
   hotkeysOff?: boolean;
   blockApps?: string[];
+  blockRules?: AppBlockRule[];
+  proxy: ProxyConfig;
   hideOnBlur: boolean;
   rememberSeconds: number;
   autoFillSeconds: number;
@@ -929,6 +937,15 @@ export interface Preview {
   info?: string;
 }
 
+export interface ProxyConfig {
+  mode: string;
+  scheme?: string;
+  host?: string;
+  port?: number;
+  username?: string;
+  password?: string;
+}
+
 export interface QueryRequest {
   text: string;
   scope?: string;
@@ -1498,6 +1515,8 @@ export const Settings = {
   snippets: bind<[], Snippet[]>("Settings.Snippets", () => []),
   /** SuspendHotkeys 在设置里录快捷键时暂停全部全局热键：否则按下已经在用的组合（比如 Alt+Space）会直接触发它，录不进去。 */
   suspendHotkeys: bind<[boolean], void>("Settings.SuspendHotkeys", (suspend: boolean) => [suspend]),
+  /** TestProxy 使用指定代理配置发起轻量连通性测试，返回往返延迟（毫秒）。 */
+  testProxy: bind<[ProxyConfig], number>("Settings.TestProxy", (cfg: ProxyConfig) => [cfg]),
 } as const;
 
 /** Windows 管理分离出来的独立窗口。 */

@@ -5,6 +5,8 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"strconv"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -22,6 +24,15 @@ func main() {
 	// Windows 上写 hosts 时，以管理员身份再启动一次自己，只做这一件事就退出。
 	if code, ok := hosts.Helper(os.Args[1:]); ok {
 		os.Exit(code)
+	}
+	// 以管理员身份重启时，先等旧实例退出释放单实例锁。
+	for i := 1; i+1 < len(os.Args); i++ {
+		if os.Args[i] == "--wait-pid" {
+			if pid, err := strconv.Atoi(os.Args[i+1]); err == nil {
+				platform.WaitProcessExit(pid, 15*time.Second)
+			}
+			break
+		}
 	}
 	if !allowSecondInstance && !mygo.App.RequestSingleInstanceLock() {
 		return // 已经在运行的实例会显示自己

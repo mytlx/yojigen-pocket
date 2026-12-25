@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"time"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -106,4 +108,21 @@ func runas(file string, args []string, dir string, show int32, wait bool) (uint3
 		return 0, err
 	}
 	return code, nil
+}
+
+// WaitProcessExit 等待指定 PID 的进程退出（用于在以管理员身份重启时等旧实例释放单实例锁）。
+func WaitProcessExit(pid int, timeout time.Duration) {
+	if pid <= 0 {
+		return
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return // 进程已退出或无权访问
+	}
+	defer windows.CloseHandle(h)
+	ms := uint32(timeout / time.Millisecond)
+	if timeout <= 0 {
+		ms = windows.INFINITE
+	}
+	_, _ = windows.WaitForSingleObject(h, ms)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"yojigen-pocket/internal/core"
+	"yojigen-pocket/internal/netcfg"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/store"
@@ -293,6 +294,18 @@ func (s *Settings) Save(cfg store.Config) (ConfigView, error) {
 // Reset 恢复默认配置。
 func (s *Settings) Reset() (ConfigView, error) {
 	return s.Save(*store.DefaultConfig())
+}
+
+// TestProxy 使用指定代理配置发起轻量连通性测试，返回往返延迟（毫秒）。
+func (s *Settings) TestProxy(ctx context.Context, cfg store.ProxyConfig) (int64, error) {
+	return netcfg.Test(ctx, netcfg.Config{
+		Mode:     cfg.Mode,
+		Scheme:   cfg.Scheme,
+		Host:     cfg.Host,
+		Port:     cfg.Port,
+		Username: cfg.Username,
+		Password: cfg.Password,
+	})
 }
 
 // PathOption 是路径下拉框里的一项：在这台电脑上找到的程序。

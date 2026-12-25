@@ -18,7 +18,8 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
-	"github.com/egoist/mygo/netproxy"
+
+	"yojigen-pocket/internal/netcfg"
 )
 
 // Provider 是大模型接口的种类。
@@ -49,8 +50,8 @@ type Request struct {
 // ErrNotConfigured 表示还没有填写密钥或模型。
 var ErrNotConfigured = errors.New("还没有配置大模型接口：请在「设置 → 翻译」（或「文字识别」）里填写")
 
-// HTTPClient 是所有接口请求共用的客户端，走系统代理。测试时可替换。
-var HTTPClient = &http.Client{Transport: netproxy.Transport()}
+// HTTPClient 是所有接口请求共用的客户端，走全局网络代理设置。测试时可替换。
+var HTTPClient = &http.Client{Transport: netcfg.Transport()}
 
 // Stream 发出请求，并把生成的文字片段逐段交给 onDelta，返回完整文字。
 func Stream(ctx context.Context, cfg Config, req Request, onDelta func(string)) (string, error) {

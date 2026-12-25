@@ -523,6 +523,15 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 		a.trayUpdateMenuItem(),
 		&mygo.MenuItem{Label: "打开配置目录", Click: func(*mygo.MenuItem, *mygo.Window) { _ = openPath(a.paths.Home) }},
 		&mygo.MenuItem{Label: "重新加载", Click: func(*mygo.MenuItem, *mygo.Window) { a.reloadAll() }},
+	)
+	if runtime.GOOS == "windows" {
+		if platform.IsAdmin() {
+			items = append(items, &mygo.MenuItem{Label: "已以管理员身份运行", Disabled: true})
+		} else {
+			items = append(items, &mygo.MenuItem{Label: "以管理员身份重启", Click: func(*mygo.MenuItem, *mygo.Window) { go a.relaunchAsAdmin() }})
+		}
+	}
+	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	)
@@ -530,6 +539,29 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 	a.trayItems = items
 	a.trayMu.Unlock()
 	return mygo.NewMenu(items)
+}
+
+func (a *App) relaunchAsAdmin() {
+	exe, err := os.Executable()
+	if err != nil {
+		logError("app", "获取当前程序路径失败：%v", err)
+		if a.host != nil {
+			a.host.Notify("提权失败", err.Error())
+		}
+		return
+	}
+	if err := platform.StartAsAdmin(exe, "--wait-pid", strconv.Itoa(os.Getpid())); err != nil {
+		if errors.Is(err, platform.ErrAdminCanceled) {
+			return
+		}
+		logError("app", "以管理员身份重启失败：%v", err)
+		if a.host != nil {
+			a.host.Notify("以管理员身份重启失败", err.Error())
+		}
+		return
+	}
+	logInfo("app", "正在以管理员身份重启")
+	mygo.App.Quit()
 }
 
 func (a *App) trayUpdateMenuItem() *mygo.MenuItem {

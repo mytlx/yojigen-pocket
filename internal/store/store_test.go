@@ -259,8 +259,12 @@ func TestBlockAppsNormalize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(c.BlockApps, []string{"Steam", "game.exe"}) {
-		t.Errorf("去掉空白和重复（不分大小写）：%q", c.BlockApps)
+	if len(c.BlockApps) != 0 {
+		t.Errorf("旧 blockApps 应迁移后清空：%q", c.BlockApps)
+	}
+	want := []AppBlockRule{{App: "Steam", Mode: "all"}, {App: "game.exe", Mode: "all"}}
+	if len(c.BlockRules) != len(want) || c.BlockRules[0].App != want[0].App || c.BlockRules[0].Mode != "all" || c.BlockRules[1].App != want[1].App || c.BlockRules[1].Mode != "all" {
+		t.Errorf("去掉空白和重复（不分大小写）并迁移到 BlockRules：%+v", c.BlockRules)
 	}
 }
 
@@ -432,5 +436,35 @@ func TestConfigConcurrentUpdatesKeepAll(t *testing.T) {
 	reread := NewConfigStore(s.path).Get()
 	if reread.MaxResults != 42 || !reread.HotkeysOff {
 		t.Fatalf("两处修改都应保存下来：MaxResults=%d HotkeysOff=%v", reread.MaxResults, reread.HotkeysOff)
+	}
+}
+
+func TestProxyAndBlockRulesNormalize(t *testing.T) {
+	c := DefaultConfig()
+	c.Proxy = ProxyConfig{Mode: "manual", Host: "socks5h://127.0.0.1:1080", Port: 0}
+	c.BlockApps = []string{"GameA.exe", " gameb.exe "}
+	c.BlockRules = []AppBlockRule{
+		{App: "gamea.exe", Mode: "only", Hotkeys: []string{"features:translate", "features:translate", " "}},
+		{App: "GameC.exe", Mode: "all", Hotkeys: []string{"main"}},
+	}
+	c.Normalize()
+
+	if c.Proxy.Mode != "manual" || c.Proxy.Scheme != "socks5" || c.Proxy.Host != "127.0.0.1" || c.Proxy.Port != 1080 {
+		t.Fatalf("unexpected normalized proxy: %+v", c.Proxy)
+	}
+	if len(c.BlockApps) != 0 {
+		t.Fatalf("expected legacy BlockApps cleared after migration, got %v", c.BlockApps)
+	}
+	if len(c.BlockRules) != 3 {
+		t.Fatalf("expected 3 rules, got %+v", c.BlockRules)
+	}
+	if c.BlockRules[0].Mode != "only" || len(c.BlockRules[0].Hotkeys) != 1 || c.BlockRules[0].Hotkeys[0] != "features:translate" {
+		t.Fatalf("unexpected rule 0: %+v", c.BlockRules[0])
+	}
+	if c.BlockRules[1].Mode != "all" || len(c.BlockRules[1].Hotkeys) != 0 {
+		t.Fatalf("unexpected rule 1: %+v", c.BlockRules[1])
+	}
+	if c.BlockRules[2].App != "gameb.exe" || c.BlockRules[2].Mode != "all" {
+		t.Fatalf("unexpected migrated rule 2: %+v", c.BlockRules[2])
 	}
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { X } from "lucide-preact";
-import { Catalog, Settings, events, type CommandTarget, type HotkeyRow, type RunningApp } from "../mygo";
+import { Catalog, Settings, events, type AppBlockRule, type CommandTarget, type HotkeyRow, type RunningApp } from "../mygo";
 import { hotkeyInputOptions, normalizeHotkeyInputMode, supportsHotkeyInput } from "../shared/hotkey";
 import { Icon } from "../shared/icons";
 import { formatAccelerator } from "../shared/theme";
@@ -23,26 +23,55 @@ export function HotkeysOffRow({ config, update }: Pick<SectionProps, "config" | 
   );
 }
 
+interface HotkeyChoice {
+  id: string;
+  title: string;
+  accel: string;
+}
+
 /**
- * 屏蔽的程序：它们在前台时 Pocket 不注册任何全局快捷键，按键原样交给它们。
- * 可以从正在运行的程序里挑，也可以直接写名字（macOS 写程序名，Windows 写进程名）。
+ * 屏蔽的程序：按程序配置快捷键屏蔽规则。
+ * 支持「屏蔽全部快捷键」「仅屏蔽选中的快捷键」「仅保留选中的快捷键」，
+ * 例如玩游戏时只屏蔽 Alt+Q 翻译，同时保留鼠标连点器 / 宏。
  */
-function BlockApps({ config, update, info }: Pick<SectionProps, "config" | "update" | "info">) {
+function BlockApps({ config, update, info, choices }: Pick<SectionProps, "config" | "update" | "info"> & { choices: HotkeyChoice[] }) {
   const [picking, setPicking] = useState(false);
   const [running, setRunning] = useState<RunningApp[]>([]);
   const [name, setName] = useState("");
-  const list = config.blockApps ?? [];
-  const has = (n: string) => list.some((x) => x.toLowerCase() === n.trim().toLowerCase());
+  const rules: AppBlockRule[] = config.blockRules ?? [];
+  const has = (n: string) => rules.some((x) => x.app.toLowerCase() === n.trim().toLowerCase());
   const add = (n: string) => {
     n = n.trim();
-    if (n && !has(n)) update((c) => (c.blockApps = [...(c.blockApps ?? []), n]));
+    if (n && !has(n)) {
+      update((c) => {
+        c.blockRules = [...(c.blockRules ?? []), { app: n, mode: "all" }];
+      });
+    }
   };
-  const remove = (n: string) => update((c) => (c.blockApps = (c.blockApps ?? []).filter((x) => x !== n)));
+  const remove = (app: string) =>
+    update((c) => {
+      c.blockRules = (c.blockRules ?? []).filter((x) => x.app !== app);
+    });
+  const setMode = (app: string, mode: string) =>
+    update((c) => {
+      c.blockRules = (c.blockRules ?? []).map((x) => (x.app === app ? { ...x, mode, hotkeys: mode === "all" ? undefined : (x.hotkeys ?? []) } : x));
+    });
+  const toggleHotkey = (app: string, id: string) =>
+    update((c) => {
+      c.blockRules = (c.blockRules ?? []).map((x) => {
+        if (x.app !== app) return x;
+        const cur = x.hotkeys ?? [];
+        const next = cur.includes(id) ? cur.filter((k) => k !== id) : [...cur, id];
+        return { ...x, hotkeys: next };
+      });
+    });
+
+  const choiceMap = new Map(choices.map((c) => [c.id, c]));
   const win = info.platform === "windows";
   return (
     <Section
       title="屏蔽的程序"
-      description="这些程序在前台时，Pocket 不响应唤出和任何快捷键，按键原样交给它们。适合游戏、远程桌面、虚拟机，或者快捷键和 Pocket 冲突的软件。"
+      description="这些程序在前台时按规则处理全局快捷键：可全部屏蔽，也可只屏蔽冲突的键（如 Alt+Q），或只保留鼠标宏/连点器等指定快捷键。"
       actions={
         <Button
           primary={picking}
@@ -67,15 +96,84 @@ function BlockApps({ config, update, info }: Pick<SectionProps, "config" | "upda
           ))}
         </div>
       )}
+      {rules.length > 0 && (
+        <div class="st-block-rules">
+          {rules.map((r) => {
+            const mode = r.mode === "only" || r.mode === "except" ? r.mode : "all";
+            const selected = r.hotkeys ?? [];
+            const extraIDs = selected.filter((id) => !choiceMap.has(id));
+            return (
+              <div class="st-block-rule" key={r.app}>
+                <div class="st-block-rule-head">
+                  <span class="st-block-app">{r.app}</span>
+                  <span class="st-spacer" />
+                  <select
+                    class="st-select"
+                    aria-label={`${r.app} 的屏蔽方式`}
+                    value={mode}
+                    onChange={(e) => setMode(r.app, (e.target as HTMLSelectElement).value)}
+                  >
+                    <option value="all">屏蔽全部快捷键</option>
+                    <option value="only">仅屏蔽选中的快捷键</option>
+                    <option value="except">仅保留选中的快捷键</option>
+                  </select>
+                  <button type="button" class="st-block-del" aria-label={`不再屏蔽${r.app}`} title="移除" onClick={() => remove(r.app)}>
+                    <X size={13} strokeWidth={2.2} />
+                  </button>
+                </div>
+                {mode !== "all" && (
+                  <div class="st-block-rule-body">
+                    <div class="st-row-desc">
+                      {mode === "only"
+                        ? "勾选的快捷键在该程序前台时会注销，其余快捷键照常生效："
+                        : "勾选的快捷键在该程序前台时保持生效，其余快捷键全部注销："}
+                    </div>
+                    <div class="st-block-chips">
+                      {choices.map((ch) => {
+                        const active = selected.includes(ch.id);
+                        return (
+                          <button
+                            type="button"
+                            key={ch.id}
+                            class={`st-block-chip${active ? " is-on" : ""}`}
+                            aria-pressed={active}
+                            onClick={() => toggleHotkey(r.app, ch.id)}
+                          >
+                            <span>{ch.title}</span>
+                            {ch.accel && (
+                              <span class="st-block-chip-keys">
+                                {formatAccelerator(ch.accel, info.platform).map((k) => (
+                                  <kbd key={k}>{k}</kbd>
+                                ))}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                      {extraIDs.map((id) => (
+                        <button
+                          type="button"
+                          key={id}
+                          class="st-block-chip is-on"
+                          aria-pressed={true}
+                          title="该快捷键当前未配置或已移除，点击取消勾选"
+                          onClick={() => toggleHotkey(r.app, id)}
+                        >
+                          <span>{id}</span>
+                        </button>
+                      ))}
+                      {choices.length === 0 && extraIDs.length === 0 && (
+                        <span class="st-row-desc">暂无可选的全局快捷键</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div class="st-block-list">
-        {list.map((n) => (
-          <span class="st-block-item" key={n}>
-            {n}
-            <button type="button" aria-label={`不再屏蔽${n}`} title="移除" onClick={() => remove(n)}>
-              <X size={12} strokeWidth={2.2} />
-            </button>
-          </span>
-        ))}
         <input
           class="st-input"
           value={name}
@@ -272,6 +370,10 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
 
   const known = new Set(rows.map((r) => r.id));
   const waiting = pending.filter((p) => !known.has(p.id));
+  const choices: HotkeyChoice[] = [
+    { id: "main", title: "唤出主窗口", accel: config.hotkey },
+    ...rows.filter((r) => r.accel && !r.missing).map((r) => ({ id: r.id, title: r.title, accel: r.accel })),
+  ];
 
   return (
     <>
@@ -318,7 +420,7 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         )}
       </Section>
 
-      <BlockApps config={config} update={update} info={info} />
+      <BlockApps config={config} update={update} info={info} choices={choices} />
 
       <Section title="窗口内按键" description="只在 Pocket 自己的窗口里有用，不占全局快捷键。">
         <Row label="分离成独立窗口" description="在功能页里按下，把它拆成一个独立窗口（会出现在任务栏 / 程序坞里）">

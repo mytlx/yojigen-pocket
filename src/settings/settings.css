@@ -997,6 +997,144 @@ button.st-kbd-link:hover {
   background: var(--hover);
   color: var(--text);
 }
+.st-block-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 4px;
+}
+.st-block-rule {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--well) 45%, transparent);
+  padding: 8px 10px;
+}
+.st-block-rule-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.st-spacer {
+  flex: 1;
+}
+.st-block-app {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-block-del {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.st-block-del:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.st-block-rule-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.st-block-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-block-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: rgba(var(--surface-rgb), 0.72);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.st-block-chip:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--text);
+}
+.st-block-chip.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
+}
+.st-block-chip-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.st-block-chip-keys kbd {
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--well);
+  color: var(--text-2);
+}
+.st-block-chip.is-on .st-block-chip-keys kbd {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+.st-proxy-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+}
+.st-proxy-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.st-proxy-label {
+  font-size: 12.5px;
+  color: var(--text-2);
+  min-width: 56px;
+}
+.st-proxy-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.st-proxy-field {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.st-proxy-field.is-host {
+  flex: 2 1 260px;
+}
+.st-proxy-field.is-port {
+  flex: 0 0 110px;
+}
+.st-proxy-field .st-input {
+  width: 100%;
+}
+.st-proxy-ok {
+  color: #16a34a;
+}
 .st-found em {
   flex: 1;
   min-width: 0;

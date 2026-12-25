@@ -15,8 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/netproxy"
-
+	"yojigen-pocket/internal/netcfg"
 	"yojigen-pocket/internal/providers"
 )
 
@@ -387,7 +386,7 @@ func (s *MirrorSource) httpClient() *http.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.client == nil {
-		t := netproxy.Transport().Clone()
+		t := netcfg.Transport()
 		t.ResponseHeaderTimeout = defaultHeaderTimeout
 		s.client = &http.Client{
 			Transport: t,
