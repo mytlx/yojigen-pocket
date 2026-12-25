@@ -346,6 +346,9 @@ func (s *Store) CreateFile(dir, name, content string) (string, error) {
 	if !s.allowed(name) {
 		return "", errors.New("不支持这种文件类型")
 	}
+	if len(content) > maxFileSize {
+		return "", errors.New("内容太大了")
+	}
 	r, err := s.root()
 	if err != nil {
 		return "", err
@@ -358,7 +361,15 @@ func (s *Store) CreateFile(dir, name, content string) (string, error) {
 	}
 	name = unique(r, dir, strings.TrimSpace(name))
 	p := path.Join(dir, name)
-	return p, r.WriteFile(local(p), []byte(content), 0o644)
+	tmp, err := writeTemp(r, p, []byte(content))
+	if err != nil {
+		return "", err
+	}
+	if err := r.Rename(tmp, local(p)); err != nil {
+		_ = r.Remove(tmp)
+		return "", err
+	}
+	return p, nil
 }
 
 // CreateBinary 在 dir 里原子写入二进制文件（如笔记图片附件），重名时自动加序号；返回相对路径。

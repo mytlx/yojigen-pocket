@@ -1,8 +1,8 @@
 {
   "id": "editors",
   "name": "写作与代码",
-  "version": "1.3.0",
-  "api": 1,
+  "version": "1.4.0",
+  "api": 4,
   "description": "Markdown 笔记、代码草稿、文本对比。三个工具共用一套编辑器",
   "icon": "svg:notebook",
   "tools": [
@@ -42,5 +42,25 @@
       "matches": [{ "type": "text", "min": 1, "label": "放到对比的左边" }]
     }
   ],
-  "permissions": { "dirs": ["notes", "scratches"], "runner": true, "files": true, "fetch": ["*", "localhost", "127.0.0.1"] }
+  "search": [
+    {
+      "id": "notes",
+      "title": "搜索笔记",
+      "icon": "svg:notebook",
+      "placeholder": "搜索 Markdown 笔记标题或正文…",
+      "mode": "index",
+      "tool": "notes",
+      "weight": 0.9
+    },
+    {
+      "id": "scratch",
+      "title": "搜索代码草稿",
+      "icon": "svg:code",
+      "placeholder": "搜索代码草稿…",
+      "mode": "index",
+      "tool": "scratch",
+      "weight": 0.86
+    }
+  ],
+  "permissions": { "dirs": ["notes", "scratches"], "runner": true, "files": true, "clipboard": true, "search": true, "fetch": ["*", "localhost", "127.0.0.1"] }
 }

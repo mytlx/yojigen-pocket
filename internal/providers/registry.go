@@ -322,7 +322,7 @@ func BuildStoreExtensions(reg *ExtensionRegistry, installed []PluginInfo, hostAP
 }
 
 func hasEmptyPermissions(p Permissions) bool {
-	return !p.Peer && !p.Runner && !p.Files && len(p.Dirs) == 0 && len(p.Fetch) == 0
+	return !p.Peer && !p.Runner && !p.Files && !p.Clipboard && !p.Reminders && len(p.Dirs) == 0 && len(p.Fetch) == 0
 }
 
 func statusRank(status string) int {
@@ -338,6 +338,12 @@ func statusRank(status string) int {
 	}
 }
 
+// IsLoopbackHost 报告主机名是否为本机回环地址。
+func IsLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
+
 // ValidateHTTPURL 验证 URL 是否为空（允许默认）或为有效的 http/https 地址。
 func ValidateHTTPURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
@@ -347,6 +353,19 @@ func ValidateHTTPURL(raw string) (string, error) {
 	u, err := url.Parse(trimmed)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return "", errors.New("请输入有效的 http:// 或 https:// 地址")
+	}
+	return trimmed, nil
+}
+
+// ValidateSecureHTTPURL 验证扩展商店/镜像 URL：远端地址强制 HTTPS，仅本机回环地址允许 HTTP（本地调试/测试）。
+func ValidateSecureHTTPURL(raw string) (string, error) {
+	trimmed, err := ValidateHTTPURL(raw)
+	if err != nil || trimmed == "" {
+		return trimmed, err
+	}
+	u, _ := url.Parse(trimmed)
+	if u.Scheme == "http" && !IsLoopbackHost(u.Hostname()) {
+		return "", errors.New("为了防止中间人篡改，远端地址必须使用 https://")
 	}
 	return trimmed, nil
 }

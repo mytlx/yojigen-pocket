@@ -127,6 +127,38 @@ func TestPathsListing(t *testing.T) {
 	if got := ListPath(filepath.Join(dir, ".hid")); len(got) != 1 {
 		t.Errorf("明确输入点开头时应显示隐藏文件：%d", len(got))
 	}
+	if onWindows {
+		roots := ListPath("/")
+		if len(roots) == 0 {
+			t.Errorf("Windows 上输入 / 应列出主目录和本地盘符")
+		}
+		if len(roots) > 0 && !strings.HasSuffix(roots[0].Complete, `\`) {
+			t.Errorf("盘符或主目录补全应以反斜杠结尾：%+v", roots[0])
+		}
+		cases := []struct {
+			in, want string
+			ok       bool
+		}{
+			{"/d/", `D:\`, true},
+			{"/d/project", `D:\project`, true},
+			{"/c/Users/test/", `C:\Users\test\`, true},
+			{"/d", "", false},
+			{"/foo/bar", "", false},
+		}
+		for _, tc := range cases {
+			got, ok := normalizeWindowsSlashPath(tc.in)
+			if ok != tc.ok || got != tc.want {
+				t.Errorf("normalizeWindowsSlashPath(%q) = (%q, %v), want (%q, %v)", tc.in, got, ok, tc.want, tc.ok)
+			}
+		}
+		// 把 temp dir 转成 /<drive>/... 验证 ListPath 能直接浏览
+		if len(dir) >= 3 && dir[1] == ':' {
+			slash := "/" + strings.ToLower(dir[:1]) + strings.ReplaceAll(dir[2:], `\`, "/") + "/"
+			if got := ListPath(slash); len(got) != 4 {
+				t.Errorf("ListPath(%q) 应返回 4 项，实际 %d", slash, len(got))
+			}
+		}
+	}
 }
 
 func TestSnippetsCRUD(t *testing.T) {

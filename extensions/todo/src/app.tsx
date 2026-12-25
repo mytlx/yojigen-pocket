@@ -112,15 +112,22 @@ export function App({ ctx }: { ctx: PocketContext }) {
   const envRef = useRef(env);
   envRef.current = env;
 
-  // 从搜索框带着文字进来：填进添加框。从提醒的通知点进来：打开那个任务。
+  // 从搜索框带着文字进来：填进添加框。从提醒通知或主搜索结果点进来：打开那个任务。
   const ready = store.ready && !!layout;
   useEffect(() => {
     if (!ready) return;
-    const id = ctx.args.reminder?.split("~")[0];
+    const reminderId = ctx.args.reminder?.split("~")[0];
+    const taskId = ctx.args.task;
     if (ctx.args.reminder !== undefined) {
-      const t = store.state.tasks.find((x) => x.id === id && !x.deleted);
+      const t = store.state.tasks.find((x) => x.id === reminderId && !x.deleted);
       env.go(t && !(t.due && t.due <= today) ? (t.list ? `list:${t.list}` : "inbox") : "today");
       if (t) setSelected([t.id]);
+    } else if (taskId) {
+      const t = store.state.tasks.find((x) => x.id === taskId && !x.deleted);
+      if (t) {
+        env.go(t.done ? "done" : t.due && t.due <= today ? "today" : t.list ? `list:${t.list}` : "inbox");
+        setSelected([t.id]);
+      }
     } else if (ctx.input.trim()) {
       if (["done", "trash", "calendar", "matrix"].includes(view)) env.go("inbox");
       setQuery("");
@@ -212,8 +219,19 @@ export function App({ ctx }: { ctx: PocketContext }) {
   if (store.error) {
     return (
       <Empty title="数据没有读出来" desc={`${store.error}。为了不盖掉原来的内容，先停在这里；文件夹里有最近几天的备份（backup-1 到 backup-7）。`}>
+        <Btn
+          primary
+          onClick={() =>
+            void store.restoreLatestBackup().then(
+              (name) => void pocket.ui.toast(`已从备份 ${name} 恢复`),
+              (e: Error) => void pocket.ui.toast(e.message || "恢复备份失败", true),
+            )
+          }
+        >
+          从最近备份恢复
+        </Btn>
         <Btn onClick={() => void pocket.fs.reveal("")}>打开数据文件夹</Btn>
-        <Btn primary onClick={() => void store.load()}>再试一次</Btn>
+        <Btn onClick={() => void store.load()}>再试一次</Btn>
       </Empty>
     );
   }

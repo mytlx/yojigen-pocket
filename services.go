@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"yojigen-pocket/internal/core"
+	"yojigen-pocket/internal/netcfg"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/store"
@@ -165,6 +166,9 @@ func (l *Launcher) Query(ctx context.Context, req core.QueryRequest, out *mygo.C
 	if errors.Is(err, mygo.ErrChannelClosed) {
 		return nil
 	}
+	if err != nil && ctx.Err() == nil {
+		logError("query", "查询 %q 失败：%v", req.Text, err)
+	}
 	return err
 }
 
@@ -195,6 +199,15 @@ func (l *Launcher) SetInTool(active bool) { l.a.panelInTool.Store(active) }
 // ClipboardPayload 把剪贴板里的内容（文件、图片或文字）做成一块带进搜索框。剪贴板是空的时返回 null。
 func (l *Launcher) ClipboardPayload() *PayloadInfo {
 	return l.a.payloadInfo(l.a.clipboardPayload("paste"))
+}
+
+// TextPayload 把一段输出文字做成 Super Payload 带回主搜索框（用于回流连招）。
+func (l *Launcher) TextPayload(text string) *PayloadInfo {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	p := l.a.payloads.put(core.Payload{Kind: core.PayloadText, Text: text, Source: "chain"})
+	return l.a.payloadInfo(p)
 }
 
 // PayloadText 返回文字块的完整文字（按退格把块变回可以编辑的文字时用）。
@@ -281,6 +294,18 @@ func (s *Settings) Save(cfg store.Config) (ConfigView, error) {
 // Reset 恢复默认配置。
 func (s *Settings) Reset() (ConfigView, error) {
 	return s.Save(*store.DefaultConfig())
+}
+
+// TestProxy 使用指定代理配置发起轻量连通性测试，返回往返延迟（毫秒）。
+func (s *Settings) TestProxy(ctx context.Context, cfg store.ProxyConfig) (int64, error) {
+	return netcfg.Test(ctx, netcfg.Config{
+		Mode:     cfg.Mode,
+		Scheme:   cfg.Scheme,
+		Host:     cfg.Host,
+		Port:     cfg.Port,
+		Username: cfg.Username,
+		Password: cfg.Password,
+	})
 }
 
 // PathOption 是路径下拉框里的一项：在这台电脑上找到的程序。
@@ -378,6 +403,8 @@ var moduleDescriptions = map[string]string{
 	"tools":     "Base64、URL、JSON、哈希、UUID、时间戳……",
 	"snippets":  "常用文字模板，回车粘贴到当前窗口",
 	"clipboard": "记录复制过的文字、图片和文件",
+	"knowledge": "聚合搜索笔记、代码草稿、待办、文本片段与剪贴板（默认前缀 ? 或 ？）",
+	"ports":     "查看本机监听端口与进程，一键结束或强杀（默认前缀 port / dk）",
 	"files":     fileModuleDescription(),
 	"paths":     "以 / 或 ~ 或盘符开头时逐级浏览文件夹",
 	"shell":     "运行一行命令，输出显示在窗口里",

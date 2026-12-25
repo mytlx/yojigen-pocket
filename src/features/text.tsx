@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CornerDownLeft, Eraser, Undo2, X } from "lucide-preact";
+import { CornerDownLeft, Eraser, Forward, Undo2, X } from "lucide-preact";
 import { Btn, CopyBtn, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
 import { opGroups, ops, runSteps, textStats } from "./textops";
@@ -20,7 +20,15 @@ export function TextTool({ input, args, ctx }: FeatureProps) {
   const [history, setHistory] = useState<{ text: string; steps: string[] }[]>([]);
   const area = useFocus<HTMLTextAreaElement>();
   const seq = useRef(0);
+  const outRef = useRef(out);
+  outRef.current = out;
   const mod = ctx.platform === "darwin" ? "⌘" : "Ctrl+";
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
+
+  useEffect(() => ctx.registerChain?.(() => {
+    if (outRef.current.trim()) ctx.chain(outRef.current);
+    else ctx.toast("还没有可继续处理的结果");
+  }), [ctx.registerChain]);
 
   useEffect(() => setText(input), [input]);
   useEffect(() => ctx.remember(text, () => ({ steps: steps.join(",") })), [text, steps]);
@@ -62,7 +70,7 @@ export function TextTool({ input, args, ctx }: FeatureProps) {
     <div
       class="fx-page fx-text"
       onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && out) {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !e.isComposing && out) {
           e.preventDefault();
           void ctx.copy(out, "已复制结果");
         }
@@ -140,6 +148,9 @@ export function TextTool({ input, args, ctx }: FeatureProps) {
             <span class="fx-spacer" />
             <Btn small ghost disabled={!steps.length || out === text} title="把结果放到左边，接着处理" onClick={useAsInput}>
               <CornerDownLeft size={13} /> 用作输入
+            </Btn>
+            <Btn small ghost disabled={!out} title={`带回主搜索框继续处理（${chainKey}）`} onClick={() => ctx.chain(out)}>
+              <Forward size={13} /> 继续处理
             </Btn>
             <span title={`${mod}回车`}>
               <CopyBtn text={out} copy={ctx.copy} label="复制" />

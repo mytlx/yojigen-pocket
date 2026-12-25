@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { ArrowLeftRight } from "lucide-preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ArrowLeftRight, Forward } from "lucide-preact";
 import { Btn, CopyBtn, Seg, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
 
@@ -83,6 +83,14 @@ export function CodecTool({ input, args, ctx }: FeatureProps) {
     }
   }, [text, mode, dir]);
 
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
+  const outRef = useRef(result.out);
+  outRef.current = result.out;
+  useEffect(() => ctx.registerChain?.(() => {
+    if (outRef.current.trim()) ctx.chain(outRef.current);
+    else ctx.toast("还没有可继续处理的结果");
+  }), [ctx.registerChain]);
+
   return (
     <div class="fx-page">
       <div class="fx-toolbar">
@@ -123,6 +131,9 @@ export function CodecTool({ input, args, ctx }: FeatureProps) {
               }}
             >
               <ArrowLeftRight size={14} /> 交换
+            </Btn>
+            <Btn small ghost disabled={!result.out} title={`带回主搜索框继续处理（${chainKey}）`} onClick={() => ctx.chain(result.out)}>
+              <Forward size={14} /> 继续处理
             </Btn>
             <CopyBtn text={result.out} copy={ctx.copy} label="复制" />
           </div>

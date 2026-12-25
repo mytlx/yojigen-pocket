@@ -61,12 +61,14 @@ func (systemElevated) Write(path, src, sum, old string) error {
 }
 
 // grantScript 用访问控制列表给当前用户加上写这一个文件的权限，不改文件的所有者。
+// 授权前先清除同款旧条目避免重复叠加，撤销时循环清干净避免单次 -a 残留。
 func grantScript(path, name string, allow bool) string {
-	op := "-a"
+	rule := quote("user:" + name + " allow write,append")
+	p := quote(path)
 	if allow {
-		op = "+a"
+		return "while /bin/chmod -a " + rule + " " + p + " 2>/dev/null; do :; done\n/bin/chmod +a " + rule + " " + p
 	}
-	return "/bin/chmod " + op + " " + quote("user:"+name+" allow write,append") + " " + quote(path)
+	return "while /bin/chmod -a " + rule + " " + p + " 2>/dev/null; do :; done"
 }
 
 func (systemElevated) Grant(path string, allow bool) error {

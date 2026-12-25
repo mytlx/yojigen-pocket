@@ -9,6 +9,10 @@ export interface FeatureCtx {
   copy(text: string, label?: string): Promise<void>;
   /** 切到另一个功能页（例如识别后去翻译）。 */
   open(feature: string, input?: string, args?: Record<string, string>): void;
+  /** 把当前结果文字重新带回主搜索框，变成新的 Super Payload 继续处理。 */
+  chain(text: string): void;
+  /** 注册当前功能页的回流快捷键（Ctrl+E / ⌘E）处理器，返回取消注册函数。 */
+  registerChain?(fn: () => void): () => void;
   /** 关闭这个功能页：主窗口里是返回搜索，独立窗口里是关窗口。 */
   close(): void;
   /** 分离成独立窗口（已经是独立窗口时什么都不做）。 */

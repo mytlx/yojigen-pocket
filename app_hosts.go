@@ -59,8 +59,10 @@ func (a *App) syncHostsCommands() {
 	a.features.SetDynamic(list)
 }
 
-// switchHosts 从搜索框或快捷键切换一套方案，并写进文件。没写成时把勾选还原，不留下“勾上了但没生效”的状态。
+// switchHosts 从搜索框或快捷键切换一套方案，并写进文件。串行执行并仅回滚当前切换的方案，避免并发切换互相覆盖。
 func (a *App) switchHosts(id string) {
+	a.hostsSwitchMu.Lock()
+	defer a.hostsSwitchMu.Unlock()
 	before := a.hosts.Schemes()
 	for _, s := range before {
 		if s.ID != id {
@@ -71,9 +73,7 @@ func (a *App) switchHosts(id string) {
 			err = a.hosts.Apply()
 		}
 		if err != nil {
-			for _, old := range before {
-				_ = a.hosts.Toggle(old.ID, old.On)
-			}
+			_ = a.hosts.Toggle(id, s.On)
 			if !errors.Is(err, hosts.ErrCanceled) {
 				logError("hosts", "切换「%s」失败：%v", s.Name, err)
 				a.host.Notify("Hosts 没有切换", err.Error())

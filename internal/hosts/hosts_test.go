@@ -270,3 +270,23 @@ func TestFetch(t *testing.T) {
 		t.Errorf("不是 hosts 的内容不能覆盖原来的：%v", err)
 	}
 }
+
+func TestDecodeMixedGBKAndManagedUTF8AndMarkSpoofing(t *testing.T) {
+	// GBK 原注释 + UTF-8 托管方案：解码后两段中文都应正常无乱码
+	gbkRaw := []byte("# \xd6\xd0\xce\xc4\r\n127.0.0.1 localhost\r\n")
+	schemes := []Scheme{{
+		ID:      "s1",
+		Name:    "开发环境",
+		Content: "# ---- 伪造方案\n10.0.0.1 dev.local",
+		On:      true,
+	}}
+	composed, _ := compose(gbkRaw, schemes)
+	decoded := decode(composed)
+	if !strings.Contains(decoded, "# 中文") || !strings.Contains(decoded, "开发环境") {
+		t.Fatalf("mixed GBK + UTF-8 decode produced mojibake:\n%s", decoded)
+	}
+	names := namesIn(composed)
+	if !names["开发环境"] || names["伪造方案"] {
+		t.Fatalf("namesIn polluted by scheme content: %+v", names)
+	}
+}

@@ -183,14 +183,28 @@ func (m *Manager) Preview() (current, next string, err error) {
 	return decode(raw), decode(out), nil
 }
 
-// decode 把文件内容变成可以显示的文字。Windows 上老的 hosts 里，中文注释常常是 GBK。
+// decode 把文件内容变成可以显示的文字。Windows 上老的 hosts 里，中文注释常常是 GBK；
+// 若已插入本应用的 UTF-8 托管块，分段解码可避免把 UTF-8 托管块误按 GB18030 解码导致乱码。
 func decode(raw []byte) string {
-	if !utf8.Valid(raw) {
-		if s, err := simplifiedchinese.GB18030.NewDecoder().Bytes(raw); err == nil {
-			raw = s
+	decodeSeg := func(seg []byte) string {
+		if len(seg) == 0 {
+			return ""
 		}
+		if !utf8.Valid(seg) {
+			if s, err := simplifiedchinese.GB18030.NewDecoder().Bytes(seg); err == nil {
+				seg = s
+			}
+		}
+		return string(seg)
 	}
-	return strings.ReplaceAll(strings.TrimPrefix(string(raw), "\ufeff"), "\r\n", "\n")
+	var text string
+	before, block, after := split(raw)
+	if len(block) > 0 {
+		text = decodeSeg(before) + string(block) + decodeSeg(after)
+	} else {
+		text = decodeSeg(raw)
+	}
+	return strings.ReplaceAll(strings.TrimPrefix(text, "\ufeff"), "\r\n", "\n")
 }
 
 func (m *Manager) writable() bool {

@@ -1,8 +1,8 @@
 {
   "id": "sql-toolkit",
   "name": "SQL 助手",
-  "version": "1.0.1",
-  "api": 1,
+  "version": "1.1.0",
+  "api": 4,
   "description": "支持 MySQL / PostgreSQL / Oracle / SQLite 四大方言：IN 批量拼接、集合比对与表格多列转 SQL、MyBatis 日志还原、DDL 转实体与格式化、动态变量收藏夹及运维急救速查库",
   "icon": "svg:database",
   "tools": [
@@ -40,7 +40,20 @@
       ]
     }
   ],
+  "search": [
+    {
+      "id": "favorites",
+      "title": "搜索 SQL 收藏",
+      "icon": "svg:database",
+      "placeholder": "搜索 SQL 收藏夹标题、标签或语句…",
+      "mode": "index",
+      "tool": "sql-toolkit",
+      "weight": 0.86
+    }
+  ],
   "permissions": {
-    "files": true
+    "files": true,
+    "clipboard": true,
+    "search": true
   }
 }

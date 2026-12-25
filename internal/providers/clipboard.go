@@ -43,9 +43,16 @@ type ClipEntry struct {
 	// Favorite 是收藏：排在最前面，不会被自动清理，也不占历史的条数。早先叫置顶，存盘时沿用 pinned 这个名字。
 	Favorite bool `json:"pinned,omitempty"`
 	// Note 是收藏时写的备注，可以搜。
-	Note       string `json:"note,omitempty"`
-	target     *match.Target
+	Note string `json:"note,omitempty"`
+	// MaskOverride 是单条手动打码覆盖：空按规则自动判断，"on" 强制打码，"off" 强制显示明文。
+	MaskOverride string `json:"mask,omitempty"`
+	target       *match.Target
 	noteTarget *match.Target
+	chars      int
+	lines      int
+	lowerText  string
+	lowerNote  string
+	lowerApp   string
 }
 
 // ClipSource 读取系统剪贴板。
@@ -82,7 +89,10 @@ func (c *Clipboard) Suppress(d time.Duration) {
 	c.suppressUntil.Store(time.Now().Add(d).UnixMilli())
 }
 
-const maxClipText = 1 << 20
+const (
+	maxClipText  = 1 << 20
+	maxClipImage = 32 << 20
+)
 
 // Info 实现 core.Provider。
 func (c *Clipboard) Info() core.Info {
@@ -172,6 +182,15 @@ func (e *ClipEntry) prepare() {
 	if strings.TrimSpace(e.Note) != "" {
 		e.noteTarget = match.Prepare(e.Note)
 	}
+	if e.Kind == "text" {
+		e.chars = utf8.RuneCountInString(e.Text)
+		e.lines = strings.Count(strings.TrimRight(e.Text, "\n"), "\n") + 1
+		e.lowerText = strings.ToLower(e.Text)
+	} else {
+		e.chars, e.lines, e.lowerText = 0, 0, ""
+	}
+	e.lowerNote = strings.ToLower(e.Note)
+	e.lowerApp = strings.ToLower(e.App)
 }
 
 // matchScore 看一条历史和搜索词对不对得上：内容、备注、来源应用都算。对不上返回 false。
@@ -186,11 +205,11 @@ func (e *ClipEntry) matchScore(q match.Query, lower string, i int) (float64, []i
 	}
 	tail := float64(i) * 0.0001
 	switch {
-	case e.Kind == "text" && strings.Contains(strings.ToLower(e.Text), lower):
+	case e.Kind == "text" && strings.Contains(e.lowerText, lower):
 		return 0.5 - tail, nil, true
-	case e.Note != "" && strings.Contains(strings.ToLower(e.Note), lower):
+	case e.lowerNote != "" && strings.Contains(e.lowerNote, lower):
 		return 0.45 - tail, nil, true
-	case e.App != "" && strings.Contains(strings.ToLower(e.App), lower):
+	case e.lowerApp != "" && strings.Contains(e.lowerApp, lower):
 		return 0.3 - tail, nil, true
 	}
 	return 0, nil, false
@@ -258,6 +277,9 @@ func (c *Clipboard) capture() {
 		return
 	}
 	cfg := c.Config()
+	if cfg.Clipboard.Paused {
+		return
+	}
 	// 先看是从哪个应用复制的，再读内容：被忽略的应用复制的东西一点都不读，图片也不会存到磁盘上。
 	front := platform.FrontApp()
 	for _, ignore := range cfg.Clipboard.IgnoreApps {
@@ -283,8 +305,11 @@ func (c *Clipboard) read(cfg *store.Config) *ClipEntry {
 		return &ClipEntry{ID: hashText("files:" + strings.Join(files, "\n")), Kind: "files", Files: files, Time: now}
 	}
 	if text := c.Source.ReadText(); strings.TrimSpace(text) != "" {
+		// 先基于原始全文算去重哈希，再按字节截断，避免不同超长文本因前缀相同被错误去重。
+		id := hashText("text:" + text)
+		origSize := int64(len(text))
 		text = truncateBytes(text, maxClipText)
-		return &ClipEntry{ID: hashText("text:" + text), Kind: "text", Text: text, Size: int64(len(text)), Time: now}
+		return &ClipEntry{ID: id, Kind: "text", Text: text, Size: origSize, Time: now}
 	}
 	if cfg.Clipboard.Images && c.Source.HasImage() {
 		data := c.Source.ReadImage()
@@ -302,6 +327,9 @@ func (c *Clipboard) read(cfg *store.Config) *ClipEntry {
 
 // saveImage 把图片存进历史的目录，填上类型、编号、位置、大小和尺寸。
 func (c *Clipboard) saveImage(e *ClipEntry, data []byte) error {
+	if len(data) > maxClipImage {
+		return errors.New("剪贴板图片超过 32 MB 上限")
+	}
 	e.Kind, e.ID = "image", hashText("image:"+string(data))
 	e.Image = filepath.Join(c.Dir, "clipboard", e.ID+".png")
 	e.Size = int64(len(data))
@@ -322,7 +350,10 @@ func (c *Clipboard) Put(e ClipEntry, image []byte) error {
 	case len(e.Files) > 0:
 		e.Kind, e.ID = "files", hashText("files:"+strings.Join(e.Files, "\n"))
 	default:
-		e.Kind, e.ID, e.Size = "text", hashText("text:"+e.Text), int64(len(e.Text))
+		origSize := int64(len(e.Text))
+		id := hashText("text:" + e.Text)
+		e.Text = truncateBytes(e.Text, maxClipText)
+		e.Kind, e.ID, e.Size = "text", id, origSize
 	}
 	if e.Time.IsZero() {
 		e.Time = time.Now()
@@ -369,7 +400,7 @@ func (c *Clipboard) add(e *ClipEntry, cfg *store.Config) {
 	defer c.mu.Unlock()
 	if i := slices.IndexFunc(c.entries, func(x *ClipEntry) bool { return x.ID == e.ID }); i >= 0 {
 		old := c.entries[i]
-		e.Favorite, e.Note = old.Favorite, old.Note
+		e.Favorite, e.Note, e.MaskOverride = old.Favorite, old.Note, old.MaskOverride
 		if old.App != "" {
 			e.App, e.AppPath = old.App, old.AppPath
 		}
@@ -412,6 +443,9 @@ func (c *Clipboard) prune(cfg *store.Config) {
 		}
 		if count >= cfg.Clipboard.MaxItems || e.Time.Before(deadline) {
 			removeImage(e.Image)
+			if c.last != nil && c.last.ID == e.ID {
+				c.last = nil
+			}
 			continue
 		}
 		kept = append(kept, e)
@@ -509,8 +543,55 @@ func (c *Clipboard) Search(_ context.Context, req *core.Request) []core.Item {
 	return append(pinned, rest...)
 }
 
+func (c *Clipboard) maskState(e *ClipEntry, cfg *store.Config) (masked bool, reason string) {
+	if e.Kind != "text" {
+		return false, ""
+	}
+	switch e.MaskOverride {
+	case "on":
+		return true, "手动打码"
+	case "off":
+		return false, ""
+	}
+	if cfg != nil && cfg.Clipboard.MaskSensitive {
+		if _, label, ok := DetectSensitive(e.Text, cfg.Clipboard.MaskRules); ok {
+			return true, label
+		}
+	}
+	return false, ""
+}
+
+// ToggleMask 切换单条记录的打码状态，返回切换后是否处于打码状态。
+func (c *Clipboard) ToggleMask(id string) bool {
+	var cfg *store.Config
+	if c.Config != nil {
+		cfg = c.Config()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.entries {
+		if e.ID == id {
+			currentlyMasked, _ := c.maskState(e, cfg)
+			if currentlyMasked {
+				e.MaskOverride = "off"
+				c.scheduleSave()
+				return false
+			}
+			e.MaskOverride = "on"
+			c.scheduleSave()
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Clipboard) item(e *ClipEntry) core.Item {
 	id := e.ID
+	var cfg *store.Config
+	if c.Config != nil {
+		cfg = c.Config()
+	}
+	masked, maskReason := c.maskState(e, cfg)
 	sub := humanTime(e.Time)
 	if e.App != "" {
 		sub += " · " + e.App
@@ -518,9 +599,14 @@ func (c *Clipboard) item(e *ClipEntry) core.Item {
 	if e.Note != "" {
 		sub = e.Note + " · " + sub
 	}
+	title := truncate(e.label(), 200)
+	if masked {
+		title = MaskText(e.label())
+		sub = "已打码 · " + maskReason + " · " + sub
+	}
 	it := core.Item{
 		ID:       "clipboard:" + id,
-		Title:    truncate(e.label(), 200),
+		Title:    title,
 		Subtitle: sub,
 		Source:   "clipboard",
 		Ephem:    true,
@@ -541,15 +627,47 @@ func (c *Clipboard) item(e *ClipEntry) core.Item {
 	default:
 		it.Icon = "svg:text"
 		paste.Text, cp.Text = e.Text, e.Text
-		it.Preview = &core.Preview{Type: "text", Text: truncate(e.Text, 20000), Info: HumanSize(e.Size)}
+		previewText := truncate(e.Text, 20000)
+		if masked {
+			it.Icon = "svg:eye-off"
+			previewText = MaskText(e.Text) + "\n\n（回车仍会粘贴原始内容，⌘/Ctrl+K 可取消打码）"
+		}
+		it.Preview = &core.Preview{Type: "text", Text: previewText, Info: HumanSize(e.Size)}
+	}
+	it.Actions = []core.Action{paste, cp}
+	if !masked && e.Kind == "text" {
+		if ts, ok := TimestampHint(e.Text); ok {
+			it.Subtitle = "时间 " + ts + " · " + it.Subtitle
+			it.Actions = append(it.Actions, core.Action{Type: core.ActionCopy, Title: "复制本地时间（" + ts + "）", Text: ts})
+		}
+		if clean, removed, ok := CleanTrackingURL(e.Text); ok {
+			it.Actions = append(it.Actions, core.Action{Type: core.ActionCopy, Title: fmt.Sprintf("清洗追踪参数并复制（去 %d 项）", removed), Text: clean})
+		}
+		if col, ok := ColorHint(e.Text); ok {
+			it.Subtitle = "颜色 " + col + " · " + it.Subtitle
+		}
+	}
+	if e.Kind == "text" && !masked && scriptsLooksOpenable(strings.TrimSpace(e.Text)) {
+		it.Actions = append(it.Actions, core.Action{Type: core.ActionOpen, Title: "打开", Target: strings.TrimSpace(e.Text)})
+	}
+	if e.Kind == "text" {
+		maskTitle := "设为打码"
+		if masked {
+			maskTitle = "取消打码"
+		}
+		it.Actions = append(it.Actions, core.Action{Type: core.ActionFunc, Title: maskTitle, KeepOpen: true, Fn: func(_ context.Context, r *core.Run) error {
+			if c.ToggleMask(id) {
+				r.Toast("已设为打码显示")
+			} else {
+				r.Toast("已取消打码")
+			}
+			r.Refresh()
+			return nil
+		}})
 	}
 	favTitle := "收藏"
 	if e.Favorite {
 		favTitle = "取消收藏"
-	}
-	it.Actions = []core.Action{paste, cp}
-	if e.Kind == "text" && scriptsLooksOpenable(strings.TrimSpace(e.Text)) {
-		it.Actions = append(it.Actions, core.Action{Type: core.ActionOpen, Title: "打开", Target: strings.TrimSpace(e.Text)})
 	}
 	it.Actions = append(it.Actions,
 		core.Action{Type: core.ActionFunc, Title: favTitle, Shortcut: "mod+s", KeepOpen: true, Fn: func(_ context.Context, r *core.Run) error {
@@ -666,6 +784,14 @@ type ClipView struct {
 	// Favorite 是收藏着，Note 是备注。
 	Favorite bool   `json:"favorite,omitempty"`
 	Note     string `json:"note,omitempty"`
+	// 隐私打码与非侵入式增强信息。
+	Masked       bool   `json:"masked,omitempty"`
+	MaskReason   string `json:"maskReason,omitempty"`
+	MaskedText   string `json:"maskedText,omitempty"`
+	MaskOverride string `json:"maskOverride,omitempty"`
+	Timestamp    string `json:"timestamp,omitempty"`
+	CleanURL     string `json:"cleanUrl,omitempty"`
+	CleanRemoved int    `json:"cleanRemoved,omitempty"`
 }
 
 // Entries 列出历史：收藏的在前，其余按时间；query 不为空时按匹配程度（也能按备注、来源应用找）。
@@ -675,13 +801,14 @@ func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
 }
 
 // EntriesBetween 和 Entries 一样，只列出复制时间在 [since, until) 之间的；零值表示不限。
+// 先仅对轻量指针做过滤、打分、排序与截断，再为最终返回页构造 ClipView，大幅降低大历史搜索开销。
 func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, limit int) []ClipView {
 	q := match.NewQuery(strings.TrimSpace(query))
 	lower := strings.ToLower(strings.TrimSpace(query))
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	type scored struct {
-		v     ClipView
+		e     *ClipEntry
 		score float64
 	}
 	var list []scored
@@ -703,14 +830,7 @@ func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, l
 		if e.Favorite {
 			score += 2
 		}
-		v := ClipView{
-			ID: e.ID, Kind: e.Kind, Label: truncate(e.label(), 200), Image: e.Image, W: e.W, H: e.H, Files: e.Files, Size: HumanSize(e.Size),
-			App: e.App, AppPath: e.AppPath, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Favorite: e.Favorite, Note: e.Note,
-		}
-		if e.Kind == "text" {
-			v.Text, v.Chars, v.Lines = truncate(e.Text, 20000), utf8.RuneCountInString(e.Text), strings.Count(strings.TrimRight(e.Text, "\n"), "\n")+1
-		}
-		list = append(list, scored{v, score})
+		list = append(list, scored{e, score})
 	}
 	slices.SortStableFunc(list, func(a, b scored) int {
 		switch {
@@ -724,9 +844,39 @@ func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, l
 	if limit > 0 && len(list) > limit {
 		list = list[:limit]
 	}
+	var cfg *store.Config
+	if c.Config != nil {
+		cfg = c.Config()
+	}
 	out := make([]ClipView, len(list))
 	for i, x := range list {
-		out[i] = x.v
+		e := x.e
+		v := ClipView{
+			ID: e.ID, Kind: e.Kind, Label: truncate(e.label(), 200), Image: e.Image, W: e.W, H: e.H, Files: e.Files, Size: HumanSize(e.Size),
+			App: e.App, AppPath: e.AppPath, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Favorite: e.Favorite, Note: e.Note,
+			MaskOverride: e.MaskOverride,
+		}
+		if e.Kind == "text" {
+			v.Text = truncate(e.Text, 20000)
+			if e.chars > 0 || e.Text == "" {
+				v.Chars, v.Lines = e.chars, e.lines
+			} else {
+				v.Chars, v.Lines = utf8.RuneCountInString(e.Text), strings.Count(strings.TrimRight(e.Text, "\n"), "\n")+1
+			}
+			if masked, reason := c.maskState(e, cfg); masked {
+				v.Masked, v.MaskReason = true, reason
+				v.MaskedText = MaskText(e.Text)
+				v.Label = MaskText(e.label())
+			} else {
+				if ts, ok := TimestampHint(e.Text); ok {
+					v.Timestamp = ts
+				}
+				if clean, removed, ok := CleanTrackingURL(e.Text); ok {
+					v.CleanURL, v.CleanRemoved = clean, removed
+				}
+			}
+		}
+		out[i] = v
 	}
 	return out
 }

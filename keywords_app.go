@@ -23,11 +23,11 @@ type KeywordConflict struct {
 // moduleMeta 是内置模块在道具库里的名字和图标。
 var moduleMeta = map[string]struct{ title, icon string }{
 	"apps": {"应用搜索", "svg:app"}, "files": {"文件搜索", "svg:file"}, "clipboard": {"剪贴板历史", "svg:clipboard"},
-	"snippets": {"文本片段", "svg:snippet"}, "calc": {"计算器", "svg:calculator"}, "paths": {"路径浏览", "svg:folder"},
+	"snippets": {"文本片段", "svg:snippet"}, "knowledge": {"个人内容", "svg:book-open"}, "ports": {"端口管理", "svg:network"}, "calc": {"计算器", "svg:calculator"}, "paths": {"路径浏览", "svg:folder"},
 	"shell": {"命令行", "svg:terminal"}, "web": {"网页搜索", "svg:globe"}, "tools": {"快捷小工具", "svg:wrench"},
 }
 
-var moduleOrder = []string{"apps", "files", "clipboard", "snippets", "calc", "paths", "shell", "web", "tools"}
+var moduleOrder = []string{"apps", "files", "clipboard", "snippets", "knowledge", "ports", "calc", "paths", "shell", "web", "tools"}
 
 // customKeywords 实现 providers.CustomKeywords：查配置里有没有给这一项单独定关键词。
 func (a *App) customKeywords(id string) ([]string, bool) {

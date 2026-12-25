@@ -1,8 +1,8 @@
 {
   "id": "todo",
   "name": "待办清单",
-  "version": "1.0.0",
-  "api": 3,
+  "version": "1.1.0",
+  "api": 4,
   "description": "清单、分组、标签、优先级、日期提醒、重复、子任务，带日历、看板和四象限。一句话就能添加：明天下午3点开会",
   "icon": "svg:todo",
   "tools": [
@@ -19,5 +19,16 @@
       "matches": [{ "type": "text", "min": 1, "max": 500, "label": "添加到待办清单" }]
     }
   ],
-  "permissions": { "files": true, "reminders": true }
+  "search": [
+    {
+      "id": "todo",
+      "title": "搜索待办",
+      "icon": "svg:todo",
+      "placeholder": "搜索待办任务…",
+      "mode": "index",
+      "tool": "todo",
+      "weight": 0.88
+    }
+  ],
+  "permissions": { "files": true, "reminders": true, "search": true }
 }

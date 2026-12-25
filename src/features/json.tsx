@@ -41,6 +41,7 @@ import {
   Copy,
   Crosshair,
   FileCode2,
+  Forward,
   Layers3,
   Lightbulb,
   ListTree,
@@ -420,6 +421,20 @@ function Workspace({
     searchInput.current?.select();
   }
 
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
+  const chainRef = useRef<() => void>(() => {});
+  chainRef.current = () => {
+    if (busy || r.error || !text.length) {
+      ctx.toast("还没有可继续处理的 JSON 结果");
+      return;
+    }
+    void full("chain");
+  };
+  useEffect(() => {
+    if (!active) return;
+    return ctx.registerChain?.(() => chainRef.current());
+  }, [active, ctx.registerChain]);
+
   useEffect(() => {
     if (!active) return;
     const shortcut = (e: KeyboardEvent) => {
@@ -661,13 +676,15 @@ function Workspace({
     });
   }
 
-  async function full(op: "save" | "copy") {
+  async function full(op: "save" | "copy" | "chain") {
     if (busy || r.error || !worker.current) return;
     try {
       const res = await callWorker<{ full?: string }>({ full: true });
       if (typeof res.full !== "string") return;
       const { ctx: c, tab: t, mode: m } = live.current;
-      if (op === "copy") {
+      if (op === "chain") {
+        c.chain(res.full);
+      } else if (op === "copy") {
         await c.copy(res.full);
         markCopied("toolbar-copy");
       } else if (
@@ -987,6 +1004,16 @@ function Workspace({
             <SlidingModes mode={mode} modes={modes} onChange={setMode} />
             <span class="jx-chrome-sep" aria-hidden="true" />
             <div class="jx-actions">
+              <button
+                type="button"
+                class="jx-glass-btn"
+                title={`带回主搜索框继续处理（${chainKey}）`}
+                disabled={busy || !!err || !text.length}
+                onClick={() => void full("chain")}
+              >
+                <Forward size={14} />
+                <span>继续</span>
+              </button>
               <button
                 type="button"
                 class="jx-glass-btn"

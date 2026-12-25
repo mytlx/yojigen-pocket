@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { ChevronDown, Pin } from "lucide-preact";
 import { Launcher, Windows, events, type WindowInfo } from "../mygo";
 import "../shared/tokens.css";
@@ -43,6 +43,8 @@ document.title = initial.title ?? "Yojigen Pocket";
 function App() {
   const [view, setView] = useState(initial);
   const [platform, setPlatform] = useState("darwin");
+  const platformRef = useRef(platform);
+  platformRef.current = platform;
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [windows, setWindows] = useState<WindowInfo[]>([]);
   const [me, setMe] = useState(0);
@@ -50,6 +52,28 @@ function App() {
   const [top, setTop] = useState(false);
   const [version, setVersion] = useState(0); // 换了新输入时重新挂载功能页
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  const featureChain = useRef<(() => void) | null>(null);
+
+  const registerChain = useCallback((fn: () => void) => {
+    featureChain.current = fn;
+    return () => {
+      if (featureChain.current === fn) featureChain.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mac = platformRef.current === "darwin";
+      const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.altKey || e.shiftKey || e.code !== "KeyE") return;
+      if (!featureChain.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) featureChain.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -87,6 +111,10 @@ function App() {
     toast: showToast,
     copy: (t, label) => Launcher.copyText(t).then(() => showToast(label ?? "已复制")),
     open: (feature, input, args) => void Windows.detach({ feature, input, args, title: titles[feature] ?? feature, icon: icons[feature] }),
+    chain: (text) => {
+      if (text.trim()) void Windows.chainText(text);
+    },
+    registerChain,
     close: () => void Windows.control("close", 0),
     detach: () => {},
     remember: () => {},

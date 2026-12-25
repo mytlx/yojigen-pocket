@@ -15,6 +15,7 @@ import (
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
 	"yojigen-pocket/internal/platform"
+	"yojigen-pocket/internal/scripts"
 	"yojigen-pocket/internal/store"
 )
 
@@ -189,7 +190,7 @@ func readLines(ctx context.Context, limit int, name string, args ...string) ([]s
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); line != "" {
+		if line := strings.TrimSpace(scripts.Decode(sc.Bytes())); line != "" {
 			lines = append(lines, line)
 			if len(lines) >= limit {
 				break

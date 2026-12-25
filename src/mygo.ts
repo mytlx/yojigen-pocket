@@ -22,6 +22,12 @@ export interface Action {
 
 export type ActionType = string;
 
+export interface AppBlockRule {
+  app: string;
+  mode?: string;
+  hotkeys?: string[];
+}
+
 /** AppInfo 是页面启动时需要的信息。 */
 export interface AppInfo {
   /** 测试构建：允许端到端测试查看扩展页面内部 */
@@ -233,6 +239,13 @@ export interface ClipView {
   when: string;
   favorite?: boolean;
   note?: string;
+  masked?: boolean;
+  maskReason?: string;
+  maskedText?: string;
+  maskOverride?: string;
+  timestamp?: string;
+  cleanUrl?: string;
+  cleanRemoved?: number;
 }
 
 export interface ClipboardConfig {
@@ -240,6 +253,9 @@ export interface ClipboardConfig {
   maxDays: number;
   images: boolean;
   ignoreApps: string[];
+  paused?: boolean;
+  maskSensitive: boolean;
+  maskRules: string[];
 }
 
 export interface CommandInfo {
@@ -274,6 +290,8 @@ export interface Config {
   hotkey: string;
   hotkeysOff?: boolean;
   blockApps?: string[];
+  blockRules?: AppBlockRule[];
+  proxy: ProxyConfig;
   hideOnBlur: boolean;
   rememberSeconds: number;
   autoFillSeconds: number;
@@ -836,7 +854,9 @@ export interface Permissions {
   fetch?: string[];
   runner?: boolean;
   files?: boolean;
+  clipboard?: boolean;
   reminders?: boolean;
+  search?: boolean;
 }
 
 export interface Phrase {
@@ -915,6 +935,15 @@ export interface Preview {
   text?: string;
   url?: string;
   info?: string;
+}
+
+export interface ProxyConfig {
+  mode: string;
+  scheme?: string;
+  host?: string;
+  port?: number;
+  username?: string;
+  password?: string;
 }
 
 export interface QueryRequest {
@@ -1377,6 +1406,8 @@ export const Launcher = {
   resize: bind<[number, number], void>("Launcher.Resize", (width: number, height: number) => [width, height]),
   /** SetInTool 记录主窗口当前是否停留在工具页面或命令作用域中（隐藏后不自动重置）。 */
   setInTool: bind<[boolean], void>("Launcher.SetInTool", (active: boolean) => [active]),
+  /** TextPayload 把一段输出文字做成 Super Payload 带回主搜索框（用于回流连招）。 */
+  textPayload: bind<[string], PayloadInfo | null>("Launcher.TextPayload", (text: string) => [text]),
 } as const;
 
 /** Settings 是设置窗口调用的服务。 */
@@ -1484,10 +1515,14 @@ export const Settings = {
   snippets: bind<[], Snippet[]>("Settings.Snippets", () => []),
   /** SuspendHotkeys 在设置里录快捷键时暂停全部全局热键：否则按下已经在用的组合（比如 Alt+Space）会直接触发它，录不进去。 */
   suspendHotkeys: bind<[boolean], void>("Settings.SuspendHotkeys", (suspend: boolean) => [suspend]),
+  /** TestProxy 使用指定代理配置发起轻量连通性测试，返回往返延迟（毫秒）。 */
+  testProxy: bind<[ProxyConfig], number>("Settings.TestProxy", (cfg: ProxyConfig) => [cfg]),
 } as const;
 
 /** Windows 管理分离出来的独立窗口。 */
 export const Windows = {
+  /** ChainText 把独立窗口中的文字结果送回主窗口搜索框作为新的 Super Payload。 */
+  chainText: bind<[string], void>("Windows.ChainText", (text: string) => [text]),
   /** Control 调整调用者所在的窗口：opacity（0-1）、top（置顶 1/0）、hide、minimize、close。 */
   control: bind<[string, number], void>("Windows.Control", (op: string, value: number) => [op, value]),
   /** Current 返回调用者所在窗口的信息。 */
@@ -1762,6 +1797,8 @@ export const Clips = {
   clear: bind<[], void>("Clips.Clear", () => []),
   /** Copy 把一条放回剪贴板。 */
   copy: bind<[string], void>("Clips.Copy", (id: string) => [id]),
+  /** CopyText 复制指定文本（如清洗追踪参数后的链接、本地时间字符串）。 */
+  copyText: bind<[string], void>("Clips.CopyText", (text: string) => [text]),
   /** ImageFile 返回一张图片存在哪里（交给文字识别）。 */
   imageFile: bind<[string], string>("Clips.ImageFile", (id: string) => [id]),
   /**
@@ -1771,6 +1808,8 @@ export const Clips = {
   list: bind<[string, string, number, number], ClipView[]>("Clips.List", (query: string, kind: string, since: number, until: number) => [query, kind, since, until]),
   /** Paste 把一条粘贴到之前的窗口：主窗口里会先收起自己；独立窗口里只是复制（它不知道该贴到哪）。 */
   paste: bind<[string], boolean>("Clips.Paste", (id: string) => [id]),
+  /** Paused 报告剪贴板记录是否已手动暂停。 */
+  paused: bind<[], boolean>("Clips.Paused", () => []),
   /** Remove 删除一条。 */
   remove: bind<[string], void>("Clips.Remove", (id: string) => [id]),
   /** Reveal 在文件夹里显示这一条的文件（文件取第一个）。 */
@@ -1779,10 +1818,14 @@ export const Clips = {
   saveImage: bind<[string], string>("Clips.SaveImage", (id: string) => [id]),
   /** SetNote 写备注（同时收藏）；空字符串清掉备注。 */
   setNote: bind<[string, string], void>("Clips.SetNote", (id: string, note: string) => [id, note]),
+  /** SetPaused 设置剪贴板记录暂停/恢复。 */
+  setPaused: bind<[boolean], void>("Clips.SetPaused", (paused: boolean) => [paused]),
   /** Text 返回一条文字记录的完整内容。 */
   text: bind<[string], string>("Clips.Text", (id: string) => [id]),
   /** ToggleFavorite 收藏或取消收藏，返回切换后是不是收藏着。 */
   toggleFavorite: bind<[string], boolean>("Clips.ToggleFavorite", (id: string) => [id]),
+  /** ToggleMask 切换单条记录的打码状态，返回切换后是否打码。 */
+  toggleMask: bind<[string], boolean>("Clips.ToggleMask", (id: string) => [id]),
 } as const;
 
 /** WinTools 是 Windows 工具页的服务。 */

@@ -3,9 +3,11 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -143,10 +145,18 @@ func (c *Config) addWebPresets(after int) {
 
 // ClipboardConfig 是剪贴板历史设置。
 type ClipboardConfig struct {
-	MaxItems   int      `json:"maxItems"`
-	MaxDays    int      `json:"maxDays"`
-	Images     bool     `json:"images"`
-	IgnoreApps []string `json:"ignoreApps"` // 这些应用复制的内容不记录
+	MaxItems      int      `json:"maxItems"`
+	MaxDays       int      `json:"maxDays"`
+	Images        bool     `json:"images"`
+	IgnoreApps    []string `json:"ignoreApps"`           // 这些应用复制的内容不记录
+	Paused        bool     `json:"paused,omitempty"`     // 手动暂停记录
+	MaskSensitive bool     `json:"maskSensitive"`        // 命中敏感规则时默认打码显示
+	MaskRules     []string `json:"maskRules"`            // 启用的敏感规则 ID
+}
+
+// DefaultMaskRules 返回默认启用的全部敏感内容识别规则。
+func DefaultMaskRules() []string {
+	return []string{"api_key", "jwt", "otp", "bank_card", "id_card", "phone"}
 }
 
 // FilesConfig 是文件搜索设置。
@@ -321,6 +331,23 @@ type PinConfig struct {
 	Exclude   []string `json:"exclude"`   // 不置顶的程序（进程名，例如 game.exe）
 }
 
+// ProxyConfig 是网络代理设置：off 关闭（直连）、system 使用系统代理、manual 自定义代理。
+type ProxyConfig struct {
+	Mode     string `json:"mode"`               // off | system | manual
+	Scheme   string `json:"scheme,omitempty"`   // http | socks5
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+// AppBlockRule 描述某个程序在前台时的快捷键屏蔽规则。
+type AppBlockRule struct {
+	App     string   `json:"app"`               // 程序名（macOS）或进程名（Windows）
+	Mode    string   `json:"mode,omitempty"`    // all（屏蔽全部）| only（仅屏蔽选中）| except（仅保留选中）
+	Hotkeys []string `json:"hotkeys,omitempty"` // 快捷键 ID 列表
+}
+
 // Config 是 config.json 的完整结构。
 type Config struct {
 	DiagnosticLogging bool   `json:"diagnosticLogging"` // 日志保存到文件
@@ -328,9 +355,11 @@ type Config struct {
 	Hotkey            string `json:"hotkey"`
 	// HotkeysOff 为真时一个全局快捷键都不注册（唤出、直达、老板键……），从托盘图标打开。
 	HotkeysOff bool `json:"hotkeysOff,omitempty"`
-	// BlockApps 是屏蔽的程序：它们在前台时不注册任何全局快捷键，按键原样交给它们。
-	// 写程序名（Steam）或进程名（game.exe）。
-	BlockApps       []string          `json:"blockApps,omitempty"`
+	// BlockApps 是旧版全量屏蔽列表；读取时自动迁移进 BlockRules 并清空。
+	BlockApps []string `json:"blockApps,omitempty"`
+	// BlockRules 是按程序细粒度屏蔽/保留快捷键的规则。
+	BlockRules      []AppBlockRule    `json:"blockRules,omitempty"`
+	Proxy           ProxyConfig       `json:"proxy"`
 	HideOnBlur      bool              `json:"hideOnBlur"`
 	RememberSeconds int               `json:"rememberSeconds"` // 再次唤出时保留上次输入的秒数
 	AutoFillSeconds int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
@@ -381,15 +410,18 @@ func DefaultModules() map[string]Module {
 		"self":      {Enabled: true, Global: true, Weight: 1, Prefix: "pocket"},
 		"calc":      {Enabled: true, Global: true, Weight: 1, Prefix: "="},
 		"tools":     {Enabled: true, Global: true, Weight: 0.95},
-		"snippets":  {Enabled: true, Global: true, Weight: 0.9, Prefix: "sn"},
-		"clipboard": {Enabled: true, Global: false, Weight: 1, Prefix: "cb"},
-		"files":     {Enabled: true, Global: true, Weight: 0.7, Prefix: "f"},
-		"paths":     {Enabled: true, Global: true, Weight: 1},
-		"shell":     {Enabled: true, Global: false, Weight: 1, Prefix: ">"},
-		"features":  {Enabled: true, Global: true, Weight: 1.05},
-		"windows":   {Enabled: true, Global: true, Weight: 1.1},
-		"web":       {Enabled: true, Global: true, Weight: 0.5, Prefix: "?"},
-		"wintools":  {Enabled: true, Global: true, Weight: 1},
+		"snippets":      {Enabled: true, Global: true, Weight: 0.9, Prefix: "sn"},
+		"clipboard":     {Enabled: true, Global: false, Weight: 1, Prefix: "cb"},
+		"knowledge":     {Enabled: true, Global: false, Weight: 1, Prefix: "? ？"},
+		"ports":         {Enabled: true, Global: false, Weight: 1, Prefix: "port dk"},
+		"files":         {Enabled: true, Global: true, Weight: 0.7, Prefix: "f"},
+		"paths":         {Enabled: true, Global: true, Weight: 1},
+		"shell":         {Enabled: true, Global: false, Weight: 1, Prefix: ">"},
+		"features":      {Enabled: true, Global: true, Weight: 1.05},
+		"windows":       {Enabled: true, Global: true, Weight: 1.1},
+		"web":           {Enabled: true, Global: true, Weight: 0.5, Prefix: ""},
+		"plugin-search": {Enabled: true, Global: true, Weight: 1},
+		"wintools":      {Enabled: true, Global: true, Weight: 1},
 	}
 }
 
@@ -401,6 +433,7 @@ func DefaultConfig() *Config {
 	}
 	c := &Config{
 		Hotkey:          DefaultHotkey,
+		Proxy:           ProxyConfig{Mode: "system", Scheme: "http"},
 		HideOnBlur:      true,
 		RememberSeconds: 3,
 		AutoFillSeconds: 0,
@@ -422,7 +455,7 @@ func DefaultConfig() *Config {
 		Modules:         DefaultModules(),
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
-		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore},
+		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules()},
 		Files:           FilesConfig{Roots: []string{"~/Desktop", "~/Documents", "~/Downloads"}, FindPreview: true, FindMeta: true, FindScope: "home"},
 		Interpreters:    map[string]string{},
 		URIAllowlist:    []string{},
@@ -523,6 +556,9 @@ func (c *Config) Normalize() {
 	if c.Clipboard.MaxDays <= 0 {
 		c.Clipboard.MaxDays = d.Clipboard.MaxDays
 	}
+	if c.Clipboard.MaskRules == nil {
+		c.Clipboard.MaskRules = []string{}
+	}
 	if c.Modules == nil {
 		c.Modules = map[string]Module{}
 	}
@@ -551,14 +587,75 @@ func (c *Config) Normalize() {
 	if c.Interpreters == nil {
 		c.Interpreters = map[string]string{}
 	}
-	var blocks []string
-	for _, n := range c.BlockApps {
-		n = strings.TrimSpace(n)
-		if n != "" && !slices.ContainsFunc(blocks, func(x string) bool { return strings.EqualFold(x, n) }) {
-			blocks = append(blocks, n)
+	switch c.Proxy.Mode {
+	case "off", "system", "manual":
+	default:
+		c.Proxy.Mode = "system"
+	}
+	c.Proxy.Scheme = strings.ToLower(strings.TrimSpace(c.Proxy.Scheme))
+	if c.Proxy.Scheme == "socks5h" {
+		c.Proxy.Scheme = "socks5"
+	}
+	if c.Proxy.Scheme != "socks5" {
+		c.Proxy.Scheme = "http"
+	}
+	c.Proxy.Host = strings.TrimSpace(c.Proxy.Host)
+	if strings.Contains(c.Proxy.Host, "://") {
+		if u, err := url.Parse(c.Proxy.Host); err == nil && u.Hostname() != "" {
+			sc := strings.ToLower(u.Scheme)
+			if sc == "socks5h" {
+				sc = "socks5"
+			}
+			if sc == "http" || sc == "socks5" {
+				c.Proxy.Scheme = sc
+			}
+			c.Proxy.Host = u.Hostname()
+			if c.Proxy.Port == 0 && u.Port() != "" {
+				if n, err := strconv.Atoi(u.Port()); err == nil && n >= 1 && n <= 65535 {
+					c.Proxy.Port = n
+				}
+			}
 		}
 	}
-	c.BlockApps = blocks
+	if c.Proxy.Port < 1 || c.Proxy.Port > 65535 {
+		c.Proxy.Port = 0
+	}
+	c.Proxy.Username = strings.TrimSpace(c.Proxy.Username)
+
+	// 兼容旧版 blockApps：合并进 blockRules 后清空，避免删除规则后重加载复活。
+	rawRules := make([]AppBlockRule, 0, len(c.BlockRules)+len(c.BlockApps))
+	rawRules = append(rawRules, c.BlockRules...)
+	for _, n := range c.BlockApps {
+		n = strings.TrimSpace(n)
+		if n != "" {
+			rawRules = append(rawRules, AppBlockRule{App: n, Mode: "all"})
+		}
+	}
+	var rules []AppBlockRule
+	for _, r := range rawRules {
+		app := strings.TrimSpace(r.App)
+		if app == "" || slices.ContainsFunc(rules, func(x AppBlockRule) bool { return strings.EqualFold(x.App, app) }) {
+			continue
+		}
+		mode := r.Mode
+		switch mode {
+		case "only", "except":
+		default:
+			mode = "all"
+		}
+		var hks []string
+		if mode != "all" {
+			for _, id := range r.Hotkeys {
+				id = strings.TrimSpace(id)
+				if id != "" && !slices.Contains(hks, id) {
+					hks = append(hks, id)
+				}
+			}
+		}
+		rules = append(rules, AppBlockRule{App: app, Mode: mode, Hotkeys: hks})
+	}
+	c.BlockRules = rules
+	c.BlockApps = nil
 	if c.URIAllowlist == nil {
 		c.URIAllowlist = []string{}
 	}
@@ -724,6 +821,7 @@ func ParseConfig(data []byte) (*Config, error) {
 		Modules    map[string]json.RawMessage `json:"modules"`
 		Web        json.RawMessage            `json:"web"`
 		WebPresets *int                       `json:"webPresets"`
+		Clipboard  map[string]json.RawMessage `json:"clipboard"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, describeJSONError(data, err)
@@ -734,6 +832,13 @@ func ParseConfig(data []byte) (*Config, error) {
 	c.Web = nil
 	if err := json.Unmarshal(data, c); err != nil {
 		return nil, describeJSONError(data, err)
+	}
+	// 旧配置没有这两个字段时自动补上默认值；显式写 false 或 [] 则尊重用户选择。
+	if _, has := raw.Clipboard["maskSensitive"]; !has {
+		c.Clipboard.MaskSensitive = true
+	}
+	if _, has := raw.Clipboard["maskRules"]; !has {
+		c.Clipboard.MaskRules = DefaultMaskRules()
 	}
 	switch {
 	case raw.Web == nil:
@@ -750,6 +855,13 @@ func ParseConfig(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("modules.%s: %w", id, err)
 		}
 		modules[id] = m
+	}
+	// 老配置升级：新增 knowledge（默认前缀 ? ？）时，若旧配置的 web 仍占着默认 "?" 则释放给 knowledge。
+	if _, hasKnowledge := raw.Modules["knowledge"]; !hasKnowledge {
+		if web, ok := modules["web"]; ok && strings.TrimSpace(web.Prefix) == "?" {
+			web.Prefix = ""
+			modules["web"] = web
+		}
 	}
 	c.Modules = modules
 	c.Normalize()

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"yojigen-pocket/internal/store"
@@ -70,9 +71,12 @@ func ClearStaleForVersion(st *RuntimeState, currentVersion string) bool {
 		st.SkippedVersion = ""
 		changed = true
 	}
-	if st.NotifiedVersion != "" && CompareVersions(currentVersion, st.NotifiedVersion) >= 0 {
-		st.NotifiedVersion = ""
-		changed = true
+	if st.NotifiedVersion != "" {
+		notifiedVer := strings.TrimPrefix(st.NotifiedVersion, "ready:")
+		if CompareVersions(currentVersion, notifiedVer) >= 0 {
+			st.NotifiedVersion = ""
+			changed = true
+		}
 	}
 	return changed
 }

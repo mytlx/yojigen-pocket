@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { X } from "lucide-preact";
-import { Catalog, Settings, events, type CommandTarget, type HotkeyRow, type RunningApp } from "../mygo";
+import { Ban, Check, ChevronDown, ChevronRight, Search, X } from "lucide-preact";
+import { Catalog, Settings, events, type AppBlockRule, type CommandTarget, type HotkeyRow, type RunningApp } from "../mygo";
 import { hotkeyInputOptions, normalizeHotkeyInputMode, supportsHotkeyInput } from "../shared/hotkey";
 import { Icon } from "../shared/icons";
 import { formatAccelerator } from "../shared/theme";
 import type { SectionProps } from "./app";
-import { Button, Hotkey, Row, Section, Text, Toggle } from "./ui";
+import { Button, Hotkey, Row, Section, Segmented, Text, Toggle } from "./ui";
 
-/**
- * 快捷键：所有全局快捷键都在这一页。唤出、给各项绑的直达快捷键（含脚本自带的、摸鱼阅读已绑定的，
- * 连点器和键盘宏的只读）、以及只在 Pocket 窗口里有用的按键。道具库卡片上的「快捷键」改的是同一份。
- */
 /** 「禁用全部快捷键」：通用页和快捷键页都放一行，和托盘菜单里那一项是同一个设置。 */
 export function HotkeysOffRow({ config, update }: Pick<SectionProps, "config" | "update">) {
   return (
@@ -23,84 +19,290 @@ export function HotkeysOffRow({ config, update }: Pick<SectionProps, "config" | 
   );
 }
 
+interface HotkeyChoice {
+  id: string;
+  title: string;
+  accel: string;
+}
+
+function blockedAppsFor(id: string, rules: AppBlockRule[]): string[] {
+  const out: string[] = [];
+  for (const r of rules) {
+    const hks = r.hotkeys ?? [];
+    const blocked = r.mode === "only" ? hks.includes(id) : r.mode === "except" ? !hks.includes(id) : true;
+    if (blocked) out.push(r.app);
+  }
+  return out;
+}
+
+function ruleSummary(rule: AppBlockRule, choiceMap: Map<string, HotkeyChoice>): { text: string; tone: "neutral" | "block" | "keep" | "warn" } {
+  const mode = rule.mode === "only" || rule.mode === "except" ? rule.mode : "all";
+  const selected = rule.hotkeys ?? [];
+  if (mode === "all") return { text: "全部屏蔽", tone: "neutral" };
+  if (mode === "only") {
+    if (selected.length === 0) return { text: "未选快捷键", tone: "warn" };
+    if (selected.length === 1) return { text: `仅屏蔽 · ${choiceMap.get(selected[0]!)?.title ?? selected[0]}`, tone: "block" };
+    return { text: `仅屏蔽 ${selected.length} 项`, tone: "block" };
+  }
+  if (selected.length === 0) return { text: "未选保留项（等同全屏蔽）", tone: "warn" };
+  if (selected.length === 1) return { text: `仅保留 · ${choiceMap.get(selected[0]!)?.title ?? selected[0]}`, tone: "keep" };
+  return { text: `仅保留 ${selected.length} 项`, tone: "keep" };
+}
+
 /**
- * 屏蔽的程序：它们在前台时 Pocket 不注册任何全局快捷键，按键原样交给它们。
- * 可以从正在运行的程序里挑，也可以直接写名字（macOS 写程序名，Windows 写进程名）。
+ * 屏蔽的程序：顶部统一添加栏（手输进程名 / 从带搜索的运行中程序列表点选），
+ * 下方默认折叠的紧凑卡片展示语义化摘要，展开后用 3 档分段按钮 + 红/绿语义芯片精细配置。
  */
-function BlockApps({ config, update, info }: Pick<SectionProps, "config" | "update" | "info">) {
+function BlockApps({
+  config,
+  update,
+  info,
+  choices,
+  expandedApp,
+  setExpandedApp,
+  sectionRef,
+}: Pick<SectionProps, "config" | "update" | "info"> & {
+  choices: HotkeyChoice[];
+  expandedApp: string;
+  setExpandedApp: (app: string) => void;
+  sectionRef: preact.RefObject<HTMLDivElement>;
+}) {
   const [picking, setPicking] = useState(false);
   const [running, setRunning] = useState<RunningApp[]>([]);
+  const [filter, setFilter] = useState("");
   const [name, setName] = useState("");
-  const list = config.blockApps ?? [];
-  const has = (n: string) => list.some((x) => x.toLowerCase() === n.trim().toLowerCase());
+  const rules: AppBlockRule[] = config.blockRules ?? [];
+  const has = (n: string) => rules.some((x) => x.app.toLowerCase() === n.trim().toLowerCase());
   const add = (n: string) => {
-    n = n.trim();
-    if (n && !has(n)) update((c) => (c.blockApps = [...(c.blockApps ?? []), n]));
+    const app = n.trim();
+    if (!app) return;
+    if (!has(app)) {
+      update((c) => {
+        c.blockRules = [...(c.blockRules ?? []), { app, mode: "all" }];
+      });
+    }
+    setExpandedApp(app);
+    setPicking(false);
+    setFilter("");
   };
-  const remove = (n: string) => update((c) => (c.blockApps = (c.blockApps ?? []).filter((x) => x !== n)));
+  const remove = (app: string) => {
+    update((c) => {
+      c.blockRules = (c.blockRules ?? []).filter((x) => x.app !== app);
+    });
+    if (expandedApp.toLowerCase() === app.toLowerCase()) setExpandedApp("");
+  };
+  const setMode = (app: string, mode: string) =>
+    update((c) => {
+      c.blockRules = (c.blockRules ?? []).map((x) => (x.app === app ? { ...x, mode, hotkeys: mode === "all" ? undefined : (x.hotkeys ?? []) } : x));
+    });
+  const toggleHotkey = (app: string, id: string) =>
+    update((c) => {
+      c.blockRules = (c.blockRules ?? []).map((x) => {
+        if (x.app !== app) return x;
+        const cur = x.hotkeys ?? [];
+        const next = cur.includes(id) ? cur.filter((k) => k !== id) : [...cur, id];
+        return { ...x, hotkeys: next };
+      });
+    });
+
+  const choiceMap = new Map(choices.map((c) => [c.id, c]));
+  const q = filter.trim().toLowerCase();
+  const filteredRunning = q
+    ? running.filter((a) => a.name.toLowerCase().includes(q) || a.path.toLowerCase().includes(q))
+    : running;
   const win = info.platform === "windows";
+
   return (
-    <Section
-      title="屏蔽的程序"
-      description="这些程序在前台时，Pocket 不响应唤出和任何快捷键，按键原样交给它们。适合游戏、远程桌面、虚拟机，或者快捷键和 Pocket 冲突的软件。"
-      actions={
-        <Button
-          primary={picking}
-          onClick={() => {
-            if (!picking) void Settings.runningApps().then((r) => setRunning(r ?? []));
-            setPicking(!picking);
-          }}
-        >
-          {picking ? "收起" : "从正在运行的程序里选"}
-        </Button>
-      }
-    >
-      {picking && (
-        <div class="st-add st-block-pick">
-          {running.length === 0 && <div class="st-empty">没有读到正在运行的程序，可以在下面直接写名字。</div>}
-          {running.map((a) => (
-            <button class="st-found" key={a.path} disabled={has(a.name)} onClick={() => add(a.name)}>
-              <img src={a.icon} width={20} height={20} alt="" />
-              <span>{a.name}</span>
-              <em>{has(a.name) ? "已加入" : a.path}</em>
-            </button>
-          ))}
-        </div>
-      )}
-      <div class="st-block-list">
-        {list.map((n) => (
-          <span class="st-block-item" key={n}>
-            {n}
-            <button type="button" aria-label={`不再屏蔽${n}`} title="移除" onClick={() => remove(n)}>
-              <X size={12} strokeWidth={2.2} />
-            </button>
-          </span>
-        ))}
-        <input
-          class="st-input"
-          value={name}
-          placeholder={win ? "进程名，例如 game.exe" : "程序名，例如 Steam"}
-          spellcheck={false}
-          autocomplete="off"
-          onInput={(e) => setName((e.target as HTMLInputElement).value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.isComposing) {
+    <div ref={sectionRef}>
+      <Section
+        title="屏蔽的程序"
+        description="这些程序在前台时按规则处理全局快捷键：可全部屏蔽，也可仅屏蔽冲突键（如游戏里只禁 Alt+Q），或仅保留鼠标宏/连点器。"
+      >
+        <div class="st-block-toolbar">
+          <input
+            class="st-input"
+            value={name}
+            placeholder={win ? "输入进程名，例如 game.exe" : "输入程序名，例如 Steam"}
+            spellcheck={false}
+            autocomplete="off"
+            onInput={(e) => setName((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.isComposing && name.trim()) {
+                add(name);
+                setName("");
+              }
+            }}
+          />
+          <Button
+            onClick={() => {
               add(name);
               setName("");
-            }
-          }}
-        />
-        <Button
-          onClick={() => {
-            add(name);
-            setName("");
-          }}
-          disabled={!name.trim() || has(name)}
-        >
-          添加
-        </Button>
-      </div>
-    </Section>
+            }}
+            disabled={!name.trim() || has(name)}
+          >
+            添加
+          </Button>
+          <span class="st-spacer" />
+          <Button
+            primary={picking}
+            onClick={() => {
+              if (!picking) {
+                setFilter("");
+                void Settings.runningApps().then((r) => setRunning(r ?? []));
+              }
+              setPicking(!picking);
+            }}
+          >
+            {picking ? "收起" : "从运行中程序选择"}
+          </Button>
+        </div>
+
+        {picking && (
+          <div class="st-block-picker">
+            <label class="st-block-filter">
+              <Search size={13} />
+              <input
+                value={filter}
+                placeholder="筛选程序名或路径…"
+                spellcheck={false}
+                autocomplete="off"
+                autoFocus
+                onInput={(e) => setFilter((e.target as HTMLInputElement).value)}
+              />
+            </label>
+            <div class="st-block-pick-list">
+              {filteredRunning.length === 0 && (
+                <div class="st-empty">{running.length === 0 ? "没有读到正在运行的程序，可在上方直接输入名称。" : "没有匹配的运行中程序。"}</div>
+              )}
+              {filteredRunning.map((a) => (
+                <button class="st-found" key={a.path} disabled={has(a.name)} onClick={() => add(a.name)}>
+                  <img src={a.icon} width={20} height={20} alt="" />
+                  <span>{a.name}</span>
+                  <em>{has(a.name) ? "已加入" : a.path}</em>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {rules.length === 0 ? (
+          <div class="st-empty">尚未添加屏蔽程序。在上方输入进程名或从正在运行的程序里选择。</div>
+        ) : (
+          <div class="st-block-rules">
+            {rules.map((r) => {
+              const mode = r.mode === "only" || r.mode === "except" ? r.mode : "all";
+              const open = expandedApp.toLowerCase() === r.app.toLowerCase();
+              const selected = r.hotkeys ?? [];
+              const extraIDs = selected.filter((id) => !choiceMap.has(id));
+              const summary = ruleSummary(r, choiceMap);
+              return (
+                <div class={`st-block-rule${open ? " is-open" : ""}`} key={r.app} data-app={r.app}>
+                  <div
+                    class="st-block-rule-head"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={open}
+                    onClick={() => setExpandedApp(open ? "" : r.app)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setExpandedApp(open ? "" : r.app);
+                      }
+                    }}
+                  >
+                    <span class="st-block-arrow">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+                    <span class="st-block-app">{r.app}</span>
+                    <span class={`st-block-badge is-${summary.tone}`}>{summary.text}</span>
+                    <span class="st-spacer" />
+                    <button
+                      type="button"
+                      class="st-block-del"
+                      aria-label={`不再屏蔽${r.app}`}
+                      title="移除"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        remove(r.app);
+                      }}
+                    >
+                      <X size={13} strokeWidth={2.2} />
+                    </button>
+                  </div>
+                  {open && (
+                    <div class="st-block-rule-body">
+                      <div class="st-block-mode-row">
+                        <Segmented
+                          value={mode}
+                          options={[
+                            { value: "all", label: "全部屏蔽" },
+                            { value: "only", label: "仅屏蔽指定" },
+                            { value: "except", label: "仅保留指定" },
+                          ]}
+                          onChange={(v) => setMode(r.app, v)}
+                        />
+                      </div>
+                      {mode !== "all" && (
+                        <>
+                          <div class={`st-row-desc${selected.length === 0 ? " st-block-hint-warn" : ""}`}>
+                            {mode === "only"
+                              ? selected.length === 0
+                                ? "尚未勾选任何快捷键——请点选需要在该程序中禁用的按键。"
+                                : "红色勾选的快捷键在该程序前台时会注销，其余照常生效："
+                              : selected.length === 0
+                                ? "尚未勾选保留项——当前等同于屏蔽全部快捷键，请点选需要放行的按键。"
+                                : "绿色勾选的快捷键在该程序前台时保持生效，其余全部注销："}
+                          </div>
+                          <div class="st-block-chips">
+                            {choices.map((ch) => {
+                              const active = selected.includes(ch.id);
+                              const cls = active ? (mode === "only" ? " is-block" : " is-keep") : "";
+                              return (
+                                <button
+                                  type="button"
+                                  key={ch.id}
+                                  class={`st-block-chip${cls}`}
+                                  aria-pressed={active}
+                                  onClick={() => toggleHotkey(r.app, ch.id)}
+                                >
+                                  {active && (mode === "only" ? <Ban size={12} strokeWidth={2.2} /> : <Check size={12} strokeWidth={2.5} />)}
+                                  <span>{ch.title}</span>
+                                  {ch.accel && (
+                                    <span class="st-block-chip-keys">
+                                      {formatAccelerator(ch.accel, info.platform).map((k) => (
+                                        <kbd key={k}>{k}</kbd>
+                                      ))}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                            {extraIDs.map((id) => (
+                              <button
+                                type="button"
+                                key={id}
+                                class={`st-block-chip${mode === "only" ? " is-block" : " is-keep"}`}
+                                aria-pressed={true}
+                                title="该快捷键当前未配置或已移除，点击取消勾选"
+                                onClick={() => toggleHotkey(r.app, id)}
+                              >
+                                {mode === "only" ? <Ban size={12} strokeWidth={2.2} /> : <Check size={12} strokeWidth={2.5} />}
+                                <span>{id}</span>
+                              </button>
+                            ))}
+                            {choices.length === 0 && extraIDs.length === 0 && (
+                              <span class="st-row-desc">暂无可选的全局快捷键</span>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Section>
+    </div>
   );
 }
 
@@ -112,7 +314,30 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
   const [found, setFound] = useState<CommandTarget[]>([]);
   const [focusID, setFocusID] = useState("");
   const [recordID, setRecordID] = useState("");
+  const [expandedApp, setExpandedApp] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const blockSectionRef = useRef<HTMLDivElement>(null);
+
+  const rules = config.blockRules ?? [];
+  const jumpToApp = (app: string) => {
+    setExpandedApp(app);
+    setTimeout(() => {
+      const target = blockSectionRef.current?.querySelector(`[data-app="${CSS.escape(app)}"]`) ?? blockSectionRef.current;
+      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 30);
+  };
+
+  const blockedHint = (id: string) => {
+    const apps = blockedAppsFor(id, rules);
+    if (apps.length === 0) return null;
+    const label = apps.length === 1 ? `在 ${apps[0]} 中已屏蔽` : `在 ${apps[0]} 等 ${apps.length} 个程序中已屏蔽`;
+    return (
+      <button type="button" class="st-hotkey-blocked" onClick={() => jumpToApp(apps[0]!)} title="点击查看并调整屏蔽规则">
+        <Ban size={11} strokeWidth={2.2} />
+        {label}
+      </button>
+    );
+  };
 
   const refresh = () => void Settings.hotkeys().then((r) => setRows(r ?? []));
   // 配置一变（包括别处改的、注册失败的提示）就重新取一遍。
@@ -227,6 +452,7 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
             {r.kind === "script" && <span class="st-tag">{overridden ? "脚本 · 已改" : "脚本自带"}</span>}
           </div>
           <div class="st-row-desc">{r.subtitle}</div>
+          {!r.off && !r.missing && r.accel && blockedHint(r.id)}
           {r.off && <div class="st-row-desc st-warn-text">这一项停用了，快捷键暂时不生效。在道具库里打开它就恢复</div>}
           {r.error && <div class="st-row-error">{r.error}</div>}
           {r.old && (
@@ -272,12 +498,25 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
 
   const known = new Set(rows.map((r) => r.id));
   const waiting = pending.filter((p) => !known.has(p.id));
+  const choices: HotkeyChoice[] = [
+    { id: "main", title: "唤出主窗口", accel: config.hotkey },
+    ...rows.filter((r) => r.accel && !r.missing).map((r) => ({ id: r.id, title: r.title, accel: r.accel })),
+  ];
 
   return (
     <>
       <Section title="唤出">
         <HotkeysOffRow config={config} update={update} />
-        <Row label="唤出 Yojigen Pocket" description="在任何地方按下它，打开或隐藏主窗口" error={view.hotkeyErrors?.main}>
+        <Row
+          label="唤出 Yojigen Pocket"
+          description={
+            <>
+              在任何地方按下它，打开或隐藏主窗口
+              {config.hotkey && blockedHint("main")}
+            </>
+          }
+          error={view.hotkeyErrors?.main}
+        >
           <Hotkey value={config.hotkey} platform={info.platform} onChange={(v) => void set("main", v)} />
         </Row>
       </Section>
@@ -318,7 +557,15 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         )}
       </Section>
 
-      <BlockApps config={config} update={update} info={info} />
+      <BlockApps
+        config={config}
+        update={update}
+        info={info}
+        choices={choices}
+        expandedApp={expandedApp}
+        setExpandedApp={setExpandedApp}
+        sectionRef={blockSectionRef}
+      />
 
       <Section title="窗口内按键" description="只在 Pocket 自己的窗口里有用，不占全局快捷键。">
         <Row label="分离成独立窗口" description="在功能页里按下，把它拆成一个独立窗口（会出现在任务栏 / 程序坞里）">

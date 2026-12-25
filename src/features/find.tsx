@@ -104,7 +104,12 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
         setSelected(0);
         setState({ busy: false, engine: r.engine, note: r.note ?? "", truncated: r.truncated, searched: true, hint: r.hint });
       },
-      () => my === seq.current && setState((s) => ({ ...s, busy: false })),
+      (err: Error) => {
+        if (my !== seq.current) return;
+        const msg = err?.message || "文件搜索失败";
+        setState((s) => ({ ...s, busy: false, note: msg }));
+        ctx.toast(msg, true);
+      },
     );
   }, [debounced, kind, scope, dir, reload]);
 

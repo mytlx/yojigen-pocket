@@ -56,6 +56,31 @@ export interface Reminder {
   body?: string;
 }
 
+export interface SearchAction {
+  type: "openTool" | "copy" | "paste" | "open" | "notify";
+  title?: string;
+  tool?: string;
+  args?: Record<string, string>;
+  text?: string;
+  target?: string;
+  shortcut?: string;
+  keepOpen?: boolean;
+}
+
+export interface SearchDoc {
+  id: string;
+  title: string;
+  subtitle?: string;
+  keywords?: string[];
+  body?: string;
+  icon?: string;
+  preview?: { type: "text" | "code" | "image"; text?: string; url?: string; info?: string };
+  tool?: string;
+  args?: Record<string, string>;
+  actions?: SearchAction[];
+  updatedAt?: number;
+}
+
 export interface FetchResult {
   status: number;
   ok: boolean;
@@ -70,7 +95,7 @@ export interface Pocket {
   /** 宿主把上下文交过来之后完成。 */
   ready: Promise<PocketContext>;
   call(method: string, ...args: unknown[]): Promise<unknown>;
-  on(event: string, fn: (data: never) => void): () => void;
+  on<T = unknown>(event: string, fn: (data: T) => void): () => void;
   /** 每次带着内容进来时调用（第一次打开，以及窗口开着时再次被叫到）。 */
   onEnter(fn: (ctx: PocketContext) => void): () => void;
   ui: {
@@ -134,9 +159,41 @@ export interface Pocket {
    * set 每次给出全部提醒，换掉之前登记的；点通知会打开登记它的工具，args.reminder 是那条的 id。
    */
   reminders?: { set(list: Reminder[]): Promise<void>; list(): Promise<Reminder[]> };
+  /**
+   * 静态搜索索引（API 4，要声明 permissions.search 与 plugin.json 的 search）：
+   * 交给宿主保管后，工具关着、应用重启过也能在主搜索框里毫秒级检索。
+   */
+  search?: {
+    replace(scope: string, docs: SearchDoc[]): Promise<void>;
+    upsert(scope: string, docs: SearchDoc[]): Promise<void>;
+    remove(scope: string, ids: string[]): Promise<void>;
+    clear(scope: string): Promise<void>;
+  };
+  /** 点对点直传（需声明 permissions.peer）。 */
+  peer?: {
+    status(): Promise<unknown>;
+    start(port?: number): Promise<unknown>;
+    stop(): Promise<void>;
+    connect(token: string): Promise<unknown>;
+    confirm(code: string): Promise<unknown>;
+    reject(): Promise<void>;
+    disconnect(): Promise<void>;
+    pickFiles(): Promise<unknown>;
+    sendFiles(paths: string[]): Promise<unknown>;
+    sendText(text: string): Promise<unknown>;
+    cancelTransfer(id: string): Promise<void>;
+    clearHistory(): Promise<void>;
+    revealFile(path: string): Promise<void>;
+  };
   copyText(text: string): Promise<void>;
+  /** 需声明 permissions.clipboard。 */
   readClipboard(): Promise<string>;
+  /** 需声明 permissions.clipboard。 */
   readClipboardImage?(): Promise<string>;
+  /** 需声明 permissions.clipboard。 */
+  pasteText?(text: string): Promise<void>;
+  getStorage?<T = unknown>(key: string): Promise<T | null>;
+  setStorage?(key: string, value: unknown): Promise<void>;
   openExternal(url: string): Promise<void>;
   notify(title: string, body?: string): Promise<void>;
   hide(): Promise<void>;

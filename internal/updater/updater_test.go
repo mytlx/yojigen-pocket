@@ -192,3 +192,33 @@ func TestStateAndNextCheckDelay(t *testing.T) {
 		t.Errorf("clock skew delay = %v, want 24h", d)
 	}
 }
+
+func TestClearStaleForVersionReadyPrefixAndRedirectGuard(t *testing.T) {
+	st := RuntimeState{
+		NotifiedVersion: "ready:0.3.3",
+		CachedVersion:   "0.3.3",
+	}
+	if !ClearStaleForVersion(&st, "0.3.3") {
+		t.Fatal("expected ClearStaleForVersion to clear ready:0.3.3")
+	}
+	if st.NotifiedVersion != "" || st.CachedVersion != "" {
+		t.Fatalf("stale ready marker was not cleared: %+v", st)
+	}
+
+	// 新版本的 ready 标记不应被旧当前版本清掉
+	stFuture := RuntimeState{NotifiedVersion: "ready:0.4.0"}
+	if ClearStaleForVersion(&stFuture, "0.3.3") {
+		t.Fatal("future ready marker should not be cleared")
+	}
+
+	// 重定向到远端明文 HTTP 必须被 CheckRedirect 拦截
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://evil.example.com/update.zip", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	src := &MirrorSource{}
+	if _, err := src.doGet(context.Background(), srv.URL+"/manifest.json", ""); err == nil || !strings.Contains(err.Error(), "不安全") {
+		t.Fatalf("expected insecure redirect rejection, got: %v", err)
+	}
+}

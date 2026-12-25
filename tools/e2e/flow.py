@@ -473,7 +473,9 @@ for _ in range(30):
     if '已复制识别结果' in tip: break
     wait(0.1)
 check('识别后给出提示', '已复制识别结果' in tip, tip)
-clip=js('mygo.call("Launcher.PluginCall","e2e-sample","","readClipboard",[])') or ''
+denied=js('mygo.call("Launcher.PluginCall","e2e-sample","","readClipboard",[]).then(()=>"",e=>e?.message||String(e))') or ''
+check('未声明 clipboard 权限的扩展禁止读取剪贴板', '权限' in denied, denied)
+clip=js('mygo.call("E2E.ReadClipboard")') or ''
 check('识别并复制：结果进了剪贴板', '哈希计算' in clip and 'SHA-256' in clip, clip[:80])
 typed(''); wait(0.3); press('Enter'); wait(2.5)
 got=js('document.querySelector(".fx-ocr-text")?.value||""') or ''

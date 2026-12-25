@@ -148,6 +148,10 @@ func compose(raw []byte, schemes []Scheme) ([]byte, []Conflict) {
 			if strings.HasPrefix(line, markStart) || strings.HasPrefix(line, markEnd) {
 				continue
 			}
+			// 避免方案内容中的注释伪造方案分隔标记（# ---- xxx），干扰 namesIn 解析。
+			if strings.HasPrefix(strings.TrimSpace(line), markItem) {
+				line = "# " + strings.TrimSpace(line)
+			}
 			e := parseLine(line)
 			switch {
 			case e.blank:

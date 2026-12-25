@@ -386,7 +386,7 @@ body {
 /* --- 首页 --- */
 .pk-home {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(max(84px, calc((100% - 14px) / 8)), 1fr));
   gap: 2px;
   padding: 8px;
 }

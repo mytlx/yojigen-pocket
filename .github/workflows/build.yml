@@ -1,12 +1,11 @@
-# 每次推送都测试，打 v* 标签时构建 macOS 和 Windows 的安装包，以及官方扩展包（zip）。
+# 仅在打 v* 标签或手动触发时运行：手动触发仅跑测试，打 v* 标签时构建 macOS 和 Windows 的安装包、签名更新产物及官方扩展包（zip）并发布。
 # macOS 必须在 macOS 上打包（签名和 dmg）；Windows 可以在 Ubuntu 上交叉编译，安装包用 NSIS 制作。
 name: Build
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -119,6 +118,16 @@ jobs:
       - name: Build the extension packages
         if: matrix.name == 'Windows'
         run: bun run build:ext
+      # 多架构各会生成一份同名的 install.sh / install.ps1，这里各只取一份避免上传重名。
+      - name: Stage installer scripts
+        run: |
+          mkdir -p build/installers
+          for name in install.sh install.ps1; do
+            f="$(find build -maxdepth 3 -name "$name" | sort | head -n 1 || true)"
+            if [ -n "$f" ]; then
+              cp "$f" "build/installers/$name"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.name }}
@@ -129,6 +138,7 @@ jobs:
             build/**/*.tar.gz
             build/**/*.delta
             build/**/update-*.json
+            build/installers/*
             build/extensions/*.zip
 
   release:
@@ -151,6 +161,19 @@ jobs:
           pattern: release-*
           path: release-assets
           merge-multiple: true
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            find . -type f \( -name '*.dmg' -o -name '*-setup-*.exe' -o -name '*-portable.zip' -o -name '*.tar.gz' \) -print0 \
+              | sort -z \
+              | while IFS= read -r -d '' f; do
+                  sum="$(sha256sum "$f" | awk '{print $1}')"
+                  printf '%s  %s\n' "$sum" "$(basename "$f")"
+                done > SHA256SUMS
+          )
+          cat release-assets/SHA256SUMS
       - name: Generate categorized release notes
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}

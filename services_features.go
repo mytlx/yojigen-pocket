@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/dict"
 	"yojigen-pocket/internal/ocr"
 	"yojigen-pocket/internal/platform"
@@ -33,6 +34,16 @@ func (w *Windows) List() []WindowInfo { return w.a.windowList() }
 
 // Focus 切换到一个独立窗口。
 func (w *Windows) Focus(id int) { w.a.focusWindow(id) }
+
+// ChainText 把独立窗口中的文字结果送回主窗口搜索框作为新的 Super Payload。
+func (w *Windows) ChainText(text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	p := w.a.payloads.put(core.Payload{Kind: core.PayloadText, Text: text, Source: "chain"})
+	w.a.pendingPayload.Store(p)
+	w.a.showPanel("")
+}
 
 // Current 返回调用者所在窗口的信息。
 func (w *Windows) Current(ctx context.Context) WindowInfo {

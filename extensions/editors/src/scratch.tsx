@@ -7,6 +7,7 @@ import {
   Pencil, Play, Plus, RefreshCw, RotateCcw, Scissors, Search, Sparkles, Square, TextSelect, Trash2, WrapText, X,
 } from "lucide-preact";
 import { editorClipboard, Scratch, type FeatureProps, type Node, type RunEvent, type ScratchLang } from "./host";
+import { removeWorkspaceDocs, syncWorkspaceIndex, upsertWorkspaceDoc } from "./searchIndex";
 import { CodeEditor } from "./code/editor";
 import { LangPicker } from "./code/langpick";
 import { languages } from "./code/languages";
@@ -73,7 +74,7 @@ const defaultLayout: Layout = { sideHidden: false, sideWidth: DEFAULT_SIDEBAR_W,
 const snippetLangs = new Set(["python", "javascript", "typescript", "shell", "powershell", "batch", "ruby", "lua", "perl", "swift", "kotlin", "r"]);
 
 /** 代码草稿：像 IDEA 的 Scratches，随手写一段、跑一下，文件一直留着。 */
-export function ScratchTool({ input, ctx }: FeatureProps) {
+export function ScratchTool({ input, args, ctx }: FeatureProps) {
   const [langs, setLangs] = useState<ScratchLang[]>([]);
   const [files, setFiles] = useState<Node[]>([]);
   const [docId, setDocId] = useState(0);
@@ -142,6 +143,7 @@ export function ScratchTool({ input, ctx }: FeatureProps) {
     d.dirty = false;
     try {
       await Scratch.write(d.path, d.code);
+      void upsertWorkspaceDoc("scratch", d.path, d.code);
     } catch (e) {
       d.dirty = true;
       throw e;
@@ -206,8 +208,11 @@ export function ScratchTool({ input, ctx }: FeatureProps) {
       setLangs(ls ?? []);
       const all = (list ?? []).filter((n) => !n.isDir);
       setFiles(all);
+      void syncWorkspaceIndex("scratch", all, Scratch.read);
       const first = all.find((f) => f.path === (last ?? "")) ?? [...all].sort((a, b) => b.modified - a.modified)[0];
-      if (input.trim()) void create("text", input);
+      const targetPath = args?.path;
+      if (targetPath && all.some((f) => f.path === targetPath)) void open(targetPath);
+      else if (input.trim()) void create("text", input);
       else if (first) void open(first.path);
       else setLoaded(true);
     }, fail);
@@ -223,12 +228,32 @@ export function ScratchTool({ input, ctx }: FeatureProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // 窗口开着时再次从搜索打开指定草稿。
+  const firstScratchArgs = useRef(true);
+  useEffect(() => {
+    if (firstScratchArgs.current) {
+      firstScratchArgs.current = false;
+      return;
+    }
+    if (args?.path) {
+      void open(args.path);
+    }
+  }, [args?.path, args?._ts]);
   // 另一个窗口里（或者这个页面自己）动了草稿：列表跟着变，正开着的这份改了名也接着编辑同一份。
   useEffect(
     () =>
       Scratch.onChange((c) => {
         const d = doc.current;
-        if (c.op !== "write") void refresh();
+        if (c.op !== "write") {
+          if (c.op === "delete" || c.op === "rename") {
+            void removeWorkspaceDocs("scratch", [c.path]);
+          }
+          void Scratch.list().then((list) => {
+            const all = (list ?? []).filter((n) => !n.isDir);
+            setFiles(all);
+            void syncWorkspaceIndex("scratch", all, Scratch.read);
+          }, fail);
+        }
         if (!d.path || c.path !== d.path) return;
         if (c.op === "rename" && c.to) {
           d.path = c.to;

@@ -127,8 +127,24 @@ plugins/hello/
     "fetch": ["api.example.com"],      // 可以代为请求的主机；"*" 表示任意公网主机（内网地址始终拒绝）
     "runner": true,                    // 运行和格式化代码
     "files": true,                     // 弹出系统对话框让用户选文件、另存为
-    "reminders": true                  // 登记定时提醒，工具没开着时也会到点通知（API 3）
+    "reminders": true,                 // 登记定时提醒，工具没开着时也会到点通知（API 3）
+    "search": true                     // 在主搜索框提供静态索引或动态后端搜索结果（API 4）
   },
+
+  // 可选：向主搜索框注册搜索入口（API 4，需要 permissions.search）
+  "search": [
+    {
+      "id": "notes",
+      "title": "搜索笔记",
+      "placeholder": "搜索笔记标题或正文…",
+      "mode": "index",                 // index（宿主代管静态索引，默认）| backend（实时调后端程序）
+      "tool": "notes",                 // 绑定的工具：按 Tab 从该工具直接进入搜索作用域
+      "prefixes": ["sn"],              // 可选直达前缀
+      "global": true,                  // index 默认 true，backend 默认 false
+      "weight": 0.88,                  // 全局搜索权重
+      "delay": 120                     // backend 防抖毫秒数
+    }
+  ],
 
   // 可选：带一个外部进程，见“外部进程”一节
   "backend": { "command": "bin/helper", "mode": "on-demand", "idle": 300 }
@@ -154,6 +170,7 @@ plugins/hello/
 | `pocket.runner.languages / format / run / stop` | 代码草稿用的那一套运行环境 |
 | `pocket.window.*` | 悬浮窗专用：`info move ground resize dragStart dragMove setAlwaysOnTop close` |
 | `pocket.reminders.set(list)`、`pocket.reminders.list()` | 定时提醒（API 3）。`set` 每次给出全部提醒 `[{ id, at, title, body }]`（`at` 是毫秒时间戳），换掉之前登记的；已经过去的不收。宿主负责保管和到点通知，页面关着、应用重启、电脑睡眠之后都会补上（错过超过三天的不再补）。点通知会打开登记它的工具，`args.reminder` 是那条的 id |
+| `pocket.search.replace / upsert / remove / clear` | 静态搜索索引（API 4）。扩展把条目 `[{ id, title, subtitle?, keywords?, body?, tool?, args?, preview?, actions?, updatedAt? }]` 交给宿主代管（落盘到 `data/plugins/<id>-index.json`）；工具关着、应用重启后也能在主搜索框与「个人内容」（前缀 `?` / `？`）里毫秒级检索。`mode: "backend"` 的搜索入口由宿主通过 `backend` 的 `search` / `action` JSON-RPC 实时调用 |
 | `pocket.backend.call(method, ...params)`、`pocket.backend.on(fn)` | 调用扩展自带的外部进程、接收它推过来的事件 |
 | `copyText readClipboard pasteText openExternal notify hide getStorage setStorage` | 第一版的扁平接口，仍然可用 |
 

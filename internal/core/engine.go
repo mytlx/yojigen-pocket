@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"yojigen-pocket/internal/match"
 	"yojigen-pocket/internal/platform"
@@ -51,6 +52,7 @@ type Engine struct {
 
 	regMu    sync.RWMutex
 	registry map[string]Item
+	regOrder []string
 
 	context atomic.Pointer[Context]
 
@@ -182,7 +184,7 @@ func (e *Engine) route(cfg *store.Config, q QueryRequest) ([]Provider, *Request)
 // Query 执行一轮查询：先出本地数据源的结果，外部数据源的结果到一批合并一批。
 func (e *Engine) Query(ctx context.Context, q QueryRequest, emit func(Batch) error) error {
 	cfg := e.config.Get()
-	loadErr := e.config.LoadError()
+	loadErr := validUTF8(e.config.LoadError())
 	if q.Scope == "" && q.Payload != nil {
 		return e.queryPayload(ctx, cfg, q, loadErr, emit)
 	}
@@ -358,17 +360,17 @@ func (e *Engine) run(ctx context.Context, cfg *store.Config, providers []Provide
 			collect(p)
 		}()
 	}
-	for range async {
+	for i := range async {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-results:
 		}
-		if err := flush(false); err != nil {
+		if err := flush(i == len(async)-1); err != nil {
 			return err
 		}
 	}
-	return flush(true)
+	return nil
 }
 
 func isAsync(p Provider, scope string) bool {
@@ -661,11 +663,19 @@ func (e *Engine) decorate(cfg *store.Config, it Item) Item {
 func (e *Engine) register(items []Item) {
 	e.regMu.Lock()
 	defer e.regMu.Unlock()
-	if len(e.registry)+len(items) > registryLimit {
-		e.registry = make(map[string]Item, len(items))
-	}
 	for _, it := range items {
+		if _, exists := e.registry[it.ID]; !exists {
+			e.regOrder = append(e.regOrder, it.ID)
+		}
 		e.registry[it.ID] = it
+	}
+	// 超出上限时按 FIFO 渐进淘汰最旧条目，避免并发搜索时一次性清库导致条目瞬间找不到。
+	if excess := len(e.registry) - registryLimit; excess > 0 && len(e.regOrder) > 0 {
+		drop := min(excess, len(e.regOrder))
+		for _, id := range e.regOrder[:drop] {
+			delete(e.registry, id)
+		}
+		e.regOrder = slices.Clone(e.regOrder[drop:])
 	}
 }
 
@@ -831,24 +841,49 @@ func isImagePath(s string) bool {
 
 const maxPreviewText = 4000
 
+func validUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\ufffd")
+}
+
 // forUI 生成发给界面的副本：完整内容留在后端，界面只需要显示用的字段。
 // 这样一次查询不会把上千条剪贴板的全文都序列化一遍，动作也只能由后端按 ID 执行。
 func (e *Engine) forUI(items []Item) []Item {
 	out := make([]Item, len(items))
 	for i, it := range items {
+		it.ID = validUTF8(it.ID)
+		it.Title = validUTF8(it.Title)
+		it.Subtitle = validUTF8(it.Subtitle)
+		it.Icon = validUTF8(it.Icon)
+		it.Source = validUTF8(it.Source)
+		it.SourceLabel = validUTF8(it.SourceLabel)
+		it.Complete = validUTF8(it.Complete)
+		it.Hotkey = validUTF8(it.Hotkey)
+		if it.Scope != nil {
+			sc := *it.Scope
+			sc.ID = validUTF8(sc.ID)
+			sc.Title = validUTF8(sc.Title)
+			sc.Icon = validUTF8(sc.Icon)
+			sc.Placeholder = validUTF8(sc.Placeholder)
+			it.Scope = &sc
+		}
 		actions := make([]Action, len(it.Actions))
 		for j, a := range it.Actions {
-			actions[j] = Action{Type: a.Type, Title: a.Title, Shortcut: a.Shortcut}
+			actions[j] = Action{Type: a.Type, Title: validUTF8(a.Title), Shortcut: validUTF8(a.Shortcut)}
 		}
 		it.Actions = actions
 		if it.Preview != nil {
 			p := *it.Preview
 			if p.URL != "" {
-				p.URL = e.NormalizeIcon(p.URL)
+				p.URL = validUTF8(e.NormalizeIcon(p.URL))
 			}
+			p.Info = validUTF8(p.Info)
 			if r := []rune(p.Text); len(r) > maxPreviewText && p.Type != "file" {
 				p.Text = string(r[:maxPreviewText]) + "…"
 			}
+			p.Text = validUTF8(p.Text)
 			it.Preview = &p
 		}
 		out[i] = it

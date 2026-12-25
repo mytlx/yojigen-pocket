@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Channel } from "mygo-runtime";
 import { ArrowLeft, PictureInPicture2, Settings as SettingsIcon } from "lucide-preact";
-import { Finder, Launcher, Windows, events, type AppInfo, type Batch, type ConfigView, type ExecEvent, type Item, type PayloadInfo, type Scope, type View } from "../mygo";
+import { Finder, Launcher, Settings, Windows, events, type AppInfo, type Batch, type ConfigView, type ExecEvent, type Item, type PayloadInfo, type Scope, type View } from "../mygo";
 import type { FeatureCtx } from "../features/types";
 import { featureIcons, featureTitles } from "../features/meta";
 import { Icon, PocketLogo } from "../shared/icons";
@@ -9,9 +9,29 @@ import { applyAppearance, applyUserStyles, keyLabel } from "../shared/theme";
 import { ActionPanel } from "./actions";
 import { ResizeEdges } from "./edges";
 import { Results, Home } from "./results";
+import { resolveBatchSelection } from "./selection";
 import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
 import { formatAccelerator } from "../shared/theme";
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+function measureTextWidth(text: string, font: string): number {
+  if (!text) return 0;
+  if (measureCtx === undefined) {
+    measureCtx = document.createElement("canvas").getContext("2d");
+  }
+  if (!measureCtx) return 0;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
+
+/** 计算首页网格实际渲染出的列数（窄窗口下自动适配，避免方向键跳行错位）。 */
+function getHomeColumns(container: HTMLElement | null): number {
+  const grid = container?.querySelector<HTMLElement>(".pk-home");
+  if (!grid) return HOME_COLUMNS;
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
+  return cols > 0 ? cols : HOME_COLUMNS;
+}
 
 const HOME_COLUMNS = 8;
 
@@ -55,12 +75,16 @@ export function App() {
   const selectedId = useRef<string | null>(null);
   const userMoved = useRef(false);
   const composing = useRef(false);
+  const batchItemsRef = useRef<Item[]>([]);
+  batchItemsRef.current = batch.items;
   const latest = useRef({ text, scope });
   latest.current = { text, scope };
   const latestView = useRef<ActiveView | null>(null);
   latestView.current = view;
   const featureDetachArgs = useRef<() => Record<string, string>>();
   const featureInput = useRef<string | null>(null); // 功能页里当前输入的内容
+  const featureChain = useRef<(() => void) | null>(null);
+  const [canChain, setCanChain] = useState(false);
   const viewNonce = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
@@ -87,19 +111,17 @@ export function App() {
         setBusy(false);
       }
       const list = hooks.results(b.items ?? [], { text: queryText, scope: queryScope?.id ?? "" });
-      setBatch((prev) => {
-        // 作用域里的脚本结果晚到：等到有内容再换，不闪空白。
-        if (!b.done && list.length === 0 && prev.items.length > 0 && queryScope) return prev;
-        return { ...b, items: list };
+      // 作用域里的脚本结果晚到：等到有内容再换，不闪空白，也不覆盖当前选中。
+      if (!b.done && list.length === 0 && batchItemsRef.current.length > 0 && queryScope) return;
+      setBatch({ ...b, items: list });
+      const next = resolveBatchSelection({
+        prevId: selectedId.current,
+        list,
+        userMoved: userMoved.current,
+        keepSelection,
       });
-      // 选中项跟着条目走：晚到的结果插进来时，回车执行的还是看到的那一行。
-      // 例外：用户没动过选择、而当前选中的只是兜底项（网页搜索）时，有了真正的结果就选真正的结果。
-      const keep = selectedId.current;
-      const found = keep ? list.findIndex((it) => it.id === keep) : -1;
-      const stale = found >= 0 && !!list[found]?.fallback && !userMoved.current;
-      const next = found >= 0 && !stale ? found : 0;
-      setSelected(next);
-      selectedId.current = list[next]?.id ?? null;
+      setSelected(next.index);
+      selectedId.current = next.id;
     });
     queryChannel.current = ch;
     const finalText = hooks.query(queryText);
@@ -111,6 +133,9 @@ export function App() {
 
   const showToast = useCallback((message: string, error = false) => {
     setToast({ text: message, error });
+    if (error) {
+      void Settings.reportPageError("launcher", message).catch(() => {});
+    }
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), error ? 5000 : 1800);
   }, []);
@@ -124,6 +149,11 @@ export function App() {
     [runQuery],
   );
 
+  const focusInput = useCallback(() => {
+    input.current?.focus();
+    requestAnimationFrame(() => input.current?.focus());
+  }, []);
+
   const enterScope = useCallback(
     (s: Scope) => {
       setView(null);
@@ -131,16 +161,17 @@ export function App() {
       setText("");
       setActionsOpen(false);
       runQuery("", s);
-      input.current?.focus();
+      focusInput();
     },
-    [runQuery],
+    [focusInput, runQuery],
   );
 
   const exitScope = useCallback(() => {
     setScope(null);
     setText("");
     runQuery("", null);
-  }, [runQuery]);
+    focusInput();
+  }, [focusInput, runQuery]);
 
   /** 从功能页回到搜索框：之前输入的文字全选（直接打字就换掉，回车还是刚才那个功能），带入的块原样留着。 */
   const closeView = useCallback(() => {
@@ -242,12 +273,7 @@ export function App() {
     if (e.button !== 0) return;
     const el = e.currentTarget as HTMLInputElement;
     const style = getComputedStyle(el);
-    const ctx2d = document.createElement("canvas").getContext("2d");
-    let textWidth = 0;
-    if (ctx2d && el.value) {
-      ctx2d.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      textWidth = ctx2d.measureText(el.value).width;
-    }
+    const textWidth = measureTextWidth(el.value, `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`);
     if (e.clientX - el.getBoundingClientRect().left < textWidth + 10) return;
     const start = { x: e.screenX, y: e.screenY };
     let started: Promise<void> | null = null;
@@ -526,11 +552,6 @@ export function App() {
     if (e.isComposing || composing.current || e.keyCode === 229) return;
     const mod = keys.mac ? e.metaKey : e.ctrlKey;
 
-    if (keymap.dispatch(e, keys.mac)) {
-      e.preventDefault();
-      return;
-    }
-
     if (confirm) {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -548,28 +569,35 @@ export function App() {
 
     if (view) return; // 分离窗口的快捷键在下面的窗口级监听里处理；Esc 在冒泡阶段处理：功能页里的弹层可以先拦下它
 
+    if (keymap.dispatch(e, keys.mac)) {
+      e.preventDefault();
+      return;
+    }
+
     switch (e.key) {
       case "Escape":
         e.preventDefault();
         if (text && scope) {
           setText("");
           runQuery("", scope);
+          focusInput();
         } else if (scope) {
           exitScope();
         } else if (text) {
           setText("");
           runQuery("", null);
+          focusInput();
         } else {
           void Launcher.hide();
         }
         return;
       case "ArrowDown":
         e.preventDefault();
-        moveSelection(isHome ? HOME_COLUMNS : 1);
+        moveSelection(isHome ? getHomeColumns(list.current) : 1);
         return;
       case "ArrowUp":
         e.preventDefault();
-        moveSelection(isHome ? -HOME_COLUMNS : -1);
+        moveSelection(isHome ? -getHomeColumns(list.current) : -1);
         return;
       case "ArrowRight":
         if (isHome) {
@@ -591,6 +619,7 @@ export function App() {
         e.preventDefault();
         if (current?.scope) enterScope(current.scope);
         else if (current?.complete) setInput(current.complete);
+        else focusInput();
         return;
       case "Backspace":
         if (!text && scope) {
@@ -644,6 +673,15 @@ export function App() {
     }
   };
 
+  // 将面板主键盘监听挂在 window 捕获阶段，避免焦点偶尔落到 document.body 时首次 Tab 被浏览器用来回焦到输入框。
+  const onKeyDownRef = useRef(onKeyDown);
+  onKeyDownRef.current = onKeyDown;
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => onKeyDownRef.current(e);
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, []);
+
   useEffect(() => {
     const onModifier = (e: KeyboardEvent) => setModHeld(keys.mac ? e.metaKey : e.altKey);
     const onBlur = () => setModHeld(false);
@@ -678,6 +716,59 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [keys.mac, detachView]);
 
+  const chainText = useCallback(
+    (value: string) => {
+      if (!value.trim()) return;
+      void Launcher.textPayload(value).then((p) => {
+        if (!p) return;
+        execChannel.current?.close();
+        execChannel.current = null;
+        setView(null);
+        setScope(null);
+        setText("");
+        setActionsOpen(false);
+        setPayload(p);
+        runQuery("", null);
+        focusInput();
+      });
+    },
+    [focusInput, runQuery, setPayload],
+  );
+
+  const registerChain = useCallback((fn: () => void) => {
+    featureChain.current = fn;
+    setCanChain(true);
+    return () => {
+      if (featureChain.current === fn) {
+        featureChain.current = null;
+        setCanChain(false);
+      }
+    };
+  }, []);
+
+  // 回流连招（Ctrl+E / ⌘E）：统一挂在窗口捕获阶段，覆盖文本输出视图和所有支持回流的功能页。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = keys.mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.altKey || e.shiftKey || e.code !== "KeyE") return;
+      const st = detachState.current;
+      if (!st.view || st.actionsOpen || st.confirm) return;
+      if (st.view.type === "text" || st.view.type === "markdown") {
+        const content = st.view.content ?? "";
+        if (!content.trim()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) chainText(content);
+      } else if (st.view.type === "feature" && featureChain.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) featureChain.current();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [chainText, keys.mac]);
+
   const featureCtx: FeatureCtx = {
     detached: false,
     stealth: false,
@@ -686,6 +777,8 @@ export function App() {
     copy: (t: string, label?: string) => Launcher.copyText(t).then(() => showToast(label ?? "已复制")),
     open: (feature, featureInput, args) =>
       setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" }),
+    chain: chainText,
+    registerChain,
     close: closeView,
     detach: () => detachView(),
     detachKey,
@@ -724,24 +817,24 @@ export function App() {
   }, [current]);
 
   return (
-    <div ref={panel} class={`pk-panel${actionsOpen ? " has-actions" : ""}${resizing ? " is-resizing" : ""}`} onKeyDownCapture={onKeyDown} onKeyDown={onBubbleKeyDown}>
+    <div ref={panel} class={`pk-panel${actionsOpen ? " has-actions" : ""}${resizing ? " is-resizing" : ""}`} onKeyDown={onBubbleKeyDown}>
       <header class="pk-header">
         {view ? (
-          <button class="pk-back" title="返回（Esc）" onClick={closeView}>
+          <button key="back" tabIndex={-1} class="pk-back" title="返回（Esc）" onClick={closeView}>
             <ArrowLeft size={18} strokeWidth={2} />
           </button>
         ) : scope ? (
-          <button class="pk-scope" title="退出（Esc）" onClick={exitScope}>
+          <button key="scope" tabIndex={-1} class="pk-scope" title="退出（Esc）" onClick={exitScope}>
             <Icon icon={scope.icon} size={20} />
             <span>{scope.title}</span>
           </button>
         ) : (
-          <div class="pk-logo">
+          <div key="logo" class="pk-logo">
             <PocketLogo size={27} />
           </div>
         )}
         {!view && !scope && payload && (
-          <button class={`pk-chip is-${payload.kind}`} key={payload.id} title={`${payload.detail}\n按退格键${payload.kind === "text" ? "变回文字继续编辑" : "移除"}`} onClick={editPayload}>
+          <button tabIndex={-1} class={`pk-chip is-${payload.kind}`} key={payload.id} title={`${payload.detail}\n按退格键${payload.kind === "text" ? "变回文字继续编辑" : "移除"}`} onClick={editPayload}>
             {payload.preview ? <img src={payload.preview} alt="" draggable={false} /> : <Icon icon="svg:text" size={18} />}
             <span>{payload.label}</span>
           </button>
@@ -753,8 +846,14 @@ export function App() {
           </div>
         ) : (
           <input
+            key="input"
             ref={input}
             class="pk-input"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={!view && items.length > 0}
+            aria-controls="pk-results-list"
+            aria-activedescendant={!view && items[selected] ? `pk-opt-${selected}` : undefined}
             value={text}
             placeholder={placeholder}
             spellcheck={false}
@@ -776,14 +875,14 @@ export function App() {
             }}
           />
         )}
-        <div class="pk-header-right">
+        <div key="header-right" class="pk-header-right">
           {(busy || view?.streaming) && <span class="pk-spinner" aria-label="正在处理" />}
           {detachable(view) && (
-            <button class="pk-ghost pk-detach" title={`分离成独立窗口（${detachLabel.join(" ")}）\n拖动窗口边缘调整大小，也会分离`} onClick={() => detachView()}>
+            <button tabIndex={-1} class="pk-ghost pk-detach" title={`分离成独立窗口（${detachLabel.join(" ")}）\n拖动窗口边缘调整大小，也会分离`} onClick={() => detachView()}>
               <PictureInPicture2 size={17} strokeWidth={1.8} />
             </button>
           )}
-          <button class="pk-ghost" title={`设置（${keys.mod} ,）`} onClick={() => void Launcher.openSettings("")}>
+          <button tabIndex={-1} class="pk-ghost" title={`设置（${keys.mod} ,）`} onClick={() => void Launcher.openSettings("")}>
             <SettingsIcon size={17} strokeWidth={1.8} />
           </button>
         </div>
@@ -794,7 +893,7 @@ export function App() {
       <div class="pk-body" ref={list}>
         {view ? (
           <div class="pk-view-enter" key={`${view.type}-${view.feature ?? view.title}-${viewNonce.current}`}>
-            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} featureCtx={featureCtx} fill={resizing} />
+            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} onChain={chainText} featureCtx={featureCtx} fill={resizing} />
           </div>
         ) : isHome ? (
           <Home
@@ -847,7 +946,12 @@ export function App() {
                 <>
                   {(view.type === "text" || view.type === "markdown") && (
                     <>
-                      <kbd>↵</kbd> 复制全文
+                      <kbd>↵</kbd> 复制全文 <kbd>{keys.mod}</kbd><kbd>E</kbd> 继续处理
+                    </>
+                  )}
+                  {view.type === "feature" && canChain && (
+                    <>
+                      <kbd>{keys.mod}</kbd><kbd>E</kbd> 继续处理
                     </>
                   )}
                   {view.type === "form" && (

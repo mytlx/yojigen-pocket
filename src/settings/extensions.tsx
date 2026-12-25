@@ -38,6 +38,8 @@ function permissionText(perm?: Permissions): string[] {
   if (perm.runner) out.push("运行和格式化代码");
   if (perm.peer) out.push("点对点直传：监听端口与 UDP 打洞，发送所选文件并接收对方文件");
   if (perm.reminders) out.push("到点弹出提醒，工具没开着时也会");
+  if (perm.search) out.push("在主搜索框中提供搜索结果");
+  if (perm.clipboard) out.push("读取系统剪贴板或自动粘贴内容");
   if (perm.files) out.push("打开、另存你选择的文件");
   return out;
 }

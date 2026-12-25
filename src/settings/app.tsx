@@ -7,6 +7,7 @@ import {
   Languages,
   LayoutGrid,
   ListFilter,
+  Network,
   Palette,
   Puzzle,
   ScanText,
@@ -29,6 +30,7 @@ import { General } from "./general";
 import { Hotkeys } from "./hotkeys";
 import { Logs } from "./logs";
 import { OcrSettings } from "./ocr";
+import { ProxySettings } from "./proxy";
 import { Scripts } from "./scripts";
 import { highlightSettingTarget, searchSettings, type SettingSearchEntry } from "./search";
 import { Snippets } from "./snippets";
@@ -81,6 +83,7 @@ const groups = [
       { id: "translate", title: "翻译", icon: Languages, render: TranslateSettings },
       { id: "ocr", title: "文字识别", icon: ScanText, render: OcrSettings },
       { id: "speech", title: "语音朗读", icon: Volume2, render: SpeechSettings },
+      { id: "proxy", title: "网络代理", icon: Network, render: ProxySettings },
       { id: "logs", title: "日志", icon: ScrollText, render: Logs },
       { id: "about", title: "关于", icon: InfoIcon, render: About },
     ],

@@ -390,3 +390,42 @@ func TestTruncateBytesKeepsRunes(t *testing.T) {
 		t.Errorf("刚好到上限不截：%d", len(got))
 	}
 }
+
+func TestClipboardPruneClearsLastAndLongTextDistinctIDs(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.Clipboard.MaxItems = 1
+	c := &Clipboard{Config: func() *store.Config { return cfg }, Source: &fakeClip{}, Dir: t.TempDir()}
+	_ = c.Load()
+
+	first := &ClipEntry{ID: hashText("text:first"), Kind: "text", Text: "first", Time: time.Now().Add(-time.Minute)}
+	c.mu.Lock()
+	recent := *first
+	c.last = &recent
+	c.mu.Unlock()
+	c.add(first, cfg)
+
+	// 再加一条触发 MaxItems=1 淘汰 first：c.last 必须同步清空，不能残留已淘汰记录
+	second := &ClipEntry{ID: hashText("text:second"), Kind: "text", Text: "second", Time: time.Now()}
+	c.add(second, cfg)
+
+	c.mu.RLock()
+	last := c.last
+	c.mu.RUnlock()
+	if last != nil {
+		t.Fatalf("pruned recent entry should be cleared from c.last, got %+v", last)
+	}
+
+	// 两条超过 1 MiB 且前 1 MiB 相同的文本必须算出不同 ID，不能误去重
+	cfg.Clipboard.MaxItems = 10
+	prefix := strings.Repeat("x", maxClipText)
+	if err := c.Put(ClipEntry{Text: prefix + "A"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Put(ClipEntry{Text: prefix + "B"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := c.Entries("", "text", 10)
+	if len(got) < 3 {
+		t.Fatalf("distinct >1MiB entries should not collide on prefix hash, got %d entries", len(got))
+	}
+}

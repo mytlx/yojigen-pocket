@@ -29,12 +29,58 @@ export interface PluginFrameProps extends PluginHostHooks {
 let infoPromise: Promise<AppInfo> | null = null;
 const appInfo = () => (infoPromise ??= Launcher.info());
 
-/** 把宿主页面上的主题属性和 CSS 变量打包，扩展页面原样套上，外观就一致了。 */
+const SHARED_THEME_VARS = [
+  "--font-ui",
+  "--font-mono",
+  "--surface-rgb",
+  "--text",
+  "--text-2",
+  "--text-3",
+  "--line",
+  "--line-strong",
+  "--hover",
+  "--well",
+  "--card",
+  "--card-solid",
+  "--accent-rgb",
+  "--accent",
+  "--accent-fill",
+  "--sel",
+  "--sel-fill",
+  "--sel-rim",
+  "--rim",
+  "--rim-top",
+  "--float-shadow",
+  "--danger",
+  "--ok",
+  "--warn",
+  "--radius-panel",
+  "--radius-card",
+  "--radius-control",
+  "--row-radius",
+] as const;
+
+/** 把宿主页面上的主题属性、内联样式及计算后的公共设计 Token 打包，供内置与第三方扩展自动同步外观。 */
 function themeSnapshot() {
   const el = document.documentElement;
   const attrs: Record<string, string> = {};
   for (const a of Array.from(el.attributes)) if (a.name.startsWith("data-")) attrs[a.name] = a.value;
-  return { attrs, style: el.style.cssText };
+  const cs = getComputedStyle(el);
+  const vars: Record<string, string> = {};
+  for (const name of SHARED_THEME_VARS) {
+    const val = cs.getPropertyValue(name).trim();
+    if (val) vars[name] = val;
+  }
+  return { attrs, style: el.style.cssText, vars };
+}
+
+function resolveTargetOrigin(rawUrl?: string): string {
+  if (!rawUrl) return "*";
+  try {
+    const origin = new URL(rawUrl, location.href).origin;
+    if (origin && origin !== "null") return origin;
+  } catch {}
+  return "*";
 }
 
 function parseDetachKey(accel?: string) {
@@ -58,7 +104,9 @@ export function PluginFrame(props: PluginFrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(props);
   latest.current = props;
-  const post = (msg: object) => frame.current?.contentWindow?.postMessage(msg, "*");
+  const frameOriginRef = useRef<string>(resolveTargetOrigin(props.url));
+  frameOriginRef.current = resolveTargetOrigin(props.url);
+  const post = (msg: object) => frame.current?.contentWindow?.postMessage(msg, frameOriginRef.current);
 
   // 同步注册（useLayoutEffect）：useEffect 可能排在 iframe 发出第一条消息之后，那条消息就丢了。
   useLayoutEffect(() => {
@@ -66,6 +114,8 @@ export function PluginFrame(props: PluginFrameProps) {
     let evalSeq = 0;
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || !e.data) return;
+      const replyOrigin = e.origin && e.origin !== "null" ? e.origin : frameOriginRef.current;
+      if (e.origin && e.origin !== "null") frameOriginRef.current = e.origin;
       if (e.data.__pocketEvalReply) {
         const p = evals.get(e.data.id);
         evals.delete(e.data.id);
@@ -75,7 +125,7 @@ export function PluginFrame(props: PluginFrameProps) {
       if (!e.data.__pocket) return;
       const { id, method, args = [] } = e.data as { id: number; method: string; args?: unknown[] };
       const p = latest.current;
-      const reply = (payload: object) => (e.source as Window).postMessage({ __pocketReply: true, id, ...payload }, "*");
+      const reply = (payload: object) => (e.source as Window).postMessage({ __pocketReply: true, id, ...payload }, replyOrigin);
       switch (method) {
         case "back":
           if (!p.detached) p.onClose();

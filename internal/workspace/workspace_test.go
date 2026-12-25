@@ -174,4 +174,7 @@ func TestWriteUsesPrivateTempFile(t *testing.T) {
 	if _, err := s.CreateBinary("", "pic.png", []byte("png")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.CreateFile("", "huge.md", strings.Repeat("a", maxFileSize+1)); err == nil {
+		t.Fatal("CreateFile should reject content larger than maxFileSize")
+	}
 }

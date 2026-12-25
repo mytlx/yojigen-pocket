@@ -23,8 +23,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/netproxy"
-
+	"yojigen-pocket/internal/netcfg"
 	"yojigen-pocket/internal/store"
 )
 
@@ -44,8 +43,8 @@ const KeyOpenAI = "speech.openai"
 // MaxChars 是一次朗读最多处理的字数，再长的截掉。
 const MaxChars = 6000
 
-// HTTPClient 走系统代理。
-var HTTPClient = &http.Client{Transport: netproxy.Transport(), Timeout: 40 * time.Second}
+// HTTPClient 走全局网络代理设置。
+var HTTPClient = &http.Client{Transport: netcfg.Transport(), Timeout: 40 * time.Second}
 
 // Options 是合成需要的环境。
 type Options struct {

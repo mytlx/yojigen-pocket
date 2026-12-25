@@ -7,17 +7,22 @@ import {
   Code2,
   Copy,
   Eye,
+  EyeOff,
   FileText,
   Files,
   FolderOpen,
+  Forward,
   Image as ImageIcon,
   Languages,
   Link2,
   Palette,
+  PauseCircle,
+  PlayCircle,
   Save,
   ScanText,
   Search,
   Settings2,
+  ShieldAlert,
   Star,
   StarOff,
   StickyNote,
@@ -67,6 +72,7 @@ const folderOf = (p: string) => p.slice(0, Math.max(0, p.length - fileName(p).le
  */
 export function ClipboardTool({ input, ctx }: FeatureProps) {
   const mac = ctx.platform === "darwin";
+  const chainKey = mac ? "⌘E" : "Ctrl+E";
   const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
   // 按序号直接粘贴：macOS 是 ⌘1–9，Windows 和别处一样是 Alt+1–9。
   const indexMod = mac ? "⌘" : "Alt+";
@@ -79,6 +85,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   const [modHeld, setModHeld] = useState(false);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [noteFor, setNoteFor] = useState<ClipView | null>(null);
+  const [paused, setPaused] = useState(false);
   // 点掉时间标签以后，这串搜索词就按字面搜。
   const [literal, setLiteral] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -99,7 +106,16 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   }, []);
   useEffect(() => {
     field.current?.focus();
-    return events.clipboardChanged.on(load);
+    void Clips.paused().then(setPaused);
+    const offClip = events.clipboardChanged.on(() => {
+      load();
+      void Clips.paused().then(setPaused);
+    });
+    const offCfg = events.configChanged.on((c) => setPaused(!!c.config.clipboard.paused));
+    return () => {
+      offClip();
+      offCfg();
+    };
   }, []);
   useEffect(load, [text, filter, time?.since, time?.until]);
   useEffect(() => ctx.remember(query), [query]);
@@ -168,6 +184,18 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
     setSelectedId(it.id);
     void Clips.toggleFavorite(it.id).then((on) => ctx.toast(on ? "已收藏，右键可以写备注" : "已取消收藏"), fail);
   };
+  const toggleMask = (it?: ClipView) => {
+    if (!it) return;
+    setSelectedId(it.id);
+    void Clips.toggleMask(it.id).then((on) => ctx.toast(on ? "已设为打码显示" : "已取消打码"), fail);
+  };
+  const togglePause = () => {
+    const next = !paused;
+    void Clips.setPaused(next).then(() => {
+      setPaused(next);
+      ctx.toast(next ? "已暂停剪贴板记录" : "已恢复剪贴板记录");
+    }, fail);
+  };
   const saveNote = (it: ClipView, note: string) => {
     setNoteFor(null);
     field.current?.focus();
@@ -183,7 +211,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
 
   const menu = (e: MouseEvent, it: ClipView) => {
     setSelectedId(it.id);
-    showMenuAt(e, clipMenu(it, ctx, { use, copy, favorite, remove, note: () => setNoteFor(it), preview: () => setPeek(true) }));
+    showMenuAt(e, clipMenu(it, ctx, { use, copy, favorite, toggleMask, remove, note: () => setNoteFor(it), preview: () => setPeek(true) }));
   };
 
   // 滚动时在右边浮出看到的是哪天的内容，像时间轴一样。
@@ -245,6 +273,23 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   act.current = { select, use, favorite, menu };
   const order = useMemo(() => (modHeld ? new Map(flat.slice(0, 9).map((it, i) => [it.id, i])) : null), [flat, modHeld]);
 
+  const chainRef = useRef<() => void>(() => {});
+  chainRef.current = () => {
+    if (noteFor) return;
+    if (!current || current.kind !== "text") {
+      ctx.toast("当前选中项不是文字，暂不支持直接回流");
+      return;
+    }
+    if ((current.chars ?? 0) > 20000) {
+      void Clips.text(current.id).then((t) => {
+        if (t.trim()) ctx.chain(t);
+      });
+    } else if ((current.text ?? "").trim()) {
+      ctx.chain(current.text ?? "");
+    }
+  };
+  useEffect(() => ctx.registerChain?.(() => chainRef.current()), [ctx.registerChain]);
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || noteFor) return; // 写备注时键盘归备注框
     const cmd = mac ? e.metaKey : e.ctrlKey;
@@ -264,7 +309,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
       const cards = [...(scroller.current?.querySelectorAll<HTMLElement>(".cb-card") ?? [])].map((c) => c.getBoundingClientRect());
       const key = peek ? (e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key) : e.key;
       select(flat[moveInGrid(cards, index, key)]);
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" && !e.altKey) {
       e.preventDefault();
       if (cmd) copy(current);
       else use(current);
@@ -314,6 +359,9 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
           )}
         </label>
         <Seg value={(filter || "all") as Filter | "all"} options={filters} onChange={(k) => setFilter(k === "all" ? "" : k)} />
+        <Btn small ghost={!paused} on={paused} icon title={paused ? "恢复剪贴板记录" : "暂停剪贴板记录"} onClick={togglePause}>
+          {paused ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
+        </Btn>
         {confirmClear ? (
           <span class="fx-inline">
             收藏的会保留
@@ -333,6 +381,15 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
           <Settings2 size={14} />
         </Btn>
       </div>
+
+      {paused && (
+        <div class="cb-paused-bar">
+          <PauseCircle size={14} />
+          <span>剪贴板记录已暂停，新复制的内容不会入库</span>
+          <span class="fx-spacer" />
+          <Btn small onClick={togglePause}>恢复记录</Btn>
+        </div>
+      )}
 
       {items === null ? (
         <div class="cb-scroll" />
@@ -384,6 +441,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
         <span>{flat.length} 条</span>
         <span>回车{ctx.detached ? "复制" : "粘贴"}</span>
         <span>空格预览</span>
+        <span>{chainKey} 继续处理</span>
         <span>{sc("mod+s")} 收藏</span>
         <span>
           {indexMod}1–9 直接{ctx.detached ? "复制" : "粘贴"}
@@ -399,6 +457,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
           onUse={() => use(current)}
           onCopy={() => copy(current)}
           onFavorite={() => favorite(current)}
+          onToggleMask={() => toggleMask(current)}
           onNote={() => setNoteFor(current)}
           onRemove={() => remove(current)}
           onMenu={(e) => menu(e, current)}
@@ -468,6 +527,7 @@ interface Handlers {
   use: (it: ClipView) => void;
   copy: (it: ClipView) => void;
   favorite: (it: ClipView) => void;
+  toggleMask: (it: ClipView) => void;
   note: () => void;
   remove: (it: ClipView) => void;
   preview: () => void;
@@ -477,17 +537,33 @@ interface Handlers {
 function clipMenu(it: ClipView, ctx: FeatureCtx, h: Handlers): (MenuEntry | false | null)[] {
   const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
   const look = lookOf(it);
-  const link = look === "link" ? linkOf(it.text ?? "") : null;
+  const link = !it.masked && look === "link" ? linkOf(it.text ?? "") : null;
   return [
     !ctx.detached && { label: "粘贴", icon: <ClipboardPaste size={14} />, hint: sc("enter"), onSelect: () => h.use(it) },
     { label: "复制", icon: <Copy size={14} />, hint: ctx.detached ? sc("enter") : sc("mod+enter"), onSelect: () => h.copy(it) },
     { label: "预览", icon: <Eye size={14} />, hint: "空格", onSelect: h.preview },
     "-",
     { label: it.favorite ? "取消收藏" : "收藏", icon: it.favorite ? <StarOff size={14} /> : <Star size={14} />, hint: sc("mod+s"), onSelect: () => h.favorite(it) },
+    it.kind === "text" && {
+      label: it.masked ? "取消打码" : "设为打码",
+      icon: it.masked ? <Eye size={14} /> : <EyeOff size={14} />,
+      onSelect: () => h.toggleMask(it),
+    },
     { label: it.note ? "修改备注…" : "写备注…", icon: <StickyNote size={14} />, onSelect: h.note },
     "-",
+    !!it.cleanUrl && {
+      label: `清洗追踪参数并复制（去 ${it.cleanRemoved ?? 0} 项）`,
+      icon: <Link2 size={14} />,
+      onSelect: () => void Clips.copyText(it.cleanUrl!).then(() => ctx.toast("已复制清洗后的链接")),
+    },
+    !!it.timestamp && {
+      label: `复制本地时间（${it.timestamp}）`,
+      icon: <CalendarDays size={14} />,
+      onSelect: () => void Clips.copyText(it.timestamp!).then(() => ctx.toast("已复制本地时间")),
+    },
     link && { label: "打开链接", icon: <Link2 size={14} />, onSelect: () => void Launcher.openExternal(link.href).catch((e: Error) => ctx.toast(e.message, true)) },
-    it.kind === "text" && look !== "color" && { label: "翻译", icon: <Languages size={14} />, onSelect: () => ctx.open("translate", it.text ?? "") },
+    it.kind === "text" && !it.masked && look !== "color" && { label: "翻译", icon: <Languages size={14} />, onSelect: () => ctx.open("translate", it.text ?? "") },
+    it.kind === "text" && { label: "继续处理（作为输入）", icon: <Forward size={14} />, onSelect: () => ctx.chain(it.text ?? "") },
     it.kind === "image" && { label: "识别文字", icon: <ScanText size={14} />, onSelect: () => void Clips.imageFile(it.id).then((image) => image && ctx.open("ocr", "", { image })) },
     it.kind === "image" && {
       label: "另存为…",
@@ -619,6 +695,24 @@ function CardBody({ it, look }: { it: ClipView; look: Look }) {
     );
   }
   const text = it.text ?? "";
+  if (it.masked) {
+    return (
+      <div class="cb-body cb-masked">
+        <span class="cb-mask-badge">
+          <EyeOff size={12} /> {it.maskReason || "已打码"}
+        </span>
+        <div class="cb-mask-value">{it.maskedText || "••••••"}</div>
+      </div>
+    );
+  }
+  if (it.timestamp) {
+    return (
+      <div class="cb-body cb-ts">
+        <div class="cb-ts-local">{it.timestamp}</div>
+        <div class="cb-ts-raw">{text.trim()}</div>
+      </div>
+    );
+  }
   if (look === "color") {
     const c = colorOf(text)!;
     return (
@@ -632,7 +726,10 @@ function CardBody({ it, look }: { it: ClipView; look: Look }) {
     const u = linkOf(text)!;
     return (
       <div class="cb-body cb-link">
-        <div class="cb-link-host">{u.hostname.replace(/^www\./, "")}</div>
+        <div class="cb-link-host">
+          {u.hostname.replace(/^www\./, "")}
+          {it.cleanUrl && <span class="cb-clean-tag">含 {it.cleanRemoved} 个追踪参数</span>}
+        </div>
         <div class="cb-link-url">{text.trim()}</div>
       </div>
     );
@@ -649,6 +746,7 @@ function Peek(props: {
   onUse: () => void;
   onCopy: () => void;
   onFavorite: () => void;
+  onToggleMask: () => void;
   onNote: () => void;
   onRemove: () => void;
   onMenu: (e: MouseEvent) => void;
@@ -657,14 +755,17 @@ function Peek(props: {
   const look = lookOf(it);
   const [full, setFull] = useState<string | null>(null);
   const [actual, setActual] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   useEffect(() => {
     setFull(null);
     setActual(false);
+    setRevealed(false);
     // 列表里的文字最多两万字，预览要全文。
     if (it.kind === "text" && (it.chars ?? 0) > 20000) void Clips.text(it.id).then(setFull);
   }, [it.id]);
   const text = full ?? it.text ?? "";
-  const color = look === "color" ? colorOf(text) : null;
+  const showMasked = !!it.masked && !revealed;
+  const color = !showMasked && look === "color" ? colorOf(text) : null;
   return (
     <div class="cb-peek" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <div class={`cb-peek-card is-${look}`} onContextMenu={props.onMenu}>
@@ -713,6 +814,16 @@ function Peek(props: {
               <span class="cb-swatch" style={{ background: color }} />
               <code>{color}</code>
             </div>
+          ) : showMasked ? (
+            <div class="cb-peek-masked">
+              <div class="cb-mask-badge">
+                <ShieldAlert size={13} /> 已打码 · {it.maskReason || "敏感内容"}
+              </div>
+              <pre class="cb-peek-text is-code">{it.maskedText || "••••••"}</pre>
+              <Btn small onClick={() => setRevealed(true)}>
+                <Eye size={13} /> 临时查看明文
+              </Btn>
+            </div>
           ) : (
             <pre class={`cb-peek-text${look === "code" ? " is-code" : ""}`}>{text}</pre>
           )}
@@ -720,6 +831,31 @@ function Peek(props: {
         <div class="cb-peek-foot">
           <span class="fx-meta">← → 上一条、下一条</span>
           <span class="fx-spacer" />
+          {it.kind === "text" && it.masked && revealed && (
+            <Btn small ghost onClick={() => setRevealed(false)}>
+              <EyeOff size={14} /> 隐藏
+            </Btn>
+          )}
+          {it.cleanUrl && (
+            <Btn small ghost onClick={() => void Clips.copyText(it.cleanUrl!).then(() => ctx.toast("已复制清洗后的链接"))}>
+              <Link2 size={14} /> 去追踪复制
+            </Btn>
+          )}
+          {it.timestamp && (
+            <Btn small ghost onClick={() => void Clips.copyText(it.timestamp!).then(() => ctx.toast("已复制本地时间"))}>
+              <CalendarDays size={14} /> 复制时间
+            </Btn>
+          )}
+          {it.kind === "text" && (
+            <Btn small ghost icon title={`继续处理（${ctx.platform === "darwin" ? "⌘E" : "Ctrl+E"} 带回主搜索框）`} onClick={() => ctx.chain(text)}>
+              <Forward size={14} />
+            </Btn>
+          )}
+          {it.kind === "text" && (
+            <Btn small ghost icon title={it.masked ? "取消打码" : "设为打码"} on={it.masked} onClick={props.onToggleMask}>
+              {it.masked ? <Eye size={14} /> : <EyeOff size={14} />}
+            </Btn>
+          )}
           <Btn small ghost icon title={it.favorite ? "取消收藏" : "收藏"} on={it.favorite} onClick={props.onFavorite}>
             {it.favorite ? <StarOff size={14} /> : <Star size={14} />}
           </Btn>

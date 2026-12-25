@@ -55,6 +55,15 @@ window.matchMedia("(prefers-reduced-transparency: reduce)").addEventListener("ch
 });
 syncTheme();
 
+// 窗口隐藏或失焦时暂停根节点流光动画，避免后台窗口持续触发样式重算。
+function syncMotionState() {
+  root.dataset.paused = document.hidden || !document.hasFocus() ? "true" : "false";
+}
+document.addEventListener("visibilitychange", syncMotionState);
+window.addEventListener("blur", syncMotionState);
+window.addEventListener("focus", syncMotionState);
+syncMotionState();
+
 function styleTag(id: string): HTMLStyleElement {
   let el = document.getElementById(id) as HTMLStyleElement | null;
   if (!el) {

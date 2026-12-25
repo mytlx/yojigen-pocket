@@ -12,9 +12,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
+	"yojigen-pocket/internal/platform"
 )
 
 // Snippet 是一段文本模板，对应 snippets 目录下的一个文件。
@@ -226,44 +228,170 @@ func (s *Snippets) Resolve(id string) (core.Item, bool) {
 
 func (s *Snippets) item(x *Snippet) core.Item {
 	body := x.Body
+	name := x.Name
 	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	fields := ExtractSnippetFields(body)
+	runAction := func(paste bool) func(context.Context, *core.Run) error {
+		return func(_ context.Context, r *core.Run) error {
+			if len(fields) > 0 && len(r.Args) == 0 {
+				r.Show(&core.View{
+					Type:   "form",
+					Title:  name,
+					Icon:   "svg:snippet",
+					Fields: fields,
+					Item:   "snippets:" + name,
+				})
+				return nil
+			}
+			text, cursorBack := ExpandTemplateWith(body, r.Host.ReadClipboardText(), r.Args)
+			r.Host.CopyText(text)
+			if !paste {
+				return nil
+			}
+			r.Hide()
+			if err := r.Host.PasteToFront(); err != nil {
+				r.Host.Notify("已复制到剪贴板", "无法自动粘贴："+err.Error())
+				return nil
+			}
+			if cursorBack > 0 {
+				go moveCaretLeft(cursorBack)
+			}
+			return nil
+		}
+	}
 	return core.Item{
-		ID:       "snippets:" + x.Name,
-		Title:    x.Name,
+		ID:       "snippets:" + name,
+		Title:    name,
 		Subtitle: truncate(line, 80),
 		Icon:     "svg:snippet",
 		Source:   "snippets",
 		Path:     x.Path,
 		Preview:  &core.Preview{Type: "text", Text: truncate(body, 20000)},
 		Actions: []core.Action{
-			{Type: core.ActionFunc, Title: "粘贴到当前窗口", Fn: func(_ context.Context, r *core.Run) error {
-				text := ExpandTemplate(body, r.Host.ReadClipboardText())
-				r.Host.CopyText(text)
-				r.Hide()
-				if err := r.Host.PasteToFront(); err != nil {
-					r.Host.Notify("已复制到剪贴板", "无法自动粘贴："+err.Error())
-				}
-				return nil
-			}},
-			{Type: core.ActionFunc, Title: "复制", Fn: func(_ context.Context, r *core.Run) error {
-				r.Host.CopyText(ExpandTemplate(body, r.Host.ReadClipboardText()))
-				return nil
-			}},
+			{Type: core.ActionFunc, Title: "粘贴到当前窗口", Fn: runAction(true)},
+			{Type: core.ActionFunc, Title: "复制", Fn: runAction(false)},
 		},
 	}
 }
 
-// ExpandTemplate 展开片段里的变量：{date}、{time}、{datetime}、{clipboard}、{uuid}。
+func moveCaretLeft(steps int) {
+	if steps <= 0 || !platform.InputAllowed() {
+		return
+	}
+	time.Sleep(80 * time.Millisecond)
+	for range steps {
+		if err := platform.KeyEvent("ArrowLeft", true); err != nil {
+			return
+		}
+		_ = platform.KeyEvent("ArrowLeft", false)
+		time.Sleep(4 * time.Millisecond)
+	}
+}
+
+var (
+	reInputField = regexp.MustCompile(`\{input:([^}=]+?)(?:=([^}]*))?\}`)
+	reDateToken  = regexp.MustCompile(`\{(date|time|datetime):([^}]+)\}`)
+)
+
+var dateTokenReplacer = strings.NewReplacer(
+	"YYYY", "2006",
+	"YY", "06",
+	"MM", "01",
+	"DD", "02",
+	"HH", "15",
+	"mm", "04",
+	"ss", "05",
+	"M", "1",
+	"D", "2",
+)
+
+// formatDateTokens 将常见的 YYYY-MM-DD HH:mm:ss 格式占位符转成 Go 时间布局并格式化。
+func formatDateTokens(now time.Time, layout string) string {
+	goLayout := dateTokenReplacer.Replace(strings.TrimSpace(layout))
+	if goLayout == "" {
+		return now.Format("2006-01-02")
+	}
+	return now.Format(goLayout)
+}
+
+// ExtractSnippetFields 提取片段里的 {input:字段名} 或 {input:字段名=默认值}，按首次出现顺序去重。
+func ExtractSnippetFields(body string) []core.Field {
+	matches := reInputField.FindAllStringSubmatch(body, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var fields []core.Field
+	for _, m := range matches {
+		name := strings.TrimSpace(m[1])
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		def := ""
+		if len(m) > 2 {
+			def = m[2]
+		}
+		fields = append(fields, core.Field{
+			Name:     name,
+			Label:    name,
+			Type:     "text",
+			Default:  def,
+			Optional: def != "",
+		})
+	}
+	return fields
+}
+
+// ExpandTemplate 展开片段里的变量：{date}、{date:格式}、{time}、{datetime}、{clipboard}、{uuid}。
 func ExpandTemplate(body, clipboard string) string {
-	now := time.Now()
-	return strings.NewReplacer(
+	text, _ := ExpandTemplateWith(body, clipboard, nil)
+	return text
+}
+
+// ExpandTemplateWith 展开全部变量与 {input:...}，并计算粘贴后需向左回移的光标步数（{cursor}）。
+func ExpandTemplateWith(body, clipboard string, inputs map[string]string) (expanded string, cursorBack int) {
+	return expandTemplateAt(body, clipboard, inputs, time.Now())
+}
+
+func expandTemplateAt(body, clipboard string, inputs map[string]string, now time.Time) (expanded string, cursorBack int) {
+	out := reInputField.ReplaceAllStringFunc(body, func(tok string) string {
+		m := reInputField.FindStringSubmatch(tok)
+		if len(m) < 2 {
+			return tok
+		}
+		name := strings.TrimSpace(m[1])
+		if v, ok := inputs[name]; ok && v != "" {
+			return v
+		}
+		if len(m) > 2 && m[2] != "" {
+			return m[2]
+		}
+		return ""
+	})
+	out = reDateToken.ReplaceAllStringFunc(out, func(tok string) string {
+		m := reDateToken.FindStringSubmatch(tok)
+		if len(m) < 3 {
+			return tok
+		}
+		return formatDateTokens(now, m[2])
+	})
+	out = strings.NewReplacer(
 		"{date}", now.Format("2006-01-02"),
 		"{time}", now.Format("15:04"),
 		"{datetime}", now.Format("2006-01-02 15:04"),
 		"{clipboard}", clipboard,
 		"{uuid}", NewUUID(),
-		"{cursor}", "",
-	).Replace(body)
+	).Replace(out)
+
+	if idx := strings.Index(out, "{cursor}"); idx >= 0 {
+		before := out[:idx]
+		after := strings.ReplaceAll(out[idx+len("{cursor}"):], "{cursor}", "")
+		normAfter := strings.ReplaceAll(after, "\r\n", "\n")
+		cursorBack = min(utf8.RuneCountInString(normAfter), 500)
+		return before + after, cursorBack
+	}
+	return out, 0
 }
 
 // CatalogItems 实现 core.Lister。

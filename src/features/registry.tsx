@@ -1,54 +1,73 @@
 import type { FunctionComponent } from "preact";
 import type { FeatureProps } from "./types";
-import { HashTool } from "./hash";
-import { CodecTool } from "./codec";
-import { JsonTool } from "./json";
-import { TimestampTool } from "./timestamp";
-import { RegexTool } from "./regex";
-import { JwtTool } from "./jwt";
-import { RandomTool } from "./random";
-import { ColorTool } from "./color";
-import { UrlTool } from "./urlparse";
-import { TextTool } from "./text";
-import { TranslateTool } from "./translate";
-import { OcrTool } from "./ocr";
-import { ReaderTool } from "./reader";
-import { CalcTool } from "./calc";
-import { ClipboardTool } from "./clipboard";
-import { FindTool } from "./find";
-import { FileTypeTool } from "./filetype";
-import { WinToolsPage } from "./wintools";
-import { ClickerTool } from "./clicker";
-import { PinPage } from "./pin";
-import { MacroTool } from "./macro";
-import { InputTest } from "./inputtest";
-import { HostsTool } from "./hosts";
 
-import "./features.css";
+export interface FeatureSpec {
+  height: number;
+  load: () => Promise<FunctionComponent<FeatureProps>>;
+}
 
-/** 功能页：组件和它在主窗口里的高度。 */
-export const features: Record<string, { component: FunctionComponent<FeatureProps>; height: number }> = {
-  translate: { component: TranslateTool, height: 520 },
-  ocr: { component: OcrTool, height: 460 },
-  reader: { component: ReaderTool, height: 540 },
-  calc: { component: CalcTool, height: 440 },
-  clipboard: { component: ClipboardTool, height: 500 },
-  find: { component: FindTool, height: 540 },
-  filetype: { component: FileTypeTool, height: 540 },
-  wintools: { component: WinToolsPage, height: 500 },
-  pin: { component: PinPage, height: 560 },
-  hosts: { component: HostsTool, height: 520 },
-  json: { component: JsonTool, height: 480 },
-  codec: { component: CodecTool, height: 420 },
-  hash: { component: HashTool, height: 420 },
-  timestamp: { component: TimestampTool, height: 470 },
-  regex: { component: RegexTool, height: 520 },
-  jwt: { component: JwtTool, height: 480 },
-  clicker: { component: ClickerTool, height: 520 },
-  macro: { component: MacroTool, height: 580 },
-  inputtest: { component: InputTest, height: 470 },
-  random: { component: RandomTool, height: 440 },
-  color: { component: ColorTool, height: 420 },
-  urlparse: { component: UrlTool, height: 440 },
-  text: { component: TextTool, height: 500 },
+let cssPromise: Promise<unknown> | null = null;
+function ensureFeaturesCSS(): Promise<unknown> {
+  return (cssPromise ??= import("./features.css"));
+}
+
+const loadedCache = new Map<string, FunctionComponent<FeatureProps>>();
+const inflightCache = new Map<string, Promise<FunctionComponent<FeatureProps>>>();
+
+/**
+ * 功能页注册表：全部按需动态加载，避免主启动器冷启动时把 23 个内置工具、
+ * CodeMirror 6 和全部功能样式表同步塞进首屏主包。
+ */
+export const features: Record<string, FeatureSpec> = {
+  translate: { height: 520, load: () => import("./translate").then((m) => m.TranslateTool) },
+  ocr: { height: 460, load: () => import("./ocr").then((m) => m.OcrTool) },
+  reader: { height: 540, load: () => import("./reader").then((m) => m.ReaderTool) },
+  calc: { height: 440, load: () => import("./calc").then((m) => m.CalcTool) },
+  clipboard: { height: 500, load: () => import("./clipboard").then((m) => m.ClipboardTool) },
+  find: { height: 540, load: () => import("./find").then((m) => m.FindTool) },
+  filetype: { height: 540, load: () => import("./filetype").then((m) => m.FileTypeTool) },
+  wintools: { height: 500, load: () => import("./wintools").then((m) => m.WinToolsPage) },
+  pin: { height: 560, load: () => import("./pin").then((m) => m.PinPage) },
+  hosts: { height: 520, load: () => import("./hosts").then((m) => m.HostsTool) },
+  json: { height: 480, load: () => import("./json").then((m) => m.JsonTool) },
+  codec: { height: 420, load: () => import("./codec").then((m) => m.CodecTool) },
+  hash: { height: 420, load: () => import("./hash").then((m) => m.HashTool) },
+  timestamp: { height: 470, load: () => import("./timestamp").then((m) => m.TimestampTool) },
+  regex: { height: 520, load: () => import("./regex").then((m) => m.RegexTool) },
+  jwt: { height: 480, load: () => import("./jwt").then((m) => m.JwtTool) },
+  clicker: { height: 520, load: () => import("./clicker").then((m) => m.ClickerTool) },
+  macro: { height: 580, load: () => import("./macro").then((m) => m.MacroTool) },
+  inputtest: { height: 470, load: () => import("./inputtest").then((m) => m.InputTest) },
+  random: { height: 440, load: () => import("./random").then((m) => m.RandomTool) },
+  color: { height: 420, load: () => import("./color").then((m) => m.ColorTool) },
+  urlparse: { height: 440, load: () => import("./urlparse").then((m) => m.UrlTool) },
+  text: { height: 500, load: () => import("./text").then((m) => m.TextTool) },
 };
+
+/** 同步取出已加载过的功能组件，第二次打开零闪烁。 */
+export function getLoadedFeature(name: string): FunctionComponent<FeatureProps> | undefined {
+  return loadedCache.get(name);
+}
+
+/** 按需加载功能样式与组件，并去重并发加载请求。 */
+export function loadFeature(name: string): Promise<FunctionComponent<FeatureProps>> {
+  const hit = loadedCache.get(name);
+  if (hit) return Promise.resolve(hit);
+  const spec = features[name];
+  if (!spec) return Promise.reject(new Error(`没有这个功能：${name}`));
+  let pending = inflightCache.get(name);
+  if (!pending) {
+    pending = Promise.all([ensureFeaturesCSS(), spec.load()])
+      .then(([, comp]) => {
+        loadedCache.set(name, comp);
+        inflightCache.delete(name);
+        return comp;
+      })
+      .catch((err) => {
+        inflightCache.delete(name);
+        throw err;
+      });
+    inflightCache.set(name, pending);
+  }
+  return pending;
+}

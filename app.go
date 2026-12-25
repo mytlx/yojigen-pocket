@@ -20,7 +20,9 @@ import (
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/dict"
 	"yojigen-pocket/internal/hosts"
+	"yojigen-pocket/internal/netcfg"
 	"yojigen-pocket/internal/platform"
+	"yojigen-pocket/internal/pluginsearch"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/reader"
 	"yojigen-pocket/internal/reminders"
@@ -47,10 +49,13 @@ type App struct {
 
 	apps      *providers.Apps
 	clipboard *providers.Clipboard
-	snippets  *providers.Snippets
-	commands  *providers.Scripts
-	plugins   *providers.Plugins
-	files     *providers.Files
+	snippets            *providers.Snippets
+	commands            *providers.Scripts
+	plugins             *providers.Plugins
+	knowledge           *providers.Knowledge
+	ports               *providers.Ports
+	pluginBackendSearch *providers.PluginBackendSearch
+	files               *providers.Files
 
 	panel    *mygo.Window
 	settings *mygo.Window
@@ -59,6 +64,7 @@ type App struct {
 	trayMu         sync.Mutex
 	trayItems      []*mygo.MenuItem
 	trayHotkeysOff atomic.Bool
+	trayClipPaused atomic.Bool
 
 	features *providers.Features
 	system   *providers.System
@@ -76,6 +82,7 @@ type App struct {
 	auto              *autoEngine
 	pluginHost        *pluginHost
 	reminders         *reminders.Scheduler
+	pluginSearch      *pluginsearch.Store
 	media             *mediaServer
 	calcHistory       *calcHistory
 	wintools          *providers.WinTools
@@ -103,25 +110,28 @@ type App struct {
 
 	hotkeyMu     sync.Mutex
 	hotkeyErrors map[string]string // 注册失败的热键：命令 ID（主热键为 "main"）→ 错误
-	registered   []string
+	regByID      map[string]string // 当前已注册的全局热键：ID → accel
 	// hotkeysSuspended 为真时不注册任何全局热键：设置里正在录快捷键，按下的组合要交给页面，而不是触发它。
 	hotkeysSuspended bool
-	// blockedBy 是现在在前台的、屏蔽名单上的程序；不为空时不注册任何全局快捷键。
-	blockedBy     string
-	blockWatch    sync.Once
-	frontHook     atomic.Pointer[platform.App] // 端到端测试里假装前台是某个程序
-	hotkeyCapture atomic.Bool
+	// activeBlockRule 是当前前台程序命中的屏蔽规则；activeBlockSig 用于判断规则是否变化。
+	activeBlockRule *store.AppBlockRule
+	activeBlockSig  string
+	blockWatch      sync.Once
+	frontHook       atomic.Pointer[platform.App] // 端到端测试里假装前台是某个程序
+	hotkeyCapture   atomic.Bool
 
 	urlMu      sync.Mutex
 	pendingURL string
 	isReady    bool
 
-	blurPaused  atomic.Bool
-	quitting    atomic.Bool
-	lastHidden  atomic.Int64
-	panelInTool atomic.Bool
-	cancel      context.CancelFunc
-	updater     *appUpdater
+	blurPaused    atomic.Bool
+	quitting      atomic.Bool
+	lastHidden    atomic.Int64
+	panelInTool   atomic.Bool
+	hostsSwitchMu sync.Mutex
+	runCtx        context.Context
+	cancel        context.CancelFunc
+	updater       *appUpdater
 }
 
 // ready 在应用就绪后初始化一切。
@@ -151,6 +161,7 @@ func (a *App) ready() {
 	a.host = &host{a: a}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	a.runCtx = ctx
 	a.cancel = cancel
 
 	a.startMedia()
@@ -158,12 +169,14 @@ func (a *App) ready() {
 	a.buildEngine(ctx)
 
 	cfg := a.config.Get()
+	a.applyProxy(cfg)
 	a.applyTheme(cfg)
 	a.createPanel(cfg)
 	a.initUpdater()
 	a.createTray()
 	a.pluginHost.restoreFloats()
 	a.startReminders()
+	a.ensureBlockWatch(cfg)
 	a.applyHotkeys(cfg)
 	a.watchHome(ctx)
 	mygo.Theme.OnUpdated(func() { ThemeChanged.Broadcast(mygo.Theme.IsDark()) })
@@ -244,6 +257,7 @@ func (a *App) buildEngine(ctx context.Context) {
 	a.commands.Reload()
 
 	a.pluginHost = newPluginHost(a)
+	a.startPluginSearch()
 	a.plugins = &providers.Plugins{
 		Dir: a.paths.Plugins, URL: a.pluginURL,
 		Disabled:  func(id string) bool { return slices.Contains(a.config.Get().DisabledPlugins, id) },
@@ -252,9 +266,27 @@ func (a *App) buildEngine(ctx context.Context) {
 			_, err := a.detach(detachRequestFor(v))
 			return err
 		},
+		Index:    a.pluginSearch,
+		OpenTool: a.openPluginTool,
 	}
 	a.plugins.Custom = a.customKeywords
 	a.plugins.Reload()
+	go func() {
+		a.syncEditorsDir("notes")
+		a.syncEditorsDir("scratches")
+	}()
+	a.knowledge = &providers.Knowledge{
+		Snippets:  a.snippets,
+		Clipboard: a.clipboard,
+		Plugins:   a.plugins,
+	}
+	a.ports = &providers.Ports{}
+	a.pluginBackendSearch = &providers.PluginBackendSearch{
+		Plugins:    a.plugins,
+		CallSearch: a.pluginHost.backendSearch,
+		CallAction: a.pluginHost.backendAction,
+		OpenTool:   a.openPluginTool,
+	}
 
 	a.files = &providers.Files{Config: get}
 	a.auto = newAutoEngine(filepath.Join(a.paths.Data, "auto.json"))
@@ -290,12 +322,15 @@ func (a *App) buildEngine(ctx context.Context) {
 		windows,
 		a.commands,
 		a.plugins,
+		a.pluginBackendSearch,
 		a.system,
 		a.self,
 		providers.Calc{Record: a.calcHistory.add},
 		providers.NewTools(),
 		a.snippets,
 		a.clipboard,
+		a.knowledge,
+		a.ports,
 		a.files,
 		providers.Paths{},
 		providers.Shell{},
@@ -389,6 +424,20 @@ func (a *App) selfCommands() []*providers.SelfCommand {
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				a.openSettings("about", "check")
+				return nil
+			}},
+		{ID: "clipboard-pause", Title: "暂停 / 恢复剪贴板记录", Subtitle: "手动开关剪贴板历史记录", Icon: "svg:eye-off",
+			Keywords: []string{"pause", "clip", "zanting", "暂停", "恢复", "剪贴板"}, KeepOpen: true,
+			Run: func(_ context.Context, r *core.Run) error {
+				next := !a.config.Get().Clipboard.Paused
+				if err := a.setClipboardPaused(next); err != nil {
+					return err
+				}
+				if next {
+					r.Toast("已暂停剪贴板记录")
+				} else {
+					r.Toast("已恢复剪贴板记录")
+				}
 				return nil
 			}},
 		{ID: "clear-usage", Title: "清空使用记录", Subtitle: "排序回到初始状态，首页只保留固定项", Icon: "svg:eraser",
@@ -738,24 +787,51 @@ func (a *App) applyTheme(cfg *store.Config) {
 	}
 }
 
-// configApplied 让新配置生效：主题、材质、热键，并通知所有窗口。
+func (a *App) applyProxy(cfg *store.Config) {
+	if err := netcfg.Apply(netcfg.Config{
+		Mode:     cfg.Proxy.Mode,
+		Scheme:   cfg.Proxy.Scheme,
+		Host:     cfg.Proxy.Host,
+		Port:     cfg.Proxy.Port,
+		Username: cfg.Proxy.Username,
+		Password: cfg.Proxy.Password,
+	}); err != nil {
+		logWarn("proxy", "网络代理配置未生效：%v", err)
+	}
+}
+
+func (a *App) ensureBlockWatch(cfg *store.Config) {
+	if len(cfg.BlockRules) == 0 {
+		return
+	}
+	a.blockWatch.Do(func() {
+		ctx := a.runCtx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		go a.watchBlockedApps(ctx)
+	})
+}
+
+// configApplied 让新配置生效：代理、主题、材质、热键，并通知所有窗口。
 func (a *App) configApplied() {
 	cfg := a.config.Get()
 	a.configureLog()
+	a.applyProxy(cfg)
 	a.applyTheme(cfg)
 	if a.panel != nil && platform.GlassSupported() {
 		a.panel.SetVibrancy(material(cfg))
 	}
+	a.ensureBlockWatch(cfg)
 	a.applyHotkeys(cfg)
 	a.applyPin(cfg)
 	if a.clipboard != nil {
 		a.clipboard.Prune() // 改短了保留天数或条数，马上按新设置清理
 	}
-	if len(cfg.BlockApps) > 0 {
-		a.blockWatch.Do(func() { go a.watchBlockedApps() })
-	}
-	if a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff {
-		a.refreshTray(a.windowList()) // 托盘菜单里「禁用全部快捷键」的勾跟着变
+	hotkeysChanged := a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff
+	clipPausedChanged := a.trayClipPaused.Swap(cfg.Clipboard.Paused) != cfg.Clipboard.Paused
+	if hotkeysChanged || clipPausedChanged {
+		a.refreshTray(a.windowList()) // 托盘菜单里的勾跟着变
 	}
 	if a.updater != nil {
 		a.updater.ApplyConfig(cfg)
@@ -763,44 +839,96 @@ func (a *App) configApplied() {
 	ConfigChanged.Broadcast(a.configView())
 }
 
-// blockedApp 返回在前台的、屏蔽名单上的那一项，没有就是空。
-func (a *App) blockedApp(cfg *store.Config) string {
-	if len(cfg.BlockApps) == 0 {
-		return ""
+func (a *App) setClipboardPaused(paused bool) error {
+	err := a.config.Update(func(c *store.Config) {
+		c.Clipboard.Paused = paused
+	})
+	if err != nil {
+		return err
 	}
-	var front platform.App
-	if fake := a.frontHook.Load(); fake != nil {
-		front = *fake
-	} else {
-		front = platform.FrontAppQuick()
-	}
-	for _, n := range cfg.BlockApps {
-		if platform.AppMatches(n, front) {
-			return n
-		}
-	}
-	return ""
+	a.configApplied()
+	ClipboardChanged.Broadcast(struct{}{})
+	return nil
 }
 
-// watchBlockedApps 每半秒看一眼前台是谁：屏蔽名单上的程序到了前台，就把全局快捷键全部注销，
-// 按键原样交给它（只是不响应的话，按键还是被 Pocket 吞了）；它离开前台再注册回来。
-// 名单是空的时候不去读前台。
-func (a *App) watchBlockedApps() {
-	for range time.Tick(500 * time.Millisecond) {
-		name := a.blockedApp(a.config.Get())
+func (a *App) currentFrontApp() platform.App {
+	if fake := a.frontHook.Load(); fake != nil {
+		return *fake
+	}
+	return platform.FrontAppQuick()
+}
+
+func (a *App) matchedBlockRule(cfg *store.Config, front platform.App) *store.AppBlockRule {
+	if cfg == nil || len(cfg.BlockRules) == 0 {
+		return nil
+	}
+	for i := range cfg.BlockRules {
+		r := &cfg.BlockRules[i]
+		if platform.AppMatches(r.App, front) {
+			cp := *r
+			cp.Hotkeys = slices.Clone(r.Hotkeys)
+			return &cp
+		}
+	}
+	return nil
+}
+
+func ruleSignature(r *store.AppBlockRule) string {
+	if r == nil {
+		return ""
+	}
+	hks := slices.Clone(r.Hotkeys)
+	slices.Sort(hks)
+	return strings.ToLower(r.App) + "|" + r.Mode + "|" + strings.Join(hks, ",")
+}
+
+func ruleBlocksHotkey(r *store.AppBlockRule, id string) bool {
+	if r == nil {
+		return false
+	}
+	switch r.Mode {
+	case "only":
+		return slices.Contains(r.Hotkeys, id)
+	case "except":
+		return !slices.Contains(r.Hotkeys, id)
+	default: // "all"
+		return true
+	}
+}
+
+// watchBlockedApps 每半秒看一眼前台是谁：命中屏蔽规则时按规则只注销需要屏蔽的快捷键，
+// 保留未受影响的快捷键（如游戏里保留鼠标宏/连点器）；离开前台再增量注册回来。
+func (a *App) watchBlockedApps(ctx context.Context) {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		cfg := a.config.Get()
+		rule := a.matchedBlockRule(cfg, a.currentFrontApp())
+		sig := ruleSignature(rule)
 		a.hotkeyMu.Lock()
-		changed := a.blockedBy != name
-		a.blockedBy = name
+		changed := a.activeBlockSig != sig
+		a.activeBlockSig = sig
+		a.activeBlockRule = rule
 		a.hotkeyMu.Unlock()
 		if !changed {
 			continue
 		}
-		if name != "" {
-			logInfo("hotkey", "%s 在前台，暂停快捷键", name)
-		} else {
+		switch {
+		case rule == nil:
 			logInfo("hotkey", "屏蔽的程序离开前台，恢复快捷键")
+		case rule.Mode == "only":
+			logInfo("hotkey", "%s 在前台，按规则暂停 %d 个快捷键", rule.App, len(rule.Hotkeys))
+		case rule.Mode == "except":
+			logInfo("hotkey", "%s 在前台，按规则仅保留 %d 个快捷键", rule.App, len(rule.Hotkeys))
+		default:
+			logInfo("hotkey", "%s 在前台，暂停全部快捷键", rule.App)
 		}
-		a.applyHotkeys(a.config.Get())
+		a.applyHotkeys(cfg)
 	}
 }
 
@@ -846,67 +974,115 @@ func (a *App) registerHotkeyCapture(win *mygo.Window) {
 func (a *App) applyHotkeys(cfg *store.Config) {
 	a.hotkeyMu.Lock()
 	defer a.hotkeyMu.Unlock()
-	for _, k := range a.registered {
-		mygo.GlobalShortcut.Unregister(k)
+	if a.regByID == nil {
+		a.regByID = map[string]string{}
 	}
-	a.registered = nil
+	unregisterAll := func() {
+		for id, accel := range a.regByID {
+			mygo.GlobalShortcut.Unregister(accel)
+			delete(a.regByID, id)
+		}
+	}
 	if a.hotkeysSuspended {
+		unregisterAll()
 		return
 	}
 	if cfg.HotkeysOff {
+		unregisterAll()
 		a.hotkeyErrors = nil // 没注册，也就谈不上注册失败
 		logDebug("hotkey", "全部快捷键已禁用")
 		return
 	}
-	if a.blockedBy != "" {
-		logDebug("hotkey", "%s 在前台，快捷键先注销", a.blockedBy)
-		return
-	}
-	errs := map[string]string{}
-	owner := map[string]string{} // 已注册的组合键（统一写法）→ 用着它的那一项
+	// 每次 applyHotkeys 也实时同步一次当前前台规则（配置刚改完时立刻生效）。
+	rule := a.matchedBlockRule(cfg, a.currentFrontApp())
+	a.activeBlockRule = rule
+	a.activeBlockSig = ruleSignature(rule)
 
-	register := func(id, accel string, fn func()) bool {
-		if accel == "" {
+	type wantEntry struct {
+		accel string
+		fn    func()
+	}
+	want := map[string]wantEntry{}
+	errs := map[string]string{}
+	owner := map[string]string{} // 已占用组合键（统一写法）→ 用着它的那一项
+
+	plan := func(id, accel string, fn func()) bool {
+		if accel == "" || ruleBlocksHotkey(rule, id) {
 			return false
 		}
 		key := accelKey(accel)
 		if first, taken := owner[key]; taken {
-			// 同一个组合键只能给一项。以前这里直接跳过，后绑的那一项按了没反应，也没有任何提示。
 			errs[id] = "和「" + a.hotkeyOwnerName(first) + "」用了同一个快捷键"
 			return false
 		}
-		if err := mygo.GlobalShortcut.Register(accel, func() {
-			// 前台刚换成屏蔽的程序、还没来得及注销的那一下：不响应。
-			if a.blockedApp(a.config.Get()) != "" {
+		owner[key] = id
+		want[id] = wantEntry{accel: accel, fn: fn}
+		return true
+	}
+
+	mainHotkey := a.mainHotkey(cfg)
+	if !ruleBlocksHotkey(rule, "main") {
+		if !plan("main", mainHotkey, a.togglePanel) && mainHotkey == store.DefaultHotkey {
+			plan("fallback", "Alt+Shift+Space", a.togglePanel)
+		}
+	}
+	for _, b := range a.hotkeyBindings(cfg) {
+		plan(b.id, b.accel, b.run)
+	}
+
+	// 第一步：只注销不再需要或组合键已变更的热键，未受影响的保持不断开。
+	for id, oldAccel := range a.regByID {
+		w, ok := want[id]
+		if !ok || w.accel != oldAccel {
+			mygo.GlobalShortcut.Unregister(oldAccel)
+			delete(a.regByID, id)
+		}
+	}
+
+	// 第二步：只注册新增或变更的热键；注册失败的主热键退回备选组合。
+	order := slices.Sorted(maps.Keys(want))
+	for _, id := range order {
+		w := want[id]
+		if cur, ok := a.regByID[id]; ok && cur == w.accel {
+			continue
+		}
+		hotkeyID := id
+		fn := w.fn
+		if err := mygo.GlobalShortcut.Register(w.accel, func() {
+			// 前台刚换成被屏蔽程序、还没来得及注销的那一下：二次校验不响应。
+			if ruleBlocksHotkey(a.matchedBlockRule(a.config.Get(), a.currentFrontApp()), hotkeyID) {
 				return
 			}
 			fn()
 		}); err != nil {
 			errs[id] = err.Error()
-			return false
+			if id == "main" && mainHotkey == store.DefaultHotkey {
+				fbAccel := "Alt+Shift+Space"
+				if _, taken := owner[accelKey(fbAccel)]; !taken {
+					if err2 := mygo.GlobalShortcut.Register(fbAccel, func() {
+						if ruleBlocksHotkey(a.matchedBlockRule(a.config.Get(), a.currentFrontApp()), "main") {
+							return
+						}
+						a.togglePanel()
+					}); err2 == nil {
+						owner[accelKey(fbAccel)] = "fallback"
+						a.regByID["fallback"] = fbAccel
+						errs["main"] = "Alt+Space 已被其他程序占用，暂时改用 Alt+Shift+Space。可以在设置里换一个。"
+					}
+				}
+			}
+			continue
 		}
-		owner[key] = id
-		a.registered = append(a.registered, accel)
-		return true
+		a.regByID[id] = w.accel
 	}
 
-	mainHotkey := a.mainHotkey(cfg)
-	if !register("main", mainHotkey, a.togglePanel) {
-		// 主热键被占用时，退到一个备选组合，保证至少有一个入口；托盘图标也还能用。
-		if mainHotkey == store.DefaultHotkey && register("fallback", "Alt+Shift+Space", a.togglePanel) {
-			errs["main"] = "Alt+Space 已被其他程序占用，暂时改用 Alt+Shift+Space。可以在设置里换一个。"
-		}
-	}
-	for _, b := range a.hotkeyBindings(cfg) {
-		register(b.id, b.accel, b.run)
-	}
-	// 每次改设置都会重新注册一遍，只记新出现的问题，免得同一条警告反复刷。
+	// 每次改设置都会重新同步一遍，只记新出现的问题，免得同一条警告反复刷。
 	for id, msg := range errs {
 		if a.hotkeyErrors[id] != msg {
 			logWarn("hotkey", "快捷键没有生效（%s）：%s", a.hotkeyOwnerName(id), msg)
 		}
 	}
-	logDebug("hotkey", "已注册 %d 个快捷键", len(a.registered))
+	logDebug("hotkey", "已注册 %d 个快捷键", len(a.regByID))
 	a.hotkeyErrors = errs
 }
 
@@ -1305,7 +1481,7 @@ func (a *App) watchHome(ctx context.Context) {
 }
 
 func (a *App) onHomeChanged(events []mygo.FileEvent) {
-	var config, commands, plugins, snippets, ui bool
+	var config, commands, plugins, snippets, ui, notes, scratches bool
 	for _, e := range events {
 		top, _, _ := strings.Cut(e.Path, "/")
 		switch top {
@@ -1319,6 +1495,10 @@ func (a *App) onHomeChanged(events []mygo.FileEvent) {
 			snippets = true
 		case "ui":
 			ui = true
+		case "notes":
+			notes = true
+		case "scratches":
+			scratches = true
 		}
 	}
 	if commands {
@@ -1333,10 +1513,16 @@ func (a *App) onHomeChanged(events []mygo.FileEvent) {
 	if snippets {
 		a.snippets.Reload()
 	}
+	if notes {
+		go a.syncEditorsDir("notes")
+	}
+	if scratches {
+		go a.syncEditorsDir("scratches")
+	}
 	if config && a.config.Reload() {
 		a.configApplied()
 	}
-	if commands || plugins || snippets || config {
+	if commands || plugins || snippets || config || notes || scratches {
 		ResultsChanged.Broadcast(struct{}{})
 	}
 	if ui {

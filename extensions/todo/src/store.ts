@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { pocket } from "../../sdk/pocket";
+import { pocket, type SearchDoc } from "../../sdk/pocket";
 import { dayOf, weekday } from "./core/dates";
 import { alarms, emptyState, merge, purgeTasks, readState, type State } from "./core/model";
 
@@ -21,6 +21,7 @@ class Store {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writing = false;
   private lastAlarms = "";
+  private lastSearch = "";
 
   private emit() {
     for (const fn of this.listeners) fn();
@@ -33,22 +34,55 @@ class Store {
   async load() {
     try {
       const tree = await pocket.fs.tree("");
+      let loadedText = "";
       if (tree.some((n) => n.path === FILE)) {
-        const text = await pocket.fs.read("", FILE);
-        this.state = readState(text);
-        await this.backup(text);
+        loadedText = await pocket.fs.read("", FILE);
+        this.state = readState(loadedText);
       }
       const old = Date.now() - TRASH_DAYS * 86400000;
       this.base = this.state;
       this.ready = true;
       this.error = "";
+      // 先完成 this.base 和 this.ready 初始化，再执行每日备份，确保 settings.backup = today 能被 flush() 持久化写盘。
+      if (loadedText) await this.backup(loadedText);
       if (this.state.tasks.some((t) => t.deleted && t.deleted < old)) this.set(purgeTasks(this.state, (t) => !!t.deleted && t.deleted < old));
       this.syncAlarms();
+      this.syncSearch();
     } catch (e) {
       // 读不懂就停在这里：不能拿一份空的去盖掉它。
       this.error = (e as Error).message || String(e);
     }
     this.emit();
+  }
+
+  /** 从最近一份可解析的按周轮换备份（backup-1.json ~ backup-7.json）恢复数据。 */
+  async restoreLatestBackup(): Promise<string> {
+    const tree = await pocket.fs.tree("");
+    const backups = tree
+      .filter((n) => !n.isDir && /^backup-[1-7]\.json$/i.test(n.path))
+      .sort((a, b) => (b.modified || 0) - (a.modified || 0));
+    if (!backups.length) {
+      throw new Error("没有找到可用的备份文件");
+    }
+    let lastErr: unknown;
+    for (const b of backups) {
+      try {
+        const text = await pocket.fs.read("", b.path);
+        const parsed = readState(text);
+        await pocket.fs.write("", FILE, JSON.stringify(parsed));
+        this.state = parsed;
+        this.base = parsed;
+        this.ready = true;
+        this.error = "";
+        this.syncAlarms();
+        this.syncSearch();
+        this.emit();
+        return b.path;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw new Error(`全部备份均无法解析：${(lastErr as Error)?.message || String(lastErr)}`);
   }
 
   /** 每天第一次打开时留一份，按星期几轮换，最多七份。 */
@@ -105,6 +139,7 @@ class Store {
       await pocket.fs.write("", FILE, text);
       this.base = saving;
       this.syncAlarms();
+      this.syncSearch();
     } catch (e) {
       void pocket.ui.toast(`没有存下来：${(e as Error).message}`, true);
       this.schedule(3000);
@@ -128,6 +163,7 @@ class Store {
       this.state = next;
       this.own = [];
       this.undoStack = []; // 撤销会把对方的改动一起退回去，不如不给
+      this.syncSearch();
       this.emit();
       if (next !== theirs) this.schedule(0);
     } catch {
@@ -144,6 +180,56 @@ class Store {
     pocket.reminders.set(list).catch((e: Error) => {
       this.lastAlarms = "";
       void pocket.ui.toast(`提醒没有设好：${e.message}`, true);
+    });
+  }
+
+  /** 把待办任务同步到宿主静态搜索索引：页面关着也能在主搜索框里搜到。 */
+  private syncSearch() {
+    if (!pocket.search) return;
+    const listMap = new Map(this.state.lists.map((l) => [l.id, l.name]));
+    const priLabel = ["", "低优先级", "中优先级", "高优先级"];
+    const active = this.state.tasks.filter((t) => !t.deleted);
+    // 未完成的排前面，已完成的放后面
+    active.sort((a, b) => {
+      const ad = a.done ? 1 : 0;
+      const bd = b.done ? 1 : 0;
+      if (ad !== bd) return ad - bd;
+      return (b.created || 0) - (a.created || 0);
+    });
+    const docs: SearchDoc[] = active.map((t) => {
+      const parts: string[] = [];
+      if (t.done) parts.push("已完成");
+      const listName = t.list ? listMap.get(t.list) : "";
+      if (listName) parts.push(listName);
+      if (t.due) parts.push(t.time ? `${t.due} ${t.time}` : t.due);
+      if (t.priority) parts.push(priLabel[t.priority] ?? "");
+      if (t.tags?.length) parts.push(t.tags.map((g) => `#${g}`).join(" "));
+      const keywords = [...(t.tags ?? []), ...(listName ? [listName] : [])];
+      const previewLines = [t.done ? `[已完成] ${t.title}` : t.title];
+      if (parts.length) previewLines.push(parts.join(" · "));
+      if (t.note) previewLines.push("", t.note);
+      return {
+        id: t.id,
+        title: t.done ? `✓ ${t.title}` : t.title,
+        subtitle: parts.filter(Boolean).join(" · "),
+        keywords,
+        body: t.note ?? "",
+        icon: "svg:todo",
+        tool: "todo",
+        args: { task: t.id },
+        preview: { type: "text", text: previewLines.join("\n") },
+        actions: [
+          { type: "openTool", title: "在待办清单中打开", tool: "todo", args: { task: t.id } },
+          { type: "copy", title: "复制任务", text: t.note ? `${t.title}\n${t.note}` : t.title },
+        ],
+        updatedAt: t.created || 0,
+      };
+    });
+    const text = JSON.stringify(docs);
+    if (text === this.lastSearch) return;
+    this.lastSearch = text;
+    pocket.search.replace("todo", docs).catch(() => {
+      this.lastSearch = "";
     });
   }
 }

@@ -161,6 +161,9 @@ func (e *E2E) SummonFiles(paths []string) {
 // Hotkey 像按下某个命令的直达热键一样执行它。
 func (e *E2E) Hotkey(id string) { e.a.runByHotkey(id) }
 
+// ReadClipboard 读取当前系统剪贴板文字（供端到端测试校验复制结果，不借道无权限扩展）。
+func (e *E2E) ReadClipboard() string { return mygo.Clipboard.ReadText() }
+
 // Selection 通过辅助功能接口读取当前选中的文字（只读）。
 func (e *E2E) Selection() map[string]any {
 	text, ok := platform.SelectedText()
