@@ -13,6 +13,25 @@ import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
 import { formatAccelerator } from "../shared/theme";
 
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+function measureTextWidth(text: string, font: string): number {
+  if (!text) return 0;
+  if (measureCtx === undefined) {
+    measureCtx = document.createElement("canvas").getContext("2d");
+  }
+  if (!measureCtx) return 0;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
+
+/** 计算首页网格实际渲染出的列数（窄窗口下自动适配，避免方向键跳行错位）。 */
+function getHomeColumns(container: HTMLElement | null): number {
+  const grid = container?.querySelector<HTMLElement>(".pk-home");
+  if (!grid) return HOME_COLUMNS;
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
+  return cols > 0 ? cols : HOME_COLUMNS;
+}
+
 const HOME_COLUMNS = 8;
 
 function errorText(err: unknown) {
@@ -242,12 +261,7 @@ export function App() {
     if (e.button !== 0) return;
     const el = e.currentTarget as HTMLInputElement;
     const style = getComputedStyle(el);
-    const ctx2d = document.createElement("canvas").getContext("2d");
-    let textWidth = 0;
-    if (ctx2d && el.value) {
-      ctx2d.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      textWidth = ctx2d.measureText(el.value).width;
-    }
+    const textWidth = measureTextWidth(el.value, `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`);
     if (e.clientX - el.getBoundingClientRect().left < textWidth + 10) return;
     const start = { x: e.screenX, y: e.screenY };
     let started: Promise<void> | null = null;
@@ -526,11 +540,6 @@ export function App() {
     if (e.isComposing || composing.current || e.keyCode === 229) return;
     const mod = keys.mac ? e.metaKey : e.ctrlKey;
 
-    if (keymap.dispatch(e, keys.mac)) {
-      e.preventDefault();
-      return;
-    }
-
     if (confirm) {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -547,6 +556,11 @@ export function App() {
     if (actionsOpen) return; // 动作面板自己处理
 
     if (view) return; // 分离窗口的快捷键在下面的窗口级监听里处理；Esc 在冒泡阶段处理：功能页里的弹层可以先拦下它
+
+    if (keymap.dispatch(e, keys.mac)) {
+      e.preventDefault();
+      return;
+    }
 
     switch (e.key) {
       case "Escape":
@@ -565,11 +579,11 @@ export function App() {
         return;
       case "ArrowDown":
         e.preventDefault();
-        moveSelection(isHome ? HOME_COLUMNS : 1);
+        moveSelection(isHome ? getHomeColumns(list.current) : 1);
         return;
       case "ArrowUp":
         e.preventDefault();
-        moveSelection(isHome ? -HOME_COLUMNS : -1);
+        moveSelection(isHome ? -getHomeColumns(list.current) : -1);
         return;
       case "ArrowRight":
         if (isHome) {
@@ -755,6 +769,11 @@ export function App() {
           <input
             ref={input}
             class="pk-input"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={!view && items.length > 0}
+            aria-controls="pk-results-list"
+            aria-activedescendant={!view && items[selected] ? `pk-opt-${selected}` : undefined}
             value={text}
             placeholder={placeholder}
             spellcheck={false}

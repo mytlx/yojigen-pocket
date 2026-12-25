@@ -127,6 +127,8 @@ function App() {
   const [favorites, setFavorites] = useState<SqlFavorite[]>(DEFAULT_FAVORITES);
   const [selectedFavId, setSelectedFavId] = useState<string>(DEFAULT_FAVORITES[0]?.id ?? "");
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const favSaveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const pendingFavs = useRef<SqlFavorite[] | null>(null);
 
   const ctx = useMemo(() => makeCtx(hostCtx), [hostCtx]);
   const mod = ctx.platform === "darwin" ? "⌘" : "Ctrl+";
@@ -157,8 +159,6 @@ function App() {
       if (Array.isArray(savedFavs)) {
         setFavorites(savedFavs);
         setSelectedFavId(savedFavs[0]?.id ?? "");
-      } else {
-        void storage.set(FAVORITES_KEY, DEFAULT_FAVORITES);
       }
     });
   }, []);
@@ -232,41 +232,20 @@ function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [ctx, setTab]);
 
-  // 动效：结果区内容变了闪一下，统计数字变了跳一下。不用改各个面板，统一在这里看着 DOM。
+  // 卸载前冲刷尚未落盘的收藏夹修改，避免丢失最后一次输入。
   useEffect(() => {
-    const root = shellRef.current;
-    if (!root || typeof MutationObserver === "undefined") return;
-    const restart = (el: Element, cls: string) => {
-      el.classList.remove(cls);
-      void (el as HTMLElement).offsetWidth;
-      el.classList.add(cls);
-    };
-    const pending = new Set<Element>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
-      timer = undefined;
-      for (const el of pending) {
-        if (!el.isConnected) continue;
-        if (el.matches(".sq-code")) {
-          if (!el.querySelector(".fx-hint")) restart(el, "is-fresh");
-        } else {
-          restart(el, "is-bump");
-        }
+      if (pendingFavs.current) {
+        clearTimeout(favSaveTimer.current);
+        const data = pendingFavs.current;
+        pendingFavs.current = null;
+        void storage.set(FAVORITES_KEY, data);
       }
-      pending.clear();
     };
-    const mo = new MutationObserver((records) => {
-      for (const r of records) {
-        const node = r.target.nodeType === Node.TEXT_NODE ? r.target.parentElement : (r.target as Element);
-        const target = node?.closest(".sq-code, .sq-pane-foot b, .sq-set-card-num");
-        if (target) pending.add(target);
-      }
-      if (pending.size && !timer) timer = setTimeout(flush, 16);
-    });
-    mo.observe(root, { subtree: true, childList: true, characterData: true });
+    window.addEventListener("pagehide", flush);
     return () => {
-      mo.disconnect();
-      clearTimeout(timer);
+      window.removeEventListener("pagehide", flush);
+      flush();
     };
   }, []);
 
@@ -346,7 +325,13 @@ function App() {
 
   const saveFavorites = useCallback((next: SqlFavorite[]) => {
     setFavorites(next);
-    void storage.set(FAVORITES_KEY, next);
+    pendingFavs.current = next;
+    clearTimeout(favSaveTimer.current);
+    favSaveTimer.current = setTimeout(() => {
+      const data = pendingFavs.current;
+      pendingFavs.current = null;
+      if (data) void storage.set(FAVORITES_KEY, data);
+    }, 300);
   }, []);
 
   const quickAddToFavorites = useCallback(

@@ -70,7 +70,7 @@ export interface Pocket {
   /** 宿主把上下文交过来之后完成。 */
   ready: Promise<PocketContext>;
   call(method: string, ...args: unknown[]): Promise<unknown>;
-  on(event: string, fn: (data: never) => void): () => void;
+  on<T = unknown>(event: string, fn: (data: T) => void): () => void;
   /** 每次带着内容进来时调用（第一次打开，以及窗口开着时再次被叫到）。 */
   onEnter(fn: (ctx: PocketContext) => void): () => void;
   ui: {
@@ -134,9 +134,31 @@ export interface Pocket {
    * set 每次给出全部提醒，换掉之前登记的；点通知会打开登记它的工具，args.reminder 是那条的 id。
    */
   reminders?: { set(list: Reminder[]): Promise<void>; list(): Promise<Reminder[]> };
+  /** 点对点直传（需声明 permissions.peer）。 */
+  peer?: {
+    status(): Promise<unknown>;
+    start(port?: number): Promise<unknown>;
+    stop(): Promise<void>;
+    connect(token: string): Promise<unknown>;
+    confirm(code: string): Promise<unknown>;
+    reject(): Promise<void>;
+    disconnect(): Promise<void>;
+    pickFiles(): Promise<unknown>;
+    sendFiles(paths: string[]): Promise<unknown>;
+    sendText(text: string): Promise<unknown>;
+    cancelTransfer(id: string): Promise<void>;
+    clearHistory(): Promise<void>;
+    revealFile(path: string): Promise<void>;
+  };
   copyText(text: string): Promise<void>;
+  /** 需声明 permissions.clipboard。 */
   readClipboard(): Promise<string>;
+  /** 需声明 permissions.clipboard。 */
   readClipboardImage?(): Promise<string>;
+  /** 需声明 permissions.clipboard。 */
+  pasteText?(text: string): Promise<void>;
+  getStorage?<T = unknown>(key: string): Promise<T | null>;
+  setStorage?(key: string, value: unknown): Promise<void>;
   openExternal(url: string): Promise<void>;
   notify(title: string, body?: string): Promise<void>;
   hide(): Promise<void>;

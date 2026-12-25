@@ -1,8 +1,9 @@
+import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Launcher, type View } from "../mygo";
 import { renderMarkdown } from "../shared/markdown";
-import { features } from "../features/registry";
-import type { FeatureCtx } from "../features/types";
+import { features, getLoadedFeature, loadFeature } from "../features/registry";
+import type { FeatureCtx, FeatureProps } from "../features/types";
 import { PluginFrame, type PluginHostHooks } from "../shared/pluginframe";
 
 export type ActiveView = View & { streaming?: boolean };
@@ -143,14 +144,52 @@ function FormView({ view, onSubmit }: { view: ActiveView; onSubmit: (args: Recor
   );
 }
 
-/** 内置功能页。在主窗口里给一个固定高度，里面的内容自己排版。 */
+/** 内置功能页。按需懒加载组件，在主窗口里给一个固定高度，里面的内容自己排版。 */
 export function FeatureHost({ view, ctx, fill }: { view: ActiveView; ctx: FeatureCtx; fill?: boolean }) {
-  const f = features[view.feature ?? ""];
+  const name = view.feature ?? "";
+  const f = features[name];
+  const [comp, setComp] = useState<FunctionComponent<FeatureProps> | null>(() => getLoadedFeature(name) ?? null);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!f) {
+      setComp(null);
+      setErr("");
+      return;
+    }
+    const cached = getLoadedFeature(name);
+    if (cached) {
+      setComp(() => cached);
+      setErr("");
+      return;
+    }
+    let alive = true;
+    setComp(null);
+    setErr("");
+    void loadFeature(name).then(
+      (loaded) => {
+        if (alive) setComp(() => loaded);
+      },
+      (e: Error) => {
+        if (alive) setErr(e?.message || "加载功能模块失败");
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [name, f]);
+
   if (!f) return <div class="pk-empty">没有这个功能：{view.feature}</div>;
-  const Component = f.component;
+  const Component = comp;
   return (
     <div class="pk-feature" style={fill ? undefined : { height: `${f.height}px` }}>
-      <Component input={view.input ?? ""} args={view.args ?? {}} ctx={ctx} />
+      {err ? (
+        <div class="pk-empty">{err}</div>
+      ) : Component ? (
+        <Component input={view.input ?? ""} args={view.args ?? {}} ctx={ctx} />
+      ) : (
+        <div class="pk-empty">正在加载…</div>
+      )}
     </div>
   );
 }

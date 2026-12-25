@@ -84,11 +84,12 @@ export function Results(props: ListProps & { done: boolean; showSource: boolean;
   }
   return (
     <div class={`pk-results${preview ? " has-preview" : ""}`}>
-      <div class="pk-list" role="listbox" ref={list}>
+      <div id="pk-results-list" class="pk-list" role="listbox" ref={list}>
         <div class="pk-cursor" ref={cursor} />
         {items.map((item, i) => (
           <div
             key={item.id}
+            id={`pk-opt-${i}`}
             role="option"
             aria-selected={i === selected}
             class={`pk-row${i === selected ? " is-selected" : ""}${item.error ? " is-error" : ""}`}
@@ -332,11 +333,12 @@ export function Home({ items, selected, onSelect, onRun, onActions, onReorder, m
     return <div class="pk-empty">输入内容开始搜索。常用的项目会出现在这里。</div>;
   }
   return (
-    <div class={`pk-home${drag ? " is-dragging" : ""}`} role="listbox" ref={grid}>
+    <div id="pk-results-list" class={`pk-home${drag ? " is-dragging" : ""}`} role="listbox" ref={grid}>
       <div class="pk-cursor is-tile" ref={cursor} />
       {shown.map((item, i) => (
         <div
           key={item.id}
+          id={`pk-opt-${i}`}
           role="option"
           aria-selected={!drag && i === selected}
           class={`pk-tile${!drag && i === selected ? " is-selected" : ""}${drag?.id === item.id ? " is-dragged" : ""}${item.pinned && onReorder && pinnedCount > 1 ? " is-movable" : ""}`}

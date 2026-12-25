@@ -12,7 +12,7 @@ body,
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--wash-soft), rgba(var(--surface-rgb), max(var(--tint), 0.86));
+  background: var(--wash-soft), rgba(var(--surface-rgb), max(var(--tint), 0.78));
   animation: q-pop-in 380ms var(--spring);
 }
 .dt-titlebar {

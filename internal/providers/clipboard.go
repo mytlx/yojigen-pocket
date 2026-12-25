@@ -46,6 +46,11 @@ type ClipEntry struct {
 	Note       string `json:"note,omitempty"`
 	target     *match.Target
 	noteTarget *match.Target
+	chars      int
+	lines      int
+	lowerText  string
+	lowerNote  string
+	lowerApp   string
 }
 
 // ClipSource 读取系统剪贴板。
@@ -82,7 +87,10 @@ func (c *Clipboard) Suppress(d time.Duration) {
 	c.suppressUntil.Store(time.Now().Add(d).UnixMilli())
 }
 
-const maxClipText = 1 << 20
+const (
+	maxClipText  = 1 << 20
+	maxClipImage = 32 << 20
+)
 
 // Info 实现 core.Provider。
 func (c *Clipboard) Info() core.Info {
@@ -172,6 +180,15 @@ func (e *ClipEntry) prepare() {
 	if strings.TrimSpace(e.Note) != "" {
 		e.noteTarget = match.Prepare(e.Note)
 	}
+	if e.Kind == "text" {
+		e.chars = utf8.RuneCountInString(e.Text)
+		e.lines = strings.Count(strings.TrimRight(e.Text, "\n"), "\n") + 1
+		e.lowerText = strings.ToLower(e.Text)
+	} else {
+		e.chars, e.lines, e.lowerText = 0, 0, ""
+	}
+	e.lowerNote = strings.ToLower(e.Note)
+	e.lowerApp = strings.ToLower(e.App)
 }
 
 // matchScore 看一条历史和搜索词对不对得上：内容、备注、来源应用都算。对不上返回 false。
@@ -186,11 +203,11 @@ func (e *ClipEntry) matchScore(q match.Query, lower string, i int) (float64, []i
 	}
 	tail := float64(i) * 0.0001
 	switch {
-	case e.Kind == "text" && strings.Contains(strings.ToLower(e.Text), lower):
+	case e.Kind == "text" && strings.Contains(e.lowerText, lower):
 		return 0.5 - tail, nil, true
-	case e.Note != "" && strings.Contains(strings.ToLower(e.Note), lower):
+	case e.lowerNote != "" && strings.Contains(e.lowerNote, lower):
 		return 0.45 - tail, nil, true
-	case e.App != "" && strings.Contains(strings.ToLower(e.App), lower):
+	case e.lowerApp != "" && strings.Contains(e.lowerApp, lower):
 		return 0.3 - tail, nil, true
 	}
 	return 0, nil, false
@@ -283,8 +300,11 @@ func (c *Clipboard) read(cfg *store.Config) *ClipEntry {
 		return &ClipEntry{ID: hashText("files:" + strings.Join(files, "\n")), Kind: "files", Files: files, Time: now}
 	}
 	if text := c.Source.ReadText(); strings.TrimSpace(text) != "" {
+		// 先基于原始全文算去重哈希，再按字节截断，避免不同超长文本因前缀相同被错误去重。
+		id := hashText("text:" + text)
+		origSize := int64(len(text))
 		text = truncateBytes(text, maxClipText)
-		return &ClipEntry{ID: hashText("text:" + text), Kind: "text", Text: text, Size: int64(len(text)), Time: now}
+		return &ClipEntry{ID: id, Kind: "text", Text: text, Size: origSize, Time: now}
 	}
 	if cfg.Clipboard.Images && c.Source.HasImage() {
 		data := c.Source.ReadImage()
@@ -302,6 +322,9 @@ func (c *Clipboard) read(cfg *store.Config) *ClipEntry {
 
 // saveImage 把图片存进历史的目录，填上类型、编号、位置、大小和尺寸。
 func (c *Clipboard) saveImage(e *ClipEntry, data []byte) error {
+	if len(data) > maxClipImage {
+		return errors.New("剪贴板图片超过 32 MB 上限")
+	}
 	e.Kind, e.ID = "image", hashText("image:"+string(data))
 	e.Image = filepath.Join(c.Dir, "clipboard", e.ID+".png")
 	e.Size = int64(len(data))
@@ -322,7 +345,10 @@ func (c *Clipboard) Put(e ClipEntry, image []byte) error {
 	case len(e.Files) > 0:
 		e.Kind, e.ID = "files", hashText("files:"+strings.Join(e.Files, "\n"))
 	default:
-		e.Kind, e.ID, e.Size = "text", hashText("text:"+e.Text), int64(len(e.Text))
+		origSize := int64(len(e.Text))
+		id := hashText("text:" + e.Text)
+		e.Text = truncateBytes(e.Text, maxClipText)
+		e.Kind, e.ID, e.Size = "text", id, origSize
 	}
 	if e.Time.IsZero() {
 		e.Time = time.Now()
@@ -412,6 +438,9 @@ func (c *Clipboard) prune(cfg *store.Config) {
 		}
 		if count >= cfg.Clipboard.MaxItems || e.Time.Before(deadline) {
 			removeImage(e.Image)
+			if c.last != nil && c.last.ID == e.ID {
+				c.last = nil
+			}
 			continue
 		}
 		kept = append(kept, e)
@@ -675,13 +704,14 @@ func (c *Clipboard) Entries(query, kind string, limit int) []ClipView {
 }
 
 // EntriesBetween 和 Entries 一样，只列出复制时间在 [since, until) 之间的；零值表示不限。
+// 先仅对轻量指针做过滤、打分、排序与截断，再为最终返回页构造 ClipView，大幅降低大历史搜索开销。
 func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, limit int) []ClipView {
 	q := match.NewQuery(strings.TrimSpace(query))
 	lower := strings.ToLower(strings.TrimSpace(query))
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	type scored struct {
-		v     ClipView
+		e     *ClipEntry
 		score float64
 	}
 	var list []scored
@@ -703,14 +733,7 @@ func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, l
 		if e.Favorite {
 			score += 2
 		}
-		v := ClipView{
-			ID: e.ID, Kind: e.Kind, Label: truncate(e.label(), 200), Image: e.Image, W: e.W, H: e.H, Files: e.Files, Size: HumanSize(e.Size),
-			App: e.App, AppPath: e.AppPath, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Favorite: e.Favorite, Note: e.Note,
-		}
-		if e.Kind == "text" {
-			v.Text, v.Chars, v.Lines = truncate(e.Text, 20000), utf8.RuneCountInString(e.Text), strings.Count(strings.TrimRight(e.Text, "\n"), "\n")+1
-		}
-		list = append(list, scored{v, score})
+		list = append(list, scored{e, score})
 	}
 	slices.SortStableFunc(list, func(a, b scored) int {
 		switch {
@@ -726,7 +749,20 @@ func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, l
 	}
 	out := make([]ClipView, len(list))
 	for i, x := range list {
-		out[i] = x.v
+		e := x.e
+		v := ClipView{
+			ID: e.ID, Kind: e.Kind, Label: truncate(e.label(), 200), Image: e.Image, W: e.W, H: e.H, Files: e.Files, Size: HumanSize(e.Size),
+			App: e.App, AppPath: e.AppPath, Time: e.Time.UnixMilli(), When: humanTime(e.Time), Favorite: e.Favorite, Note: e.Note,
+		}
+		if e.Kind == "text" {
+			v.Text = truncate(e.Text, 20000)
+			if e.chars > 0 || e.Text == "" {
+				v.Chars, v.Lines = e.chars, e.lines
+			} else {
+				v.Chars, v.Lines = utf8.RuneCountInString(e.Text), strings.Count(strings.TrimRight(e.Text, "\n"), "\n")+1
+			}
+		}
+		out[i] = v
 	}
 	return out
 }
