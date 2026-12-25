@@ -4,11 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
+	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/pluginsearch"
 	"yojigen-pocket/internal/providers"
 )
@@ -129,4 +134,190 @@ func argAt(args callArgs, i int) any {
 		return args[i]
 	}
 	return nil
+}
+
+var (
+	reEditorFrontmatter = regexp.MustCompile(`(?s)^---[ \t]*\r?\n(?:(.*?)\r?\n)?---[ \t]*(?:\r?\n|$)`)
+	binarySkipExts      = map[string]bool{
+		".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
+		".avif": true, ".svg": true, ".ico": true, ".bmp": true, ".heic": true,
+		".tif": true, ".tiff": true, ".pdf": true, ".zip": true, ".exe": true,
+		".dll": true, ".so": true, ".dylib": true, ".bin": true, ".wasm": true,
+	}
+)
+
+// syncEditorsDir 在启动及外部编辑器修改 notes/ 或 scratches/ 时同步 editors 静态搜索索引。
+func (a *App) syncEditorsDir(scope string) {
+	if a.pluginSearch == nil || a.plugins == nil {
+		return
+	}
+	m, _, ok := a.plugins.ManifestOf("editors")
+	if !ok || !m.Permissions.Search {
+		return
+	}
+	if validateIndexScope(m, scope) != nil {
+		return
+	}
+	dirName := scope
+	if scope == "scratch" {
+		dirName = "scratches"
+	} else if scope == "scratches" {
+		scope = "scratch"
+		dirName = "scratches"
+	}
+	root := filepath.Join(a.paths.Home, dirName)
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return
+	}
+	isNote := scope == "notes"
+	const maxReadSize = 128 << 10
+	const maxBodyLen = 32 << 10
+	const maxPreviewLen = 4000
+	var docs []pluginsearch.Doc
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if p != root && strings.HasPrefix(name, ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(name))
+		if isNote && ext != ".md" {
+			return nil
+		}
+		if !isNote && binarySkipExts[ext] {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		var content string
+		if info.Size() <= maxReadSize {
+			if raw, err := os.ReadFile(p); err == nil {
+				content = string(raw)
+			}
+		}
+		baseTitle := strings.TrimSuffix(name, filepath.Ext(name))
+		title := baseTitle
+		body := content
+		var tags []string
+		if isNote {
+			if fm := reEditorFrontmatter.FindStringSubmatch(content); len(fm) == 2 {
+				body = content[len(fm[0]):]
+				ft, fg := parseSimpleFrontmatter(fm[1])
+				if ft != "" {
+					title = ft
+				}
+				tags = fg
+			}
+		}
+		dirPart := ""
+		if idx := strings.LastIndex(rel, "/"); idx > 0 {
+			dirPart = rel[:idx]
+		}
+		var subParts []string
+		if dirPart != "" {
+			subParts = append(subParts, dirPart)
+		}
+		for _, tg := range tags {
+			subParts = append(subParts, "#"+tg)
+		}
+		if len(subParts) == 0 {
+			if isNote {
+				subParts = append(subParts, "Markdown 笔记")
+			} else {
+				subParts = append(subParts, rel)
+			}
+		}
+		keywords := append([]string{baseTitle}, tags...)
+		if dirPart != "" {
+			keywords = append(keywords, strings.Split(dirPart, "/")...)
+		}
+		if len(body) > maxBodyLen {
+			body = body[:maxBodyLen]
+		}
+		previewText := content
+		if len(previewText) > maxPreviewLen {
+			previewText = previewText[:maxPreviewLen]
+		}
+		openTitle := "打开笔记"
+		icon := "svg:notebook"
+		previewType := "text"
+		if !isNote {
+			openTitle = "打开草稿"
+			icon = "svg:code"
+			previewType = "code"
+		}
+		docs = append(docs, pluginsearch.Doc{
+			ID:       rel,
+			Title:    title,
+			Subtitle: strings.Join(subParts, " · "),
+			Keywords: keywords,
+			Body:     body,
+			Icon:     icon,
+			Tool:     scope,
+			Args:     map[string]string{"path": rel},
+			Preview:  &core.Preview{Type: previewType, Text: previewText},
+			Actions: []pluginsearch.ActionSpec{
+				{Type: "openTool", Title: openTitle, Tool: scope, Args: map[string]string{"path": rel}},
+				{Type: "copy", Title: "复制正文", Text: body},
+			},
+			UpdatedAt: info.ModTime().UnixMilli(),
+		})
+		return nil
+	})
+	_ = a.pluginSearch.Replace("editors", scope, docs)
+}
+
+func parseSimpleFrontmatter(front string) (title string, tags []string) {
+	lines := strings.Split(front, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(strings.TrimRight(lines[i], "\r"))
+		if rest, ok := strings.CutPrefix(line, "title:"); ok {
+			title = strings.Trim(strings.TrimSpace(rest), `"'`)
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "tags:"); ok {
+			rest = strings.TrimSpace(rest)
+			if strings.HasPrefix(rest, "[") && strings.HasSuffix(rest, "]") {
+				for _, t := range strings.Split(rest[1:len(rest)-1], ",") {
+					if t = strings.Trim(strings.TrimSpace(t), `"'`); t != "" {
+						tags = append(tags, t)
+					}
+				}
+			} else if rest != "" {
+				for _, t := range strings.FieldsFunc(rest, func(r rune) bool { return r == ' ' || r == ',' || r == '\t' }) {
+					if t = strings.TrimSpace(t); t != "" {
+						tags = append(tags, t)
+					}
+				}
+			} else {
+				for i+1 < len(lines) {
+					next := strings.TrimSpace(strings.TrimRight(lines[i+1], "\r"))
+					if after, ok := strings.CutPrefix(next, "- "); ok {
+						i++
+						if t := strings.Trim(strings.TrimSpace(after), `"'`); t != "" {
+							tags = append(tags, t)
+						}
+					} else {
+						break
+					}
+				}
+			}
+		}
+	}
+	return title, tags
 }

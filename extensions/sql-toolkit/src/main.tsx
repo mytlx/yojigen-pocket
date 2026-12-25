@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { FileUp } from "lucide-preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { PocketContext } from "../../sdk/pocket";
+import { pocket, type PocketContext, type SearchDoc } from "../../sdk/pocket";
 import "../../../src/shared/tokens.css";
 import "../../../src/shared/motion.css";
 import "../../../src/shared/controls.css";
@@ -129,6 +129,36 @@ function App() {
   const prefsSaveTimer = useRef<ReturnType<typeof setTimeout>>();
   const favSaveTimer = useRef<ReturnType<typeof setTimeout>>();
   const pendingFavs = useRef<SqlFavorite[] | null>(null);
+  const lastSearchSync = useRef("");
+
+  const syncFavoriteSearch = useCallback((list: SqlFavorite[]) => {
+    if (!pocket.search) return;
+    const docs: SearchDoc[] = list.map((f) => {
+      const subParts = [f.category, f.dialect !== "all" ? f.dialect.toUpperCase() : "", ...f.tags].filter(Boolean);
+      return {
+        id: f.id,
+        title: f.title,
+        subtitle: subParts.join(" · "),
+        keywords: [f.category, f.dialect, ...f.tags].filter(Boolean),
+        body: f.sql,
+        icon: "svg:database",
+        tool: "sql-toolkit",
+        args: { tab: "favorites", favorite: f.id },
+        preview: { type: "code", text: f.sql },
+        actions: [
+          { type: "openTool", title: "在 SQL 助手中打开", tool: "sql-toolkit", args: { tab: "favorites", favorite: f.id } },
+          { type: "copy", title: "复制 SQL", text: f.sql },
+        ],
+        updatedAt: f.updatedAt || 0,
+      };
+    });
+    const sig = JSON.stringify(docs);
+    if (sig === lastSearchSync.current) return;
+    lastSearchSync.current = sig;
+    void pocket.search.replace("favorites", docs).catch(() => {
+      lastSearchSync.current = "";
+    });
+  }, []);
 
   const ctx = useMemo(() => makeCtx(hostCtx), [hostCtx]);
   const mod = ctx.platform === "darwin" ? "⌘" : "Ctrl+";
@@ -159,9 +189,17 @@ function App() {
       if (Array.isArray(savedFavs)) {
         setFavorites(savedFavs);
         setSelectedFavId(savedFavs[0]?.id ?? "");
+        syncFavoriteSearch(savedFavs);
+      } else {
+        syncFavoriteSearch(DEFAULT_FAVORITES);
       }
     });
-  }, []);
+  }, [syncFavoriteSearch]);
+
+  useEffect(() => {
+    const t = setTimeout(() => syncFavoriteSearch(favorites), 300);
+    return () => clearTimeout(t);
+  }, [favorites, syncFavoriteSearch]);
 
   // 偏好变化后防抖写入 pocket.storage
   useEffect(() => {
@@ -199,6 +237,11 @@ function App() {
       if (validArg) {
         routedByHost.current = true;
         setTab(validArg);
+      }
+      if (c.args?.favorite) {
+        routedByHost.current = true;
+        setTab("favorites");
+        setSelectedFavId(c.args.favorite);
       }
       if (c.input && c.input.trim()) {
         routedByHost.current = true;

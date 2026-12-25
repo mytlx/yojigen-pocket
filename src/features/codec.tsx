@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { ArrowLeftRight } from "lucide-preact";
+import { ArrowLeftRight, Forward } from "lucide-preact";
 import { Btn, CopyBtn, Seg, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
 
@@ -123,6 +123,9 @@ export function CodecTool({ input, args, ctx }: FeatureProps) {
               }}
             >
               <ArrowLeftRight size={14} /> 交换
+            </Btn>
+            <Btn small ghost disabled={!result.out} title="带回主搜索框继续处理" onClick={() => ctx.chain(result.out)}>
+              <Forward size={14} /> 继续处理
             </Btn>
             <CopyBtn text={result.out} copy={ctx.copy} label="复制" />
           </div>

@@ -143,10 +143,18 @@ func (c *Config) addWebPresets(after int) {
 
 // ClipboardConfig 是剪贴板历史设置。
 type ClipboardConfig struct {
-	MaxItems   int      `json:"maxItems"`
-	MaxDays    int      `json:"maxDays"`
-	Images     bool     `json:"images"`
-	IgnoreApps []string `json:"ignoreApps"` // 这些应用复制的内容不记录
+	MaxItems      int      `json:"maxItems"`
+	MaxDays       int      `json:"maxDays"`
+	Images        bool     `json:"images"`
+	IgnoreApps    []string `json:"ignoreApps"`           // 这些应用复制的内容不记录
+	Paused        bool     `json:"paused,omitempty"`     // 手动暂停记录
+	MaskSensitive bool     `json:"maskSensitive"`        // 命中敏感规则时默认打码显示
+	MaskRules     []string `json:"maskRules"`            // 启用的敏感规则 ID
+}
+
+// DefaultMaskRules 返回默认启用的全部敏感内容识别规则。
+func DefaultMaskRules() []string {
+	return []string{"api_key", "jwt", "otp", "bank_card", "id_card", "phone"}
 }
 
 // FilesConfig 是文件搜索设置。
@@ -425,7 +433,7 @@ func DefaultConfig() *Config {
 		Modules:         DefaultModules(),
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
-		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore},
+		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules()},
 		Files:           FilesConfig{Roots: []string{"~/Desktop", "~/Documents", "~/Downloads"}, FindPreview: true, FindMeta: true, FindScope: "home"},
 		Interpreters:    map[string]string{},
 		URIAllowlist:    []string{},
@@ -525,6 +533,9 @@ func (c *Config) Normalize() {
 	}
 	if c.Clipboard.MaxDays <= 0 {
 		c.Clipboard.MaxDays = d.Clipboard.MaxDays
+	}
+	if c.Clipboard.MaskRules == nil {
+		c.Clipboard.MaskRules = []string{}
 	}
 	if c.Modules == nil {
 		c.Modules = map[string]Module{}
@@ -727,6 +738,7 @@ func ParseConfig(data []byte) (*Config, error) {
 		Modules    map[string]json.RawMessage `json:"modules"`
 		Web        json.RawMessage            `json:"web"`
 		WebPresets *int                       `json:"webPresets"`
+		Clipboard  map[string]json.RawMessage `json:"clipboard"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, describeJSONError(data, err)
@@ -737,6 +749,13 @@ func ParseConfig(data []byte) (*Config, error) {
 	c.Web = nil
 	if err := json.Unmarshal(data, c); err != nil {
 		return nil, describeJSONError(data, err)
+	}
+	// 旧配置没有这两个字段时自动补上默认值；显式写 false 或 [] 则尊重用户选择。
+	if _, has := raw.Clipboard["maskSensitive"]; !has {
+		c.Clipboard.MaskSensitive = true
+	}
+	if _, has := raw.Clipboard["maskRules"]; !has {
+		c.Clipboard.MaskRules = DefaultMaskRules()
 	}
 	switch {
 	case raw.Web == nil:

@@ -457,6 +457,20 @@ func (c *Clips) Text(id string) string {
 // ToggleFavorite 收藏或取消收藏，返回切换后是不是收藏着。
 func (c *Clips) ToggleFavorite(id string) bool { return c.a.clipboard.ToggleFavorite(id) }
 
+// ToggleMask 切换单条记录的打码状态，返回切换后是否打码。
+func (c *Clips) ToggleMask(id string) bool { return c.a.clipboard.ToggleMask(id) }
+
+// Paused 报告剪贴板记录是否已手动暂停。
+func (c *Clips) Paused() bool { return c.a.config.Get().Clipboard.Paused }
+
+// SetPaused 设置剪贴板记录暂停/恢复。
+func (c *Clips) SetPaused(paused bool) error {
+	return c.a.setClipboardPaused(paused)
+}
+
+// CopyText 复制指定文本（如清洗追踪参数后的链接、本地时间字符串）。
+func (c *Clips) CopyText(text string) { c.a.host.CopyText(text) }
+
 // SetNote 写备注（同时收藏）；空字符串清掉备注。
 func (c *Clips) SetNote(id, note string) { c.a.clipboard.SetNote(id, note) }
 

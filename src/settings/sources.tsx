@@ -24,6 +24,15 @@ const sourceEditors: Record<string, { section?: string; panel?: string; label: s
   files: { panel: "files", label: "参数设置 ↓" },
 };
 
+const maskRuleOptions = [
+  { id: "api_key", label: "密钥 / Token" },
+  { id: "jwt", label: "JWT 令牌" },
+  { id: "otp", label: "验证码" },
+  { id: "bank_card", label: "银行卡号" },
+  { id: "id_card", label: "身份证号" },
+  { id: "phone", label: "手机号" },
+];
+
 /**
  * 搜索来源：搜索框里的结果从哪些内置模块来、各自的前缀和排序，以及剪贴板历史与文件搜索的存储参数。
  */
@@ -195,6 +204,39 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
         <Row label="记录图片">
           <Toggle label="记录图片" checked={c.images} onChange={(v) => update((x) => (x.clipboard.images = v))} />
         </Row>
+        <Row label="暂停记录" description="手动开关；开启后不再记录新复制的内容">
+          <Toggle label="暂停记录" checked={!!c.paused} onChange={(v) => update((x) => (x.clipboard.paused = v))} />
+        </Row>
+        <Row label="敏感内容自动打码" description="仅打码界面显示，回车粘贴或复制仍是原始内容；单条也可单独开关">
+          <Toggle label="敏感内容自动打码" checked={c.maskSensitive} onChange={(v) => update((x) => (x.clipboard.maskSensitive = v))} />
+        </Row>
+        {c.maskSensitive && (
+          <Row label="自动打码类型" description="按需勾选需要识别并打码的敏感内容">
+            <span class="st-inline" style={{ flexWrap: "wrap", gap: "6px", justifyContent: "flex-end", maxWidth: "360px" }}>
+              {maskRuleOptions.map((r) => {
+                const on = (c.maskRules ?? []).includes(r.id);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    class={`st-pill-link${on ? " is-on" : ""}`}
+                    style={on ? { background: "rgba(var(--accent-rgb), 0.16)", color: "var(--accent)", borderColor: "rgba(var(--accent-rgb), 0.4)" } : { opacity: 0.6 }}
+                    onClick={() =>
+                      update((x) => {
+                        const set = new Set(x.clipboard.maskRules ?? []);
+                        if (set.has(r.id)) set.delete(r.id);
+                        else set.add(r.id);
+                        x.clipboard.maskRules = [...set];
+                      })
+                    }
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </span>
+          </Row>
+        )}
         <Row label="不记录这些应用" description="逗号分隔，填应用名称">
           <Text
             width={280}

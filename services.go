@@ -197,6 +197,15 @@ func (l *Launcher) ClipboardPayload() *PayloadInfo {
 	return l.a.payloadInfo(l.a.clipboardPayload("paste"))
 }
 
+// TextPayload 把一段输出文字做成 Super Payload 带回主搜索框（用于回流连招）。
+func (l *Launcher) TextPayload(text string) *PayloadInfo {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	p := l.a.payloads.put(core.Payload{Kind: core.PayloadText, Text: text, Source: "chain"})
+	return l.a.payloadInfo(p)
+}
+
 // PayloadText 返回文字块的完整文字（按退格把块变回可以编辑的文字时用）。
 func (l *Launcher) PayloadText(id string) string {
 	if p := l.a.payloads.get(id); p != nil && p.Kind == core.PayloadText {

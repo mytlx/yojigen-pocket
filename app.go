@@ -63,6 +63,7 @@ type App struct {
 	trayMu         sync.Mutex
 	trayItems      []*mygo.MenuItem
 	trayHotkeysOff atomic.Bool
+	trayClipPaused atomic.Bool
 
 	features *providers.Features
 	system   *providers.System
@@ -266,6 +267,10 @@ func (a *App) buildEngine(ctx context.Context) {
 	}
 	a.plugins.Custom = a.customKeywords
 	a.plugins.Reload()
+	go func() {
+		a.syncEditorsDir("notes")
+		a.syncEditorsDir("scratches")
+	}()
 	a.knowledge = &providers.Knowledge{
 		Snippets:  a.snippets,
 		Clipboard: a.clipboard,
@@ -415,6 +420,20 @@ func (a *App) selfCommands() []*providers.SelfCommand {
 			Run: func(_ context.Context, r *core.Run) error {
 				r.Hide()
 				a.openSettings("about", "check")
+				return nil
+			}},
+		{ID: "clipboard-pause", Title: "暂停 / 恢复剪贴板记录", Subtitle: "手动开关剪贴板历史记录", Icon: "svg:eye-off",
+			Keywords: []string{"pause", "clip", "zanting", "暂停", "恢复", "剪贴板"}, KeepOpen: true,
+			Run: func(_ context.Context, r *core.Run) error {
+				next := !a.config.Get().Clipboard.Paused
+				if err := a.setClipboardPaused(next); err != nil {
+					return err
+				}
+				if next {
+					r.Toast("已暂停剪贴板记录")
+				} else {
+					r.Toast("已恢复剪贴板记录")
+				}
 				return nil
 			}},
 		{ID: "clear-usage", Title: "清空使用记录", Subtitle: "排序回到初始状态，首页只保留固定项", Icon: "svg:eraser",
@@ -786,13 +805,27 @@ func (a *App) configApplied() {
 			go a.watchBlockedApps(ctx)
 		})
 	}
-	if a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff {
-		a.refreshTray(a.windowList()) // 托盘菜单里「禁用全部快捷键」的勾跟着变
+	hotkeysChanged := a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff
+	clipPausedChanged := a.trayClipPaused.Swap(cfg.Clipboard.Paused) != cfg.Clipboard.Paused
+	if hotkeysChanged || clipPausedChanged {
+		a.refreshTray(a.windowList()) // 托盘菜单里的勾跟着变
 	}
 	if a.updater != nil {
 		a.updater.ApplyConfig(cfg)
 	}
 	ConfigChanged.Broadcast(a.configView())
+}
+
+func (a *App) setClipboardPaused(paused bool) error {
+	err := a.config.Update(func(c *store.Config) {
+		c.Clipboard.Paused = paused
+	})
+	if err != nil {
+		return err
+	}
+	a.configApplied()
+	ClipboardChanged.Broadcast(struct{}{})
+	return nil
 }
 
 // blockedApp 返回在前台的、屏蔽名单上的那一项，没有就是空。
@@ -1344,7 +1377,7 @@ func (a *App) watchHome(ctx context.Context) {
 }
 
 func (a *App) onHomeChanged(events []mygo.FileEvent) {
-	var config, commands, plugins, snippets, ui bool
+	var config, commands, plugins, snippets, ui, notes, scratches bool
 	for _, e := range events {
 		top, _, _ := strings.Cut(e.Path, "/")
 		switch top {
@@ -1358,6 +1391,10 @@ func (a *App) onHomeChanged(events []mygo.FileEvent) {
 			snippets = true
 		case "ui":
 			ui = true
+		case "notes":
+			notes = true
+		case "scratches":
+			scratches = true
 		}
 	}
 	if commands {
@@ -1372,10 +1409,16 @@ func (a *App) onHomeChanged(events []mygo.FileEvent) {
 	if snippets {
 		a.snippets.Reload()
 	}
+	if notes {
+		go a.syncEditorsDir("notes")
+	}
+	if scratches {
+		go a.syncEditorsDir("scratches")
+	}
 	if config && a.config.Reload() {
 		a.configApplied()
 	}
-	if commands || plugins || snippets || config {
+	if commands || plugins || snippets || config || notes || scratches {
 		ResultsChanged.Broadcast(struct{}{})
 	}
 	if ui {

@@ -87,6 +87,9 @@ function App() {
     toast: showToast,
     copy: (t, label) => Launcher.copyText(t).then(() => showToast(label ?? "已复制")),
     open: (feature, input, args) => void Windows.detach({ feature, input, args, title: titles[feature] ?? feature, icon: icons[feature] }),
+    chain: (text) => {
+      if (text.trim()) void Windows.chainText(text);
+    },
     close: () => void Windows.control("close", 0),
     detach: () => {},
     remember: () => {},

@@ -342,6 +342,26 @@ func TestKnowledgePrefixMigration(t *testing.T) {
 	}
 }
 
+func TestClipboardMaskConfigDefaultsAndOverrides(t *testing.T) {
+	// 旧配置没有 maskSensitive / maskRules 时默认开启并包含全部 6 类
+	oldCfg, err := ParseConfig([]byte(`{"clipboard":{"maxItems":500,"maxDays":7}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !oldCfg.Clipboard.MaskSensitive || len(oldCfg.Clipboard.MaskRules) != len(DefaultMaskRules()) {
+		t.Errorf("旧配置应默认开启敏感打码：%#v", oldCfg.Clipboard)
+	}
+
+	// 显式关闭或清空规则列表应保留
+	offCfg, err := ParseConfig([]byte(`{"clipboard":{"paused":true,"maskSensitive":false,"maskRules":[]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !offCfg.Clipboard.Paused || offCfg.Clipboard.MaskSensitive || len(offCfg.Clipboard.MaskRules) != 0 {
+		t.Errorf("显式设置应被保留：%#v", offCfg.Clipboard)
+	}
+}
+
 // 使用记录（含固定到首页的项）损坏时留备份，读不出来时不覆盖。
 func TestUsageBrokenFileKept(t *testing.T) {
 	dir := t.TempDir()

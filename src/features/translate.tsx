@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Channel } from "mygo-runtime";
-import { ArrowLeft, ArrowLeftRight, BookOpenText, Settings2, Square } from "lucide-preact";
+import { ArrowLeft, ArrowLeftRight, BookOpenText, Forward, Settings2, Square } from "lucide-preact";
 import { Dictionary, Launcher, Translator, events, type DictResult, type Language, type Result, type ServiceStatus, type TranslateConfig, type TranslateEvent } from "../mygo";
 import { Btn, CopyBtn, useDebounced, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
@@ -525,6 +525,9 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
                 {output && (
                   <>
                     <SpeakBtn sp={sp} id="dst" text={output} lang={result?.to ?? dstLang} title="朗读译文" />
+                    <Btn small ghost icon title="带回主搜索框继续处理" onClick={() => ctx.chain(output)}>
+                      <Forward size={13} />
+                    </Btn>
                     <CopyBtn text={output} copy={ctx.copy} />
                   </>
                 )}

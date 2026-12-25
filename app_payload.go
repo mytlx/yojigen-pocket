@@ -72,7 +72,7 @@ func (s *payloadStore) get(id string) *core.Payload {
 	return s.items[id]
 }
 
-var payloadSources = map[string]string{"selection": "选中的文字", "clipboard": "刚复制的", "paste": "粘贴的"}
+var payloadSources = map[string]string{"selection": "选中的文字", "clipboard": "刚复制的", "paste": "粘贴的", "chain": "上一步结果"}
 
 func (a *App) payloadInfo(p *core.Payload) *PayloadInfo {
 	if p == nil {

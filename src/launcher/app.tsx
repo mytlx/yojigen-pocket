@@ -711,6 +711,25 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [keys.mac, detachView]);
 
+  const chainText = useCallback(
+    (value: string) => {
+      if (!value.trim()) return;
+      void Launcher.textPayload(value).then((p) => {
+        if (!p) return;
+        execChannel.current?.close();
+        execChannel.current = null;
+        setView(null);
+        setScope(null);
+        setText("");
+        setActionsOpen(false);
+        setPayload(p);
+        runQuery("", null);
+        focusInput();
+      });
+    },
+    [focusInput, runQuery, setPayload],
+  );
+
   const featureCtx: FeatureCtx = {
     detached: false,
     stealth: false,
@@ -719,6 +738,7 @@ export function App() {
     copy: (t: string, label?: string) => Launcher.copyText(t).then(() => showToast(label ?? "已复制")),
     open: (feature, featureInput, args) =>
       setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" }),
+    chain: chainText,
     close: closeView,
     detach: () => detachView(),
     detachKey,
@@ -833,7 +853,7 @@ export function App() {
       <div class="pk-body" ref={list}>
         {view ? (
           <div class="pk-view-enter" key={`${view.type}-${view.feature ?? view.title}-${viewNonce.current}`}>
-            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} featureCtx={featureCtx} fill={resizing} />
+            <ViewPane view={view} onSubmit={(args) => view.item && execute(view.item, 0, { args })} onClose={closeView} onToast={showToast} onChain={chainText} featureCtx={featureCtx} fill={resizing} />
           </div>
         ) : isHome ? (
           <Home
@@ -886,7 +906,7 @@ export function App() {
                 <>
                   {(view.type === "text" || view.type === "markdown") && (
                     <>
-                      <kbd>↵</kbd> 复制全文
+                      <kbd>↵</kbd> 复制全文 <kbd>{keys.mod}</kbd><kbd>⇧</kbd><kbd>↵</kbd> 继续处理
                     </>
                   )}
                   {view.type === "form" && (

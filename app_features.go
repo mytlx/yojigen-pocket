@@ -503,6 +503,8 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 		// 打开后一个全局快捷键都不响应，玩游戏、用别的软件的快捷键时用；要用 Pocket 就从这个托盘图标打开。
 		{Label: "禁用全部快捷键", Type: mygo.MenuItemCheckbox, Checked: a.config.Get().HotkeysOff,
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) { a.setHotkeysOff(it.Checked) }},
+		{Label: "暂停剪贴板记录", Type: mygo.MenuItemCheckbox, Checked: a.config.Get().Clipboard.Paused,
+			Click: func(it *mygo.MenuItem, _ *mygo.Window) { _ = a.setClipboardPaused(it.Checked) }},
 	}
 	if len(list) > 0 {
 		var sub []*mygo.MenuItem

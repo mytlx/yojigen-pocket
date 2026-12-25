@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CornerDownLeft, Eraser, Undo2, X } from "lucide-preact";
+import { CornerDownLeft, Eraser, Forward, Undo2, X } from "lucide-preact";
 import { Btn, CopyBtn, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
 import { opGroups, ops, runSteps, textStats } from "./textops";
@@ -140,6 +140,9 @@ export function TextTool({ input, args, ctx }: FeatureProps) {
             <span class="fx-spacer" />
             <Btn small ghost disabled={!steps.length || out === text} title="把结果放到左边，接着处理" onClick={useAsInput}>
               <CornerDownLeft size={13} /> 用作输入
+            </Btn>
+            <Btn small ghost disabled={!out} title="带回主搜索框继续处理" onClick={() => ctx.chain(out)}>
+              <Forward size={13} /> 继续处理
             </Btn>
             <span title={`${mod}回车`}>
               <CopyBtn text={out} copy={ctx.copy} label="复制" />
