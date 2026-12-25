@@ -38,12 +38,31 @@ func (Paths) Search(_ context.Context, req *core.Request) []core.Item {
 
 const maxPathEntries = 60
 
+// normalizeWindowsSlashPath 把 /d/、/d/project 这类 Git Bash 风格路径转成 D:\、D:\project。
+func normalizeWindowsSlashPath(input string) (string, bool) {
+	if len(input) < 3 || input[0] != '/' {
+		return "", false
+	}
+	ch := input[1]
+	isLetter := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+	if !isLetter || (input[2] != '/' && input[2] != '\\') {
+		return "", false
+	}
+	rest := strings.ReplaceAll(input[2:], "/", `\`)
+	return strings.ToUpper(string(ch)) + ":" + rest, true
+}
+
 // ListPath 列出路径下的条目；最后一段作为名字前缀或子串过滤。
 func ListPath(input string) []core.Item {
-	// Windows 上 "/" 不是实际根目录，改为列出主目录和所有存在的本地盘符（如 C:\、D:\），
-	// 输入 /d 即可筛选 D:\ 并按 Tab 补全进入。
-	if onWindows && strings.HasPrefix(input, "/") && !strings.Contains(input[1:], "/") {
-		return listWindowsRoots(strings.TrimPrefix(input, "/"))
+	// Windows 上 "/" 不是实际根目录：
+	// - /d/project 这类写法直接映射到 D:\project；
+	// - / 或 /d 列出主目录和所有存在的本地盘符（如 C:\、D:\）。
+	if onWindows {
+		if norm, ok := normalizeWindowsSlashPath(input); ok {
+			input = norm
+		} else if strings.HasPrefix(input, "/") && !strings.Contains(input[1:], "/") {
+			return listWindowsRoots(strings.TrimPrefix(input, "/"))
+		}
 	}
 	full := platform.ExpandHome(input)
 	dir, prefix := full, ""
