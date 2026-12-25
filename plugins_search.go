@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/pluginsearch"
 	"yojigen-pocket/internal/providers"
+	"yojigen-pocket/internal/scripts"
 )
 
 func (a *App) startPluginSearch() {
@@ -207,7 +209,7 @@ func (a *App) syncEditorsDir(scope string) {
 		var content string
 		if info.Size() <= maxReadSize {
 			if raw, err := os.ReadFile(p); err == nil {
-				content = string(raw)
+				content = scripts.Decode(raw)
 			}
 		}
 		baseTitle := strings.TrimSuffix(name, filepath.Ext(name))
@@ -246,13 +248,8 @@ func (a *App) syncEditorsDir(scope string) {
 		if dirPart != "" {
 			keywords = append(keywords, strings.Split(dirPart, "/")...)
 		}
-		if len(body) > maxBodyLen {
-			body = body[:maxBodyLen]
-		}
-		previewText := content
-		if len(previewText) > maxPreviewLen {
-			previewText = previewText[:maxPreviewLen]
-		}
+		body = clipUTF8Bytes(body, maxBodyLen)
+		previewText := clipUTF8Bytes(content, maxPreviewLen)
 		openTitle := "打开笔记"
 		icon := "svg:notebook"
 		previewType := "text"
@@ -280,6 +277,24 @@ func (a *App) syncEditorsDir(scope string) {
 		return nil
 	})
 	_ = a.pluginSearch.Replace("editors", scope, docs)
+}
+
+func clipUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		if utf8.ValidString(s) {
+			return s
+		}
+		return strings.ToValidUTF8(s, "\ufffd")
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	out := s[:cut]
+	if utf8.ValidString(out) {
+		return out
+	}
+	return strings.ToValidUTF8(out, "\ufffd")
 }
 
 func parseSimpleFrontmatter(front string) (title string, tags []string) {

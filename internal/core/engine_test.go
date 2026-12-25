@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"yojigen-pocket/internal/match"
 	"yojigen-pocket/internal/store"
@@ -273,6 +274,28 @@ func TestForUIStripsActionContent(t *testing.T) {
 	}
 	if h.copied != "秘密内容" {
 		t.Errorf("执行时应使用后端保留的完整内容：%q", h.copied)
+	}
+}
+
+func TestForUISanitizesInvalidUTF8(t *testing.T) {
+	bad := "你好\xe4\xb8世界\xff"
+	e, _, _ := newEngine(t)
+	ui := e.forUI([]Item{
+		{
+			ID:      "notes:1",
+			Title:   bad,
+			Preview: &Preview{Type: "text", Text: bad, Info: bad},
+		},
+		{
+			ID:      "files:1",
+			Title:   "file",
+			Preview: &Preview{Type: "file", Text: bad},
+		},
+	})
+	for i, it := range ui {
+		if !utf8.ValidString(it.Title) || !utf8.ValidString(it.Preview.Text) || !utf8.ValidString(it.Preview.Info) {
+			t.Errorf("item %d still contains invalid UTF-8: %+v", i, it)
+		}
 	}
 }
 

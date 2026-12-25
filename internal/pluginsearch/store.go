@@ -139,19 +139,45 @@ func (s *Store) Load() {
 	s.mu.Unlock()
 }
 
+func cleanUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\ufffd")
+}
+
 func normalizeDoc(d Doc) (Doc, bool) {
-	d.ID = strings.TrimSpace(d.ID)
-	d.Title = strings.TrimSpace(d.Title)
+	d.ID = cleanUTF8(strings.TrimSpace(d.ID))
+	d.Title = cleanUTF8(strings.TrimSpace(d.Title))
 	if d.ID == "" || len(d.ID) > 512 || d.Title == "" {
 		return Doc{}, false
 	}
 	d.Title = clipRunes(d.Title, maxTitleRunes)
-	d.Subtitle = clipRunes(strings.TrimSpace(d.Subtitle), maxSubtitleRunes)
-	d.Body = clipBytes(d.Body, maxBodyBytes)
-	if len(d.Keywords) > maxKeywords {
-		d.Keywords = slices.Clone(d.Keywords[:maxKeywords])
-	} else if d.Keywords != nil {
-		d.Keywords = slices.Clone(d.Keywords)
+	d.Subtitle = clipRunes(cleanUTF8(strings.TrimSpace(d.Subtitle)), maxSubtitleRunes)
+	d.Body = cleanUTF8(clipBytes(d.Body, maxBodyBytes))
+	if d.Preview != nil {
+		p := *d.Preview
+		p.Text = cleanUTF8(p.Text)
+		p.URL = cleanUTF8(p.URL)
+		p.Info = cleanUTF8(p.Info)
+		d.Preview = &p
+	}
+	if len(d.Actions) > 0 {
+		acts := slices.Clone(d.Actions)
+		for i := range acts {
+			acts[i].Title = cleanUTF8(acts[i].Title)
+			acts[i].Text = cleanUTF8(acts[i].Text)
+			acts[i].Target = cleanUTF8(acts[i].Target)
+		}
+		d.Actions = acts
+	}
+	if len(d.Keywords) > 0 {
+		n := min(len(d.Keywords), maxKeywords)
+		kws := make([]string, n)
+		for i := range n {
+			kws[i] = cleanUTF8(d.Keywords[i])
+		}
+		d.Keywords = kws
 	}
 	return d, true
 }
