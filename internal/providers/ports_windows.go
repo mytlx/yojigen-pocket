@@ -1,45 +1,34 @@
-package main
+//go:build windows
+
+package providers
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"fmt"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"yojigen-pocket/internal/platform"
 )
 
-type portEntry struct {
-	Port    int    `json:"port"`
-	Addr    string `json:"addr"`
-	PID     int    `json:"pid"`
-	Process string `json:"process"`
-}
-
-func hiddenCmd(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(name, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return cmd
-}
-
-func listListeningPorts() ([]portEntry, error) {
-	out, err := hiddenCmd("netstat", "-ano", "-p", "TCP").Output()
+func listListeningPorts(ctx context.Context) ([]portEntry, error) {
+	out, err := platform.Command(ctx, "netstat", "-ano", "-p", "TCP").Output()
 	if err != nil {
 		return nil, fmt.Errorf("netstat 执行失败：%w", err)
 	}
-	procNames := listProcessNames()
-	return parseNetstat(string(out), procNames), nil
+	names := listWindowsProcessNames(ctx)
+	return parseNetstat(string(out), names), nil
 }
 
-func listProcessNames() map[int]string {
-	out, err := hiddenCmd("tasklist", "/FO", "CSV", "/NH").Output()
+func listWindowsProcessNames(ctx context.Context) map[int]string {
+	out, err := platform.Command(ctx, "tasklist", "/FO", "CSV", "/NH").Output()
 	if err != nil {
 		return map[int]string{}
 	}
-	r := csv.NewReader(bytes.NewReader(out))
-	records, err := r.ReadAll()
+	records, err := csv.NewReader(bytes.NewReader(out)).ReadAll()
 	if err != nil {
 		return map[int]string{}
 	}
@@ -100,12 +89,12 @@ func parseNetstat(out string, names map[int]string) []portEntry {
 	return entries
 }
 
-func killProcess(pid int, force bool) error {
+func killPortProcess(ctx context.Context, pid int, force bool) error {
 	args := []string{"/PID", strconv.Itoa(pid)}
 	if force {
 		args = []string{"/F", "/PID", strconv.Itoa(pid)}
 	}
-	out, err := hiddenCmd("taskkill", args...).CombinedOutput()
+	out, err := platform.Command(ctx, "taskkill", args...).CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {
@@ -114,18 +103,4 @@ func killProcess(pid int, force bool) error {
 		return fmt.Errorf("结束进程失败：%s", msg)
 	}
 	return nil
-}
-
-func openSSHInTerminal(alias string) error {
-	if _, err := exec.LookPath("wt"); err == nil {
-		return exec.Command("wt", "ssh", alias).Start()
-	}
-	return exec.Command("cmd", "/c", "start", "ssh", alias).Start()
-}
-
-func openRepo(path string) error {
-	if code, err := exec.LookPath("code"); err == nil {
-		return hiddenCmd(code, path).Start()
-	}
-	return exec.Command("explorer", path).Start()
 }

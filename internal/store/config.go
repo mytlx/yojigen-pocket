@@ -384,6 +384,7 @@ func DefaultModules() map[string]Module {
 		"snippets":      {Enabled: true, Global: true, Weight: 0.9, Prefix: "sn"},
 		"clipboard":     {Enabled: true, Global: false, Weight: 1, Prefix: "cb"},
 		"knowledge":     {Enabled: true, Global: false, Weight: 1, Prefix: "? ？"},
+		"ports":         {Enabled: true, Global: false, Weight: 1, Prefix: "port dk"},
 		"files":         {Enabled: true, Global: true, Weight: 0.7, Prefix: "f"},
 		"paths":         {Enabled: true, Global: true, Weight: 1},
 		"shell":         {Enabled: true, Global: false, Weight: 1, Prefix: ">"},

@@ -1,8 +1,9 @@
 //go:build darwin
 
-package main
+package providers
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"sort"
@@ -11,15 +12,8 @@ import (
 	"syscall"
 )
 
-type portEntry struct {
-	Port    int    `json:"port"`
-	Addr    string `json:"addr"`
-	PID     int    `json:"pid"`
-	Process string `json:"process"`
-}
-
-func listListeningPorts() ([]portEntry, error) {
-	out, err := exec.Command("lsof", "-iTCP", "-sTCP:LISTEN", "-nP", "-F", "pcn").Output()
+func listListeningPorts(ctx context.Context) ([]portEntry, error) {
+	out, err := exec.CommandContext(ctx, "lsof", "-iTCP", "-sTCP:LISTEN", "-nP", "-F", "pcn").Output()
 	if err != nil && len(out) == 0 {
 		return nil, fmt.Errorf("lsof 执行失败：%w", err)
 	}
@@ -76,7 +70,7 @@ func parseLsofF(out string) []portEntry {
 	return entries
 }
 
-func killProcess(pid int, force bool) error {
+func killPortProcess(_ context.Context, pid int, force bool) error {
 	sig := syscall.SIGTERM
 	if force {
 		sig = syscall.SIGKILL
@@ -85,17 +79,4 @@ func killProcess(pid int, force bool) error {
 		return fmt.Errorf("结束进程失败：%w", err)
 	}
 	return nil
-}
-
-func openSSHInTerminal(alias string) error {
-	escaped := strings.ReplaceAll(alias, `"`, `\"`)
-	script := fmt.Sprintf(`tell application "Terminal" to do script "ssh %s"`, escaped)
-	return exec.Command("osascript", "-e", script, "-e", `tell application "Terminal" to activate`).Start()
-}
-
-func openRepo(path string) error {
-	if code, err := exec.LookPath("code"); err == nil {
-		return exec.Command(code, path).Start()
-	}
-	return exec.Command("open", path).Start()
 }

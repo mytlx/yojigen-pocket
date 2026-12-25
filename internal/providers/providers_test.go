@@ -127,6 +127,15 @@ func TestPathsListing(t *testing.T) {
 	if got := ListPath(filepath.Join(dir, ".hid")); len(got) != 1 {
 		t.Errorf("明确输入点开头时应显示隐藏文件：%d", len(got))
 	}
+	if onWindows {
+		roots := ListPath("/")
+		if len(roots) == 0 {
+			t.Errorf("Windows 上输入 / 应列出主目录和本地盘符")
+		}
+		if len(roots) > 0 && !strings.HasSuffix(roots[0].Complete, `\`) {
+			t.Errorf("盘符或主目录补全应以反斜杠结尾：%+v", roots[0])
+		}
+	}
 }
 
 func TestSnippetsCRUD(t *testing.T) {

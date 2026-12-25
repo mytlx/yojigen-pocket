@@ -52,6 +52,7 @@ type App struct {
 	commands            *providers.Scripts
 	plugins             *providers.Plugins
 	knowledge           *providers.Knowledge
+	ports               *providers.Ports
 	pluginBackendSearch *providers.PluginBackendSearch
 	files               *providers.Files
 
@@ -270,6 +271,7 @@ func (a *App) buildEngine(ctx context.Context) {
 		Clipboard: a.clipboard,
 		Plugins:   a.plugins,
 	}
+	a.ports = &providers.Ports{}
 	a.pluginBackendSearch = &providers.PluginBackendSearch{
 		Plugins:    a.plugins,
 		CallSearch: a.pluginHost.backendSearch,
@@ -319,6 +321,7 @@ func (a *App) buildEngine(ctx context.Context) {
 		a.snippets,
 		a.clipboard,
 		a.knowledge,
+		a.ports,
 		a.files,
 		providers.Paths{},
 		providers.Shell{},
