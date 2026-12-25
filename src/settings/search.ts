@@ -39,11 +39,11 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["block apps", "process", "exclude", "game", "进程屏蔽", "屏蔽进程", "单快捷键屏蔽", "按应用屏蔽", "游戏屏蔽", "保留鼠标宏", "游戏", "远程桌面", "虚拟机", "不响应", "pbdcx", "jcpb"],
   },
   {
-    id: "general:proxy",
-    section: "general",
-    sectionTitle: "通用",
+    id: "proxy:settings",
+    section: "proxy",
+    sectionTitle: "网络代理",
     title: "网络代理",
-    focusText: "网络代理",
+    focusText: "代理模式",
     keywords: ["proxy", "http", "socks5", "clash", "v2ray", "代理", "网络代理", "自定义代理", "直连", "系统代理", "测试连接", "wldl", "dl"],
   },
   {
