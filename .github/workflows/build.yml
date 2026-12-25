@@ -1,12 +1,11 @@
-# 每次推送都测试，打 v* 标签时构建 macOS 和 Windows 的安装包，以及官方扩展包（zip）。
+# 仅在打 v* 标签或手动触发时运行：手动触发仅跑测试，打 v* 标签时构建 macOS 和 Windows 的安装包、签名更新产物及官方扩展包（zip）并发布。
 # macOS 必须在 macOS 上打包（签名和 dmg）；Windows 可以在 Ubuntu 上交叉编译，安装包用 NSIS 制作。
 name: Build
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
