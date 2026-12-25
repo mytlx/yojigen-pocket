@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CopyBtn, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
 
@@ -17,6 +17,14 @@ export function UrlTool({ input, ctx }: FeatureProps) {
       return "error" as const;
     }
   }, [text]);
+
+  const parsedRef = useRef(parsed);
+  parsedRef.current = parsed;
+  useEffect(() => ctx.registerChain?.(() => {
+    const p = parsedRef.current;
+    if (p && p !== "error") ctx.chain(p.href);
+    else ctx.toast("请先输入合法的网址");
+  }), [ctx.registerChain]);
 
   const params = parsed && parsed !== "error" ? Array.from(parsed.searchParams.entries()) : [];
   const parts =

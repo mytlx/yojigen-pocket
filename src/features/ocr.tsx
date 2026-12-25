@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { onFileDrop } from "mygo-runtime";
 import { Clipboard, Forward, ImageUp, Languages, ScanText, Settings2, ShieldAlert } from "lucide-preact";
 import { OCR, Settings, type OcrResult } from "../mygo";
@@ -14,6 +14,13 @@ export function OcrTool({ args, ctx }: FeatureProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(args.error ?? "");
   const [allowed, setAllowed] = useState(true);
+  const chainKey = ctx.platform === "darwin" ? "⌥↵" : "Alt+↵";
+  const textRef = useRef(text);
+  textRef.current = text;
+  useEffect(() => ctx.registerChain?.(() => {
+    if (textRef.current.trim()) ctx.chain(textRef.current);
+    else ctx.toast("还没有可继续处理的识别结果");
+  }), [ctx.registerChain]);
 
   const recognize = useCallback(async (path: string) => {
     if (!path) return;
@@ -123,7 +130,7 @@ export function OcrTool({ args, ctx }: FeatureProps) {
             <Btn small disabled={!text.trim()} onClick={() => ctx.open("translate", text)}>
               <Languages size={14} /> 翻译
             </Btn>
-            <Btn small disabled={!text.trim()} title="带回主搜索框继续处理" onClick={() => ctx.chain(text)}>
+            <Btn small disabled={!text.trim()} title={`带回主搜索框继续处理（${chainKey}）`} onClick={() => ctx.chain(text)}>
               <Forward size={14} /> 继续处理
             </Btn>
             <CopyBtn text={text} copy={ctx.copy} label="复制" />

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Channel } from "mygo-runtime";
 import { ArrowLeft, PictureInPicture2, Settings as SettingsIcon } from "lucide-preact";
-import { Finder, Launcher, Windows, events, type AppInfo, type Batch, type ConfigView, type ExecEvent, type Item, type PayloadInfo, type Scope, type View } from "../mygo";
+import { Finder, Launcher, Settings, Windows, events, type AppInfo, type Batch, type ConfigView, type ExecEvent, type Item, type PayloadInfo, type Scope, type View } from "../mygo";
 import type { FeatureCtx } from "../features/types";
 import { featureIcons, featureTitles } from "../features/meta";
 import { Icon, PocketLogo } from "../shared/icons";
@@ -83,6 +83,8 @@ export function App() {
   latestView.current = view;
   const featureDetachArgs = useRef<() => Record<string, string>>();
   const featureInput = useRef<string | null>(null); // 功能页里当前输入的内容
+  const featureChain = useRef<(() => void) | null>(null);
+  const [canChain, setCanChain] = useState(false);
   const viewNonce = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
@@ -131,6 +133,9 @@ export function App() {
 
   const showToast = useCallback((message: string, error = false) => {
     setToast({ text: message, error });
+    if (error) {
+      void Settings.reportPageError("launcher", message).catch(() => {});
+    }
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), error ? 5000 : 1800);
   }, []);
@@ -692,6 +697,7 @@ export function App() {
 
   const detachKey = config?.config.keys?.detach || "CmdOrCtrl+D";
   const detachLabel = formatAccelerator(detachKey, info?.platform ?? "darwin");
+  const chainMod = keys.mac ? "⌥" : "Alt";
 
   // 分离窗口（⌘D / Ctrl+D）：挂在整个窗口的捕获阶段，焦点在哪都能用。
   // 以前挂在面板元素上，焦点落到页面空白处（body）时收不到；编辑器自己也占着 ⌘D（选中下一个相同的词），会先被它吃掉。
@@ -730,6 +736,39 @@ export function App() {
     [focusInput, runQuery, setPayload],
   );
 
+  const registerChain = useCallback((fn: () => void) => {
+    featureChain.current = fn;
+    setCanChain(true);
+    return () => {
+      if (featureChain.current === fn) {
+        featureChain.current = null;
+        setCanChain(false);
+      }
+    };
+  }, []);
+
+  // 回流连招（Alt+↵ / ⌥↵）：统一挂在窗口捕获阶段，覆盖文本输出视图和所有支持回流的功能页。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.key !== "Enter" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const st = detachState.current;
+      if (!st.view || st.actionsOpen || st.confirm) return;
+      if (st.view.type === "text" || st.view.type === "markdown") {
+        const content = st.view.content ?? "";
+        if (!content.trim()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) chainText(content);
+      } else if (st.view.type === "feature" && featureChain.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) featureChain.current();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [chainText]);
+
   const featureCtx: FeatureCtx = {
     detached: false,
     stealth: false,
@@ -739,6 +778,7 @@ export function App() {
     open: (feature, featureInput, args) =>
       setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" }),
     chain: chainText,
+    registerChain,
     close: closeView,
     detach: () => detachView(),
     detachKey,
@@ -906,7 +946,12 @@ export function App() {
                 <>
                   {(view.type === "text" || view.type === "markdown") && (
                     <>
-                      <kbd>↵</kbd> 复制全文 <kbd>{keys.mod}</kbd><kbd>⇧</kbd><kbd>↵</kbd> 继续处理
+                      <kbd>↵</kbd> 复制全文 <kbd>{chainMod}</kbd><kbd>↵</kbd> 继续处理
+                    </>
+                  )}
+                  {view.type === "feature" && canChain && (
+                    <>
+                      <kbd>{chainMod}</kbd><kbd>↵</kbd> 继续处理
                     </>
                   )}
                   {view.type === "form" && (

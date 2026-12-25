@@ -67,6 +67,10 @@ func TestCleanTrackingURL(t *testing.T) {
 	if _, _, ok := CleanTrackingURL("https://example.com/post?id=42"); ok {
 		t.Errorf("URL without tracking params should return ok=false")
 	}
+	biliClean, biliRemoved, biliOK := CleanTrackingURL("https://www.bilibili.com/video/BV1YW4y1W7nJ/?spm_id_from=333.337.search-card.all.click&vd_source=783d13d8067acb36b131d9f7685253b9")
+	if !biliOK || biliRemoved != 2 || biliClean != "https://www.bilibili.com/video/BV1YW4y1W7nJ/" {
+		t.Errorf("unexpected bilibili cleaned URL: (%q, %d, %v)", biliClean, biliRemoved, biliOK)
+	}
 }
 
 func TestTimestampAndColorHints(t *testing.T) {

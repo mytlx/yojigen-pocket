@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
@@ -22,6 +23,7 @@ type PayloadCommand struct {
 	Accept   func(p *core.Payload) bool
 	Run      func(ctx context.Context, r *core.Run, p *core.Payload) error
 
+	once   sync.Once
 	target *match.Target
 	kw     []*match.Target
 }
@@ -155,12 +157,12 @@ func (f *Features) SearchPayload(ctx context.Context, req *core.Request, p *core
 			out = append(out, it)
 			continue
 		}
-		if c.target == nil {
+		c.once.Do(func() {
 			c.target = match.Prepare(c.Title)
 			for _, k := range c.Keywords {
 				c.kw = append(c.kw, match.Prepare(k))
 			}
-		}
+		})
 		if r := match.Best(req.Query, c.target, c.kw...); r.OK && r.Score > 0 {
 			it.Score, it.Highlights = r.Score, r.Positions
 			out = append(out, it)

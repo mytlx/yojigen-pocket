@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { ChevronDown, Pin } from "lucide-preact";
 import { Launcher, Windows, events, type WindowInfo } from "../mygo";
 import "../shared/tokens.css";
@@ -50,6 +50,26 @@ function App() {
   const [top, setTop] = useState(false);
   const [version, setVersion] = useState(0); // 换了新输入时重新挂载功能页
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  const featureChain = useRef<(() => void) | null>(null);
+
+  const registerChain = useCallback((fn: () => void) => {
+    featureChain.current = fn;
+    return () => {
+      if (featureChain.current === fn) featureChain.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.key !== "Enter" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (!featureChain.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) featureChain.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -90,6 +110,7 @@ function App() {
     chain: (text) => {
       if (text.trim()) void Windows.chainText(text);
     },
+    registerChain,
     close: () => void Windows.control("close", 0),
     detach: () => {},
     remember: () => {},

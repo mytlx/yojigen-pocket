@@ -165,6 +165,9 @@ func (l *Launcher) Query(ctx context.Context, req core.QueryRequest, out *mygo.C
 	if errors.Is(err, mygo.ErrChannelClosed) {
 		return nil
 	}
+	if err != nil && ctx.Err() == nil {
+		logError("query", "查询 %q 失败：%v", req.Text, err)
+	}
 	return err
 }
 

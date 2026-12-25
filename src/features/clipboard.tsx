@@ -72,6 +72,7 @@ const folderOf = (p: string) => p.slice(0, Math.max(0, p.length - fileName(p).le
  */
 export function ClipboardTool({ input, ctx }: FeatureProps) {
   const mac = ctx.platform === "darwin";
+  const chainKey = mac ? "⌥↵" : "Alt+↵";
   const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
   // 按序号直接粘贴：macOS 是 ⌘1–9，Windows 和别处一样是 Alt+1–9。
   const indexMod = mac ? "⌘" : "Alt+";
@@ -272,6 +273,23 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   act.current = { select, use, favorite, menu };
   const order = useMemo(() => (modHeld ? new Map(flat.slice(0, 9).map((it, i) => [it.id, i])) : null), [flat, modHeld]);
 
+  const chainRef = useRef<() => void>(() => {});
+  chainRef.current = () => {
+    if (noteFor) return;
+    if (!current || current.kind !== "text") {
+      ctx.toast("当前选中项不是文字，暂不支持直接回流");
+      return;
+    }
+    if ((current.chars ?? 0) > 20000) {
+      void Clips.text(current.id).then((t) => {
+        if (t.trim()) ctx.chain(t);
+      });
+    } else if ((current.text ?? "").trim()) {
+      ctx.chain(current.text ?? "");
+    }
+  };
+  useEffect(() => ctx.registerChain?.(() => chainRef.current()), [ctx.registerChain]);
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || noteFor) return; // 写备注时键盘归备注框
     const cmd = mac ? e.metaKey : e.ctrlKey;
@@ -291,7 +309,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
       const cards = [...(scroller.current?.querySelectorAll<HTMLElement>(".cb-card") ?? [])].map((c) => c.getBoundingClientRect());
       const key = peek ? (e.key === "ArrowUp" ? "ArrowLeft" : e.key === "ArrowDown" ? "ArrowRight" : e.key) : e.key;
       select(flat[moveInGrid(cards, index, key)]);
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" && !e.altKey) {
       e.preventDefault();
       if (cmd) copy(current);
       else use(current);
@@ -423,6 +441,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
         <span>{flat.length} 条</span>
         <span>回车{ctx.detached ? "复制" : "粘贴"}</span>
         <span>空格预览</span>
+        <span>{chainKey} 继续处理</span>
         <span>{sc("mod+s")} 收藏</span>
         <span>
           {indexMod}1–9 直接{ctx.detached ? "复制" : "粘贴"}
@@ -828,7 +847,7 @@ function Peek(props: {
             </Btn>
           )}
           {it.kind === "text" && (
-            <Btn small ghost icon title="继续处理（带回主搜索框）" onClick={() => ctx.chain(text)}>
+            <Btn small ghost icon title={`继续处理（${ctx.platform === "darwin" ? "⌥↵" : "Alt+↵"} 带回主搜索框）`} onClick={() => ctx.chain(text)}>
               <Forward size={14} />
             </Btn>
           )}

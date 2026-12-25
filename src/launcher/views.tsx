@@ -8,14 +8,14 @@ import { PluginFrame, type PluginHostHooks } from "../shared/pluginframe";
 
 export type ActiveView = View & { streaming?: boolean };
 
-export function ViewPane({ view, onSubmit, onClose, onToast, onChain, featureCtx, fill }: {
+export function ViewPane({ view, onSubmit, onClose, onToast, featureCtx, fill }: {
   view: ActiveView;
   /** 撑满窗口，不用固定的高度 */
   fill?: boolean;
   onSubmit: (args: Record<string, string>) => void;
   onClose: () => void;
   onToast: (text: string, error?: boolean) => void;
-  onChain: (text: string) => void;
+  onChain?: (text: string) => void;
   featureCtx: FeatureCtx;
 }) {
   switch (view.type) {
@@ -23,7 +23,7 @@ export function ViewPane({ view, onSubmit, onClose, onToast, onChain, featureCtx
       return <FeatureHost view={view} ctx={featureCtx} fill={fill} />;
     case "text":
     case "markdown":
-      return <DocumentView view={view} onToast={onToast} onChain={onChain} />;
+      return <DocumentView view={view} onToast={onToast} />;
     case "form":
       return <FormView view={view} onSubmit={onSubmit} />;
     case "panel":
@@ -32,8 +32,8 @@ export function ViewPane({ view, onSubmit, onClose, onToast, onChain, featureCtx
   return null;
 }
 
-/** 文本和 Markdown 视图：内容流式追加，回车复制全文，⌘/Ctrl+Shift+回车回流到搜索框继续处理。 */
-function DocumentView({ view, onToast, onChain }: { view: ActiveView; onToast: (text: string, error?: boolean) => void; onChain: (text: string) => void }) {
+/** 文本和 Markdown 视图：内容流式追加，回车复制全文，Alt+↵ / ⌥↵ 回流到搜索框继续处理（由窗口级监听处理）。 */
+function DocumentView({ view, onToast }: { view: ActiveView; onToast: (text: string, error?: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,10 +57,7 @@ function DocumentView({ view, onToast, onChain }: { view: ActiveView; onToast: (
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.shiftKey) {
-          e.preventDefault();
-          if (view.content?.trim()) onChain(view.content);
-        } else if (e.key === "Enter") {
+        if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
           e.preventDefault();
           void Launcher.copyText(view.content ?? "").then(() => onToast("已复制全文"));
         }

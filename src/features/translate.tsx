@@ -89,7 +89,14 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
 
   const q = text.trim();
   const mod = ctx.platform === "darwin" ? "⇧⌘↩" : "Ctrl+Shift+Enter";
+  const chainKey = ctx.platform === "darwin" ? "⌥↵" : "Alt+↵";
   const output = result?.text ?? partial;
+  const outputRef = useRef(output);
+  outputRef.current = output;
+  useEffect(() => ctx.registerChain?.(() => {
+    if (outputRef.current.trim()) ctx.chain(outputRef.current);
+    else ctx.toast("还没有可继续处理的译文");
+  }), [ctx.registerChain]);
   const online = busy || !!output || !!error;
   const srcLang = from === "auto" ? guessLang(text) : from;
   const dstLang = (source === q && result?.to) || (to === "auto" ? (srcLang === "zh" ? "en" : "zh") : to);
@@ -482,7 +489,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
             }}
             onInput={(e) => edit((e.target as HTMLTextAreaElement).value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+              if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) {
                 e.preventDefault();
                 run();
               }
@@ -525,7 +532,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
                 {output && (
                   <>
                     <SpeakBtn sp={sp} id="dst" text={output} lang={result?.to ?? dstLang} title="朗读译文" />
-                    <Btn small ghost icon title="带回主搜索框继续处理" onClick={() => ctx.chain(output)}>
+                    <Btn small ghost icon title={`带回主搜索框继续处理（${chainKey}）`} onClick={() => ctx.chain(output)}>
                       <Forward size={13} />
                     </Btn>
                     <CopyBtn text={output} copy={ctx.copy} />

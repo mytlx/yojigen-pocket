@@ -175,6 +175,9 @@ func MaskText(text string) string {
 
 var trackingExactParams = map[string]bool{
 	"spm":              true,
+	"spm_id_from":      true,
+	"from_spmid":       true,
+	"bsource":          true,
 	"fbclid":           true,
 	"gclid":            true,
 	"yclid":            true,
