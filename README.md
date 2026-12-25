@@ -70,7 +70,18 @@
 
 ## 下载
 
-在 [Releases](https://github.com/mytlx/yojigen-pocket/releases) 里：
+**一键安装**（自动识别架构，并校验签名或 SHA-256）：
+
+- **macOS**：
+  ```bash
+  curl -fsSL https://github.com/mytlx/yojigen-pocket/releases/latest/download/install.sh | sh
+  ```
+- **Windows（PowerShell）**：
+  ```powershell
+  irm https://github.com/mytlx/yojigen-pocket/releases/latest/download/install.ps1 | iex
+  ```
+
+也可以在 [Releases](https://github.com/mytlx/yojigen-pocket/releases) 里手动下载：
 
 | 系统 | 文件 |
 | --- | --- |
