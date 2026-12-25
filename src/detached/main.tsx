@@ -43,6 +43,8 @@ document.title = initial.title ?? "Yojigen Pocket";
 function App() {
   const [view, setView] = useState(initial);
   const [platform, setPlatform] = useState("darwin");
+  const platformRef = useRef(platform);
+  platformRef.current = platform;
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [windows, setWindows] = useState<WindowInfo[]>([]);
   const [me, setMe] = useState(0);
@@ -61,7 +63,9 @@ function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.key !== "Enter" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const mac = platformRef.current === "darwin";
+      const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.altKey || e.shiftKey || e.code !== "KeyE") return;
       if (!featureChain.current) return;
       e.preventDefault();
       e.stopPropagation();

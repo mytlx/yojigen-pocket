@@ -421,7 +421,7 @@ function Workspace({
     searchInput.current?.select();
   }
 
-  const chainKey = ctx.platform === "darwin" ? "⌥↵" : "Alt+↵";
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
   const chainRef = useRef<() => void>(() => {});
   chainRef.current = () => {
     if (busy || r.error || !text.length) {

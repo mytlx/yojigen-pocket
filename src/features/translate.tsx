@@ -89,7 +89,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
 
   const q = text.trim();
   const mod = ctx.platform === "darwin" ? "⇧⌘↩" : "Ctrl+Shift+Enter";
-  const chainKey = ctx.platform === "darwin" ? "⌥↵" : "Alt+↵";
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
   const output = result?.text ?? partial;
   const outputRef = useRef(output);
   outputRef.current = output;

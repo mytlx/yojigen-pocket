@@ -23,7 +23,7 @@ export function TextTool({ input, args, ctx }: FeatureProps) {
   const outRef = useRef(out);
   outRef.current = out;
   const mod = ctx.platform === "darwin" ? "⌘" : "Ctrl+";
-  const chainKey = ctx.platform === "darwin" ? "⌥↵" : "Alt+↵";
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
 
   useEffect(() => ctx.registerChain?.(() => {
     if (outRef.current.trim()) ctx.chain(outRef.current);

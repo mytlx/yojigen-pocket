@@ -83,7 +83,7 @@ export function CodecTool({ input, args, ctx }: FeatureProps) {
     }
   }, [text, mode, dir]);
 
-  const chainKey = ctx.platform === "darwin" ? "⌥↵" : "Alt+↵";
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
   const outRef = useRef(result.out);
   outRef.current = result.out;
   useEffect(() => ctx.registerChain?.(() => {

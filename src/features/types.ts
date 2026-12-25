@@ -11,7 +11,7 @@ export interface FeatureCtx {
   open(feature: string, input?: string, args?: Record<string, string>): void;
   /** 把当前结果文字重新带回主搜索框，变成新的 Super Payload 继续处理。 */
   chain(text: string): void;
-  /** 注册当前功能页的回流快捷键（Alt+↵ / ⌥↵）处理器，返回取消注册函数。 */
+  /** 注册当前功能页的回流快捷键（Ctrl+E / ⌘E）处理器，返回取消注册函数。 */
   registerChain?(fn: () => void): () => void;
   /** 关闭这个功能页：主窗口里是返回搜索，独立窗口里是关窗口。 */
   close(): void;

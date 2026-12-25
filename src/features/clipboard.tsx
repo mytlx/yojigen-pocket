@@ -72,7 +72,7 @@ const folderOf = (p: string) => p.slice(0, Math.max(0, p.length - fileName(p).le
  */
 export function ClipboardTool({ input, ctx }: FeatureProps) {
   const mac = ctx.platform === "darwin";
-  const chainKey = mac ? "⌥↵" : "Alt+↵";
+  const chainKey = mac ? "⌘E" : "Ctrl+E";
   const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
   // 按序号直接粘贴：macOS 是 ⌘1–9，Windows 和别处一样是 Alt+1–9。
   const indexMod = mac ? "⌘" : "Alt+";
@@ -847,7 +847,7 @@ function Peek(props: {
             </Btn>
           )}
           {it.kind === "text" && (
-            <Btn small ghost icon title={`继续处理（${ctx.platform === "darwin" ? "⌥↵" : "Alt+↵"} 带回主搜索框）`} onClick={() => ctx.chain(text)}>
+            <Btn small ghost icon title={`继续处理（${ctx.platform === "darwin" ? "⌘E" : "Ctrl+E"} 带回主搜索框）`} onClick={() => ctx.chain(text)}>
               <Forward size={14} />
             </Btn>
           )}

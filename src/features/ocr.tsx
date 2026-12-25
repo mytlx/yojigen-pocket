@@ -14,7 +14,7 @@ export function OcrTool({ args, ctx }: FeatureProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(args.error ?? "");
   const [allowed, setAllowed] = useState(true);
-  const chainKey = ctx.platform === "darwin" ? "⌥↵" : "Alt+↵";
+  const chainKey = ctx.platform === "darwin" ? "⌘E" : "Ctrl+E";
   const textRef = useRef(text);
   textRef.current = text;
   useEffect(() => ctx.registerChain?.(() => {

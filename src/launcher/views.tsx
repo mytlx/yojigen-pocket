@@ -32,7 +32,7 @@ export function ViewPane({ view, onSubmit, onClose, onToast, featureCtx, fill }:
   return null;
 }
 
-/** 文本和 Markdown 视图：内容流式追加，回车复制全文，Alt+↵ / ⌥↵ 回流到搜索框继续处理（由窗口级监听处理）。 */
+/** 文本和 Markdown 视图：内容流式追加，回车复制全文，Ctrl+E / ⌘E 回流到搜索框继续处理（由窗口级监听处理）。 */
 function DocumentView({ view, onToast }: { view: ActiveView; onToast: (text: string, error?: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
 

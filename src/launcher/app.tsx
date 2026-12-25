@@ -697,7 +697,6 @@ export function App() {
 
   const detachKey = config?.config.keys?.detach || "CmdOrCtrl+D";
   const detachLabel = formatAccelerator(detachKey, info?.platform ?? "darwin");
-  const chainMod = keys.mac ? "⌥" : "Alt";
 
   // 分离窗口（⌘D / Ctrl+D）：挂在整个窗口的捕获阶段，焦点在哪都能用。
   // 以前挂在面板元素上，焦点落到页面空白处（body）时收不到；编辑器自己也占着 ⌘D（选中下一个相同的词），会先被它吃掉。
@@ -747,10 +746,11 @@ export function App() {
     };
   }, []);
 
-  // 回流连招（Alt+↵ / ⌥↵）：统一挂在窗口捕获阶段，覆盖文本输出视图和所有支持回流的功能页。
+  // 回流连招（Ctrl+E / ⌘E）：统一挂在窗口捕获阶段，覆盖文本输出视图和所有支持回流的功能页。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.key !== "Enter" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const mod = keys.mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.altKey || e.shiftKey || e.code !== "KeyE") return;
       const st = detachState.current;
       if (!st.view || st.actionsOpen || st.confirm) return;
       if (st.view.type === "text" || st.view.type === "markdown") {
@@ -767,7 +767,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [chainText]);
+  }, [chainText, keys.mac]);
 
   const featureCtx: FeatureCtx = {
     detached: false,
@@ -946,12 +946,12 @@ export function App() {
                 <>
                   {(view.type === "text" || view.type === "markdown") && (
                     <>
-                      <kbd>↵</kbd> 复制全文 <kbd>{chainMod}</kbd><kbd>↵</kbd> 继续处理
+                      <kbd>↵</kbd> 复制全文 <kbd>{keys.mod}</kbd><kbd>E</kbd> 继续处理
                     </>
                   )}
                   {view.type === "feature" && canChain && (
                     <>
-                      <kbd>{chainMod}</kbd><kbd>↵</kbd> 继续处理
+                      <kbd>{keys.mod}</kbd><kbd>E</kbd> 继续处理
                     </>
                   )}
                   {view.type === "form" && (
