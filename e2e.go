@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -382,7 +381,11 @@ func (e *E2E) FakeFront(name string) {
 func (e *E2E) Hotkeys() []string {
 	e.a.hotkeyMu.Lock()
 	defer e.a.hotkeyMu.Unlock()
-	return slices.Clone(e.a.registered)
+	out := make([]string, 0, len(e.a.regByID))
+	for _, accel := range e.a.regByID {
+		out = append(out, accel)
+	}
+	return out
 }
 
 // HotkeysSuspended 报告全局热键是不是暂停着（设置里正在录快捷键）。

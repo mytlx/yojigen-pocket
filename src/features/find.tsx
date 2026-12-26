@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
-  AppWindow, ClipboardPaste, Copy, CopyPlus, ExternalLink, Files, Filter, FileSearch, Fingerprint, FolderOpen, FolderSearch, Image, Info, ListRestart,
-  PanelRight, Scissors, ScanText, Search, Settings2, Shield, ShieldAlert, TextSelect, Trash2, X,
+  AppWindow, ClipboardPaste, Copy, CopyPlus, ExternalLink, Files, Filter, FileSearch, Fingerprint, FolderOpen, FolderPlus, FolderSearch, FolderX, Image, Info, ListRestart,
+  PanelRight, Plus, Scissors, ScanText, Search, Settings2, Shield, ShieldAlert, TextSelect, Trash2, X,
 } from "lucide-preact";
 import { Finder, Settings, type FileHit, type FinderInfo } from "../mygo";
 import { Icon } from "../shared/icons";
@@ -20,6 +20,8 @@ const sorts: { value: Sort; label: string }[] = [
 const engineNames: Record<string, string> = { everything: "Everything", spotlight: "聚焦", index: "内置索引" };
 
 const KIND_KEY = "pocket.find.kind";
+const EXCLUDE_KEY = "pocket.find.excludeDirs";
+const EXCLUDE_PRESETS = ["node_modules", ".git", "dist", "build", ".cache"];
 const stored = (key: string) => {
   try {
     return localStorage.getItem(key) ?? "";
@@ -34,6 +36,24 @@ const store = (key: string, value: string) => {
   } catch {
     /* 存不了就只在这次生效 */
   }
+};
+const parseStringList = (raw?: string): string[] => {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+  } catch {
+    return [];
+  }
+};
+const mergeUnique = (prev: string[], added: string[]): string[] => {
+  const out = [...prev];
+  for (const item of added) {
+    const clean = item.trim();
+    if (!clean) continue;
+    if (!out.some((x) => x.toLowerCase() === clean.toLowerCase())) out.push(clean);
+  }
+  return out;
 };
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 
@@ -51,8 +71,17 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
   const [query, setQuery] = useState(input);
   const [kind, setKind] = useState(() => args.kind || stored(KIND_KEY) || "all");
   const [defaultKind, setDefaultKind] = useState(() => stored(KIND_KEY) || "all");
-  // 只在这个文件夹里搜（右键文件夹设的）；空串是不限。
-  const [dir, setDir] = useState(args.dir ?? "");
+  // 指定只搜索的文件夹（支持多选）与排除不搜索的文件夹（自动记住，下次打开仍生效）。
+  const [includeDirs, setIncludeDirs] = useState<string[]>(() => {
+    const fromArgs = parseStringList(args.dirs);
+    if (fromArgs.length) return fromArgs;
+    return args.dir ? [args.dir] : [];
+  });
+  const [excludeDirs, setExcludeDirs] = useState<string[]>(() => {
+    const fromArgs = parseStringList(args.excludeDirs);
+    if (fromArgs.length) return fromArgs;
+    return parseStringList(stored(EXCLUDE_KEY));
+  });
   const [info, setInfo] = useState<FinderInfo | null>(null);
   const [scope, setScope] = useState("home");
   const [sort, setSort] = useState<Sort>("relevance");
@@ -86,18 +115,30 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
   useEffect(() => {
     if (input && input !== query) setQuery(input);
   }, [input]);
-  useEffect(() => ctx.remember(query, () => ({ kind, dir })), [query, kind, dir]);
+  useEffect(() => {
+    store(EXCLUDE_KEY, excludeDirs.length ? JSON.stringify(excludeDirs) : "");
+  }, [excludeDirs]);
+  useEffect(
+    () =>
+      ctx.remember(query, () => ({
+        kind,
+        dir: includeDirs[0] ?? "",
+        dirs: includeDirs.length ? JSON.stringify(includeDirs) : "",
+        excludeDirs: excludeDirs.length ? JSON.stringify(excludeDirs) : "",
+      })),
+    [query, kind, includeDirs, excludeDirs],
+  );
 
   useEffect(() => {
     const my = ++seq.current;
     const q = debounced.trim();
-    if (!q && kind === "all" && !dir) {
+    if (!q && kind === "all" && includeDirs.length === 0) {
       setHits([]);
       setState((s) => ({ ...s, busy: false, truncated: false, searched: false }));
       return;
     }
     setState((s) => ({ ...s, busy: true }));
-    void Finder.search({ query: q, kind, scope, dir, limit: 300 }).then(
+    void Finder.search({ query: q, kind, scope, dirs: includeDirs, excludeDirs, limit: 300 }).then(
       (r) => {
         if (my !== seq.current) return;
         setHits(r.items ?? []);
@@ -111,7 +152,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
         ctx.toast(msg, true);
       },
     );
-  }, [debounced, kind, scope, dir, reload]);
+  }, [debounced, kind, scope, includeDirs, excludeDirs, reload]);
 
   const sorted = (() => {
     if (sort === "relevance") return hits;
@@ -162,29 +203,95 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
     setSort(next);
     setSelected(0);
   };
+  const addIncludeDirs = (dirs: string[]) => {
+    if (!dirs.length) return;
+    setIncludeDirs((prev) => mergeUnique(prev, dirs));
+    setExcludeDirs((prev) => prev.filter((x) => !dirs.some((d) => d.toLowerCase() === x.toLowerCase())));
+    focusField();
+  };
+  const setOnlyIncludeDir = (d: string) => {
+    setIncludeDirs([d]);
+    setExcludeDirs((prev) => prev.filter((x) => x.toLowerCase() !== d.toLowerCase()));
+    focusField(true);
+  };
+  const addExcludeDirs = (dirs: string[]) => {
+    if (!dirs.length) return;
+    setExcludeDirs((prev) => mergeUnique(prev, dirs));
+    setIncludeDirs((prev) => prev.filter((x) => !dirs.some((d) => d.toLowerCase() === x.toLowerCase())));
+    focusField();
+  };
+  const pickIncludeFolders = () =>
+    void Finder.pickFolders("选择要搜索的文件夹（可多选）").then(
+      (dirs) => dirs?.length && addIncludeDirs(dirs),
+      (e: Error) => ctx.toast(e.message, true),
+    );
+  const pickExcludeFolders = () =>
+    void Finder.pickFolders("选择要排除的文件夹（可多选）").then(
+      (dirs) => dirs?.length && addExcludeDirs(dirs),
+      (e: Error) => ctx.toast(e.message, true),
+    );
+  const openExcludeMenu = (e: MouseEvent) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const entries: (MenuEntry | false)[] = [
+      { label: "选择要排除的文件夹…", icon: <FolderX size={14} />, onSelect: pickExcludeFolders },
+      "-",
+      { title: "常用排除目录" },
+      ...EXCLUDE_PRESETS.map((name) => {
+        const active = excludeDirs.some((x) => x.toLowerCase() === name.toLowerCase());
+        return {
+          label: name,
+          checked: active,
+          onSelect: () => {
+            if (active) setExcludeDirs((prev) => prev.filter((x) => x.toLowerCase() !== name.toLowerCase()));
+            else addExcludeDirs([name]);
+          },
+        };
+      }),
+      excludeDirs.length > 0 && "-",
+      excludeDirs.length > 0 && { label: "清空全部排除目录", icon: <X size={14} />, danger: true, onSelect: () => setExcludeDirs([]) },
+    ];
+    showMenu({ x: rect.left, y: rect.bottom + 4 }, entries);
+  };
 
   // --- 右键菜单：点在哪里，给哪里用得上的 ---
-  const fileMenu = (h: FileHit): (MenuEntry | false)[] => [
-    { title: h.name },
-    { label: "打开", hint: "回车", icon: <ExternalLink size={14} />, onSelect: () => open(h) },
-    !h.isDir && { label: "用其他应用打开…", icon: <AppWindow size={14} />, onSelect: () => openWith(h) },
-    !!h.admin && { label: "以管理员身份运行", hint: `${key.mod}${key.shift}回车`, icon: <Shield size={14} />, onSelect: () => runAsAdmin(h) },
-    { label: mac ? "在访达中显示" : "在文件夹中显示", hint: `${key.mod}回车`, icon: <FolderOpen size={14} />, onSelect: () => reveal(h) },
-    "-",
-    { label: "复制路径", hint: `${key.mod}${key.shift}C`, icon: <Copy size={14} />, onSelect: () => copyPath(h) },
-    { label: h.isDir ? "复制文件夹" : "复制文件", hint: `${key.mod}C`, icon: <Files size={14} />, onSelect: () => copyFile(h) },
-    { label: "复制文件名", icon: <TextSelect size={14} />, onSelect: () => copyName(h) },
-    { label: "复制所在文件夹的路径", icon: <CopyPlus size={14} />, onSelect: () => void ctx.copy(h.dir, "已复制文件夹路径") },
-    "-",
-    { label: h.isDir ? "只在这个文件夹里搜" : `只在「${baseName(h.dir)}」里搜`, icon: <FolderSearch size={14} />, onSelect: () => { setDir(h.isDir ? h.path : h.dir); focusField(true); } },
-    isImage(h) && { label: "识别图中的文字", icon: <ScanText size={14} />, onSelect: () => ctx.open("ocr", "", { image: h.path }) },
-    !h.isDir && { label: "计算哈希", icon: <Fingerprint size={14} />, onSelect: () => ctx.open("hash", "", { file: h.path }) },
-    { label: h.isDir ? "分析里面文件的格式" : "分析文件格式", icon: <FileSearch size={14} />, onSelect: () => ctx.open("filetype", "", { files: h.path }) },
-    win && "-",
-    win && { label: "属性", icon: <Info size={14} />, onSelect: () => properties(h) },
-    "-",
-    { label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />, danger: true, confirm: "再点一次，移走这个文件", onSelect: () => trash(h) },
-  ];
+  const fileMenu = (h: FileHit): (MenuEntry | false)[] => {
+    const targetDir = h.isDir ? h.path : h.dir;
+    const targetName = baseName(targetDir);
+    return [
+      { title: h.name },
+      { label: "打开", hint: "回车", icon: <ExternalLink size={14} />, onSelect: () => open(h) },
+      !h.isDir && { label: "用其他应用打开…", icon: <AppWindow size={14} />, onSelect: () => openWith(h) },
+      !!h.admin && { label: "以管理员身份运行", hint: `${key.mod}${key.shift}回车`, icon: <Shield size={14} />, onSelect: () => runAsAdmin(h) },
+      { label: mac ? "在访达中显示" : "在文件夹中显示", hint: `${key.mod}回车`, icon: <FolderOpen size={14} />, onSelect: () => reveal(h) },
+      "-",
+      { label: "复制路径", hint: `${key.mod}${key.shift}C`, icon: <Copy size={14} />, onSelect: () => copyPath(h) },
+      { label: h.isDir ? "复制文件夹" : "复制文件", hint: `${key.mod}C`, icon: <Files size={14} />, onSelect: () => copyFile(h) },
+      { label: "复制文件名", icon: <TextSelect size={14} />, onSelect: () => copyName(h) },
+      { label: "复制所在文件夹的路径", icon: <CopyPlus size={14} />, onSelect: () => void ctx.copy(h.dir, "已复制文件夹路径") },
+      "-",
+      { label: h.isDir ? "只在这个文件夹里搜" : `只在「${targetName}」里搜`, icon: <FolderSearch size={14} />, onSelect: () => setOnlyIncludeDir(targetDir) },
+      includeDirs.length > 0 && !includeDirs.some((d) => d.toLowerCase() === targetDir.toLowerCase()) && {
+        label: `加入指定搜索目录（${targetName}）`,
+        icon: <FolderPlus size={14} />,
+        onSelect: () => addIncludeDirs([targetDir]),
+      },
+      {
+        label: h.isDir ? "不搜索这个文件夹" : `排除「${targetName}」文件夹`,
+        icon: <FolderX size={14} />,
+        onSelect: () => {
+          addExcludeDirs([targetDir]);
+          ctx.toast(`已排除「${targetName}」`);
+        },
+      },
+      isImage(h) && { label: "识别图中的文字", icon: <ScanText size={14} />, onSelect: () => ctx.open("ocr", "", { image: h.path }) },
+      !h.isDir && { label: "计算哈希", icon: <Fingerprint size={14} />, onSelect: () => ctx.open("hash", "", { file: h.path }) },
+      { label: h.isDir ? "分析里面文件的格式" : "分析文件格式", icon: <FileSearch size={14} />, onSelect: () => ctx.open("filetype", "", { files: h.path }) },
+      win && "-",
+      win && { label: "属性", icon: <Info size={14} />, onSelect: () => properties(h) },
+      "-",
+      { label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />, danger: true, confirm: "再点一次，移走这个文件", onSelect: () => trash(h) },
+    ];
+  };
   const paneEntries = (): MenuEntry[] => [
     { label: "显示预览区", checked: panes.preview, onSelect: () => togglePane("preview") },
     { label: "显示属性区", checked: panes.meta, onSelect: () => togglePane("meta") },
@@ -217,7 +324,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
       { label: "粘贴", hint: `${key.mod}V`, icon: <ClipboardPaste size={14} />, onSelect: () => void Finder.clipboardText().then((t) => t && replace(t.replace(/\s*\n\s*/g, " ").trim())) },
       { label: "全选", hint: `${key.mod}L`, icon: <TextSelect size={14} />, disabled: !query, onSelect: () => focusField(true) },
       "-",
-      { label: "清空", icon: <X size={14} />, disabled: !query && !dir, onSelect: () => { setQuery(""); setDir(""); focusField(); } },
+      { label: "清空", icon: <X size={14} />, disabled: !query && includeDirs.length === 0, onSelect: () => { setQuery(""); setIncludeDirs([]); focusField(); } },
     ];
   };
   const kindMenu = (k: FinderInfo["kinds"][number]): (MenuEntry | false)[] => [
@@ -310,7 +417,7 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
     if (e.key === "PageUp") return move(at - page());
     if (e.key === "Enter" && mod && e.shiftKey && current?.admin) return done(() => runAsAdmin(current));
     if (e.key === "Enter" && target.tagName !== "BUTTON") return done(() => (mod ? reveal(current) : open(current)));
-    if (e.key === "Backspace" && inField && !query && dir) return done(() => setDir(""));
+    if (e.key === "Backspace" && inField && !query && includeDirs.length > 0) return done(() => setIncludeDirs((prev) => prev.slice(0, -1)));
   };
   useEffect(() => {
     const down = (e: KeyboardEvent) => onKey.current(e);
@@ -348,13 +455,6 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
       <div class="fx-toolbar">
         <label class="fx-search" onContextMenu={(e) => showMenuAt(e, fieldMenu())}>
           <Search size={15} />
-          {dir && (
-            <button type="button" class="fx-find-dirchip" title={`只搜 ${dir}\n点一下取消`} onClick={() => { setDir(""); focusField(); }}>
-              <FolderSearch size={12} />
-              <span>{baseName(dir)}</span>
-              <X size={11} />
-            </button>
-          )}
           <input
             ref={field}
             class="fx-search-input"
@@ -366,7 +466,26 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
           {state.busy && <span class="ui-spinner" />}
           {state.engine && <span class="fx-find-engine" title={state.note}>{engineNames[state.engine] ?? state.engine}</span>}
         </label>
-        {info?.scopes && state.engine === "spotlight" && (
+        <Btn
+          small
+          ghost={includeDirs.length === 0}
+          on={includeDirs.length > 0}
+          title={includeDirs.length ? `已指定 ${includeDirs.length} 个搜索文件夹，点此继续添加` : "选择只在指定文件夹里搜索（可多选）"}
+          onClick={pickIncludeFolders}
+        >
+          <FolderPlus size={14} />
+          {includeDirs.length > 0 ? `指定 ${includeDirs.length}` : "指定目录"}
+        </Btn>
+        <button
+          type="button"
+          class={`ui-btn is-small${excludeDirs.length === 0 ? " is-ghost" : " is-on"}`}
+          title={excludeDirs.length ? `已排除 ${excludeDirs.length} 个文件夹，点此管理` : "排除不搜索的文件夹或目录名"}
+          onClick={openExcludeMenu}
+        >
+          <FolderX size={14} />
+          {excludeDirs.length > 0 ? `排除 ${excludeDirs.length}` : "排除目录"}
+        </button>
+        {info?.scopes && state.engine === "spotlight" && includeDirs.length === 0 && (
           <select class="ui-select" aria-label="搜索范围" value={scope} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; setScope(v); void Finder.setScope(v); }}>
             <option value="home">个人文件夹</option>
             <option value="all">整台电脑</option>
@@ -385,6 +504,70 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
           <Settings2 size={15} />
         </Btn>
       </div>
+      {(includeDirs.length > 0 || excludeDirs.length > 0) && (
+        <div class="fx-find-filters">
+          {includeDirs.length > 0 && (
+            <div class="fx-find-filter-group">
+              <span class="fx-find-filter-label">只搜</span>
+              {includeDirs.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  class="fx-find-dirchip"
+                  title={`只在 ${d} 里搜索\n点一下移除`}
+                  onClick={() => {
+                    setIncludeDirs((prev) => prev.filter((x) => x !== d));
+                    focusField();
+                  }}
+                >
+                  <FolderSearch size={12} />
+                  <span>{baseName(d)}</span>
+                  <X size={11} />
+                </button>
+              ))}
+              <button type="button" class="fx-find-diradd" title="添加更多指定文件夹" onClick={pickIncludeFolders}>
+                <Plus size={11} />
+              </button>
+            </div>
+          )}
+          {excludeDirs.length > 0 && (
+            <div class="fx-find-filter-group">
+              <span class="fx-find-filter-label is-exclude">排除</span>
+              {excludeDirs.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  class="fx-find-dirchip is-exclude"
+                  title={`不搜索 ${d}\n点一下移除`}
+                  onClick={() => {
+                    setExcludeDirs((prev) => prev.filter((x) => x !== d));
+                    focusField();
+                  }}
+                >
+                  <FolderX size={12} />
+                  <span>{baseName(d)}</span>
+                  <X size={11} />
+                </button>
+              ))}
+              <button type="button" class="fx-find-diradd is-exclude" title="添加更多排除文件夹" onClick={openExcludeMenu}>
+                <Plus size={11} />
+              </button>
+            </div>
+          )}
+          <span class="fx-spacer" />
+          <button
+            type="button"
+            class="fx-find-clear"
+            onClick={() => {
+              setIncludeDirs([]);
+              setExcludeDirs([]);
+              focusField();
+            }}
+          >
+            清空目录筛选
+          </button>
+        </div>
+      )}
       {state.searched && state.hint === "disk" && !hideDiskHint && (
         <div class="fx-warn fx-find-hint">
           <ShieldAlert size={15} />

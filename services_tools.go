@@ -124,6 +124,25 @@ type FinderKind struct {
 // OpenFullDisk 打开系统设置里的“完全磁盘访问权限”。
 func (f *Finder) OpenFullDisk() { platform.OpenFullDiskAccessSettings() }
 
+// PickFolders 弹出系统目录选择对话框，供高级搜索选择「指定搜索」或「排除」的文件夹（支持多选）。
+func (f *Finder) PickFolders(ctx context.Context, title string) ([]string, error) {
+	if strings.TrimSpace(title) == "" {
+		title = "选择文件夹"
+	}
+	f.a.blurPaused.Store(true)
+	defer f.a.blurPaused.Store(false)
+	dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:    mygo.CallerWindow(ctx),
+		Title:     title,
+		Directory: true,
+		Multiple:  true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return dirs, nil
+}
+
 // Info 返回类型筛选、当前引擎和界面偏好。
 func (f *Finder) Info() FinderInfo {
 	cfg := f.a.config.Get()

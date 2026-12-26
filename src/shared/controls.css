@@ -130,6 +130,8 @@
   border-radius: 7px;
   background: var(--card-solid);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), inset 0 0 0 0.5px var(--line);
+  pointer-events: none;
+  will-change: transform, width;
   transition: transform var(--dur) var(--spring), width var(--dur) var(--spring);
 }
 .ui-seg button {

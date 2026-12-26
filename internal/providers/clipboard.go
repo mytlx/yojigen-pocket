@@ -857,7 +857,8 @@ func (c *Clipboard) EntriesBetween(query, kind string, since, until time.Time, l
 			MaskOverride: e.MaskOverride,
 		}
 		if e.Kind == "text" {
-			v.Text = truncate(e.Text, 20000)
+			// 列表视图只传前 2400 字（卡片展示与链接解析均足够），预览/继续处理按需取全文，大幅降低 1000 条列表 IPC 序列化开销。
+			v.Text = truncate(e.Text, 2400)
 			if e.chars > 0 || e.Text == "" {
 				v.Chars, v.Lines = e.chars, e.lines
 			} else {

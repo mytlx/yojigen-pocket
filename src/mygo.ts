@@ -525,6 +525,8 @@ export interface FindRequest {
   kind: string;
   scope: string;
   dir?: string;
+  dirs?: string[];
+  excludeDirs?: string[];
   limit: number;
 }
 
@@ -1759,6 +1761,8 @@ export const Finder = {
   openFullDisk: bind<[], void>("Finder.OpenFullDisk", () => []),
   /** OpenWith 让用户选一个应用来打开。 */
   openWith: bind<[string], void>("Finder.OpenWith", (path: string) => [path]),
+  /** PickFolders 弹出系统目录选择对话框，供高级搜索选择「指定搜索」或「排除」的文件夹（支持多选）。 */
+  pickFolders: bind<[string], string[]>("Finder.PickFolders", (title: string) => [title]),
   /** Properties 打开系统的“属性”窗口（只在 Windows 上）。 */
   properties: bind<[string], void>("Finder.Properties", (path: string) => [path]),
   /** Reveal 在文件夹中显示。 */

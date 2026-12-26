@@ -5,9 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
+	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/store"
 )
 
@@ -16,9 +19,118 @@ type FindRequest struct {
 	Query string `json:"query"`
 	Kind  string `json:"kind"`  // FileKinds 里的 ID
 	Scope string `json:"scope"` // home | all（Everything 总是搜全盘）
-	// Dir 不为空时只搜这个文件夹里面（包括下级），盖过 Scope。
-	Dir   string `json:"dir,omitempty"`
-	Limit int    `json:"limit"`
+	// Dir 不为空时只搜这个文件夹里面（包括下级），盖过 Scope（兼容单目录调用）。
+	Dir string `json:"dir,omitempty"`
+	// Dirs 指定多个只搜索的文件夹（并集），盖过 Scope。
+	Dirs []string `json:"dirs,omitempty"`
+	// ExcludeDirs 排除不搜索的文件夹（支持绝对路径或文件夹名如 node_modules）。
+	ExcludeDirs []string `json:"excludeDirs,omitempty"`
+	Limit       int      `json:"limit"`
+}
+
+func (req FindRequest) includeDirs() []string {
+	var out []string
+	appendUnique := func(p string) {
+		for _, existing := range out {
+			if samePath(existing, p) {
+				return
+			}
+		}
+		out = append(out, p)
+	}
+	add := func(raw string) {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			return
+		}
+		p = filepath.Clean(platform.ExpandHome(p))
+		if p == "" || p == "." {
+			return
+		}
+		// macOS 上 /tmp -> /private/tmp 等符号链接目录，解析真实路径可确保与 mdfind 返回路径一致。
+		if real, err := filepath.EvalSymlinks(p); err == nil && real != "" {
+			appendUnique(filepath.Clean(real))
+		}
+		appendUnique(p)
+	}
+	add(req.Dir)
+	for _, d := range req.Dirs {
+		add(d)
+	}
+	return out
+}
+
+func (req FindRequest) excludeRules() []string {
+	var out []string
+	appendUnique := func(s string) {
+		if !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, s) }) {
+			out = append(out, s)
+		}
+	}
+	for _, raw := range req.ExcludeDirs {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if strings.HasPrefix(s, "~") {
+			s = platform.ExpandHome(s)
+		}
+		if filepath.IsAbs(s) {
+			s = filepath.Clean(s)
+			if real, err := filepath.EvalSymlinks(s); err == nil && real != "" {
+				appendUnique(filepath.Clean(real))
+			}
+		} else {
+			s = strings.Trim(strings.ReplaceAll(s, `\`, "/"), "/")
+		}
+		if s == "" || s == "." {
+			continue
+		}
+		appendUnique(s)
+	}
+	return out
+}
+
+func samePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func inAnyDir(dirs []string, p string) bool {
+	if len(dirs) == 0 {
+		return true
+	}
+	for _, d := range dirs {
+		if inDir(d, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// isExcludedPath 判断路径 p 是否命中任意排除目录规则（支持绝对路径前缀或任意层级文件夹名）。
+func isExcludedPath(p string, rules []string) bool {
+	if len(rules) == 0 {
+		return false
+	}
+	cleanP := filepath.Clean(p)
+	normP := "/" + strings.ToLower(strings.Trim(strings.ReplaceAll(cleanP, `\`, "/"), "/")) + "/"
+	for _, r := range rules {
+		if filepath.IsAbs(r) {
+			if samePath(cleanP, r) || inDir(r, cleanP) {
+				return true
+			}
+			continue
+		}
+		needle := "/" + strings.ToLower(r) + "/"
+		if strings.Contains(normP, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // FileHit 是一条搜索结果。
@@ -59,9 +171,11 @@ func (f *Files) Find(ctx context.Context, req FindRequest) FindResult {
 		req.Limit = 300
 	}
 	req.Query = strings.TrimSpace(req.Query)
+	incDirs := req.includeDirs()
+	excludes := req.excludeRules()
 	cfg := f.Config()
 	res := FindResult{}
-	if req.Query == "" && (req.Kind == "" || req.Kind == "all") && req.Dir == "" {
+	if req.Query == "" && (req.Kind == "" || req.Kind == "all") && len(incDirs) == 0 {
 		res.Engine, res.Note = findEngine(cfg)
 		return res
 	}
@@ -75,6 +189,23 @@ func (f *Files) Find(ctx context.Context, req FindRequest) FindResult {
 		if f.Indexing() {
 			note = "正在建立文件索引，结果可能不全，稍等再搜一次。" + note
 		}
+	}
+	// 统一兜底执行目录包含与排除校验，确保各引擎语义一致。
+	if len(incDirs) > 0 || len(excludes) > 0 {
+		filtered := make([]string, 0, len(paths))
+		for _, p := range paths {
+			if len(incDirs) > 0 && !inAnyDir(incDirs, p) {
+				continue
+			}
+			if isExcludedPath(p, excludes) {
+				continue
+			}
+			filtered = append(filtered, p)
+			if len(filtered) >= req.Limit {
+				break
+			}
+		}
+		paths = filtered
 	}
 	res.Engine, res.Note = engine, note
 	res.Truncated = len(paths) >= req.Limit
@@ -225,6 +356,12 @@ func globMatch(pattern, name string) bool {
 
 // inDir 报告 p 是不是在 dir 里面（不含 dir 自己）。
 func inDir(dir, p string) bool {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		d := strings.ToLower(filepath.Clean(dir))
+		fp := strings.ToLower(filepath.Clean(p))
+		rel, err := filepath.Rel(d, fp)
+		return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
 	rel, err := filepath.Rel(dir, p)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
@@ -235,6 +372,8 @@ func (f *Files) findIndex(req FindRequest, cfg *store.Config) []string {
 	f.mu.Lock()
 	index := f.index
 	f.mu.Unlock()
+	incDirs := req.includeDirs()
+	excludes := req.excludeRules()
 	tokens := queryTokens(req.Query)
 	var kindExts map[string]bool
 	for _, k := range FileKinds {
@@ -244,7 +383,10 @@ func (f *Files) findIndex(req FindRequest, cfg *store.Config) []string {
 	}
 	var out []string
 	for _, p := range index {
-		if req.Dir != "" && !inDir(req.Dir, p) {
+		if len(incDirs) > 0 && !inAnyDir(incDirs, p) {
+			continue
+		}
+		if isExcludedPath(p, excludes) {
 			continue
 		}
 		base := filepath.Base(p)

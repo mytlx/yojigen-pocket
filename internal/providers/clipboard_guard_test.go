@@ -20,13 +20,39 @@ func TestDetectSensitive(t *testing.T) {
 	if id, _, ok := DetectSensitive("您的验证码是 839201，5分钟内有效", all); !ok || id != "otp" {
 		t.Errorf("expected otp in context, got (%q, %v)", id, ok)
 	}
-	// 合法 Luhn 测试卡号
+	// 合法 Luhn 测试卡号（Visa / 银联 / Amex）
 	if id, _, ok := DetectSensitive("4532 0151 1283 0366", all); !ok || id != "bank_card" {
-		t.Errorf("expected bank_card, got (%q, %v)", id, ok)
+		t.Errorf("expected bank_card for Visa, got (%q, %v)", id, ok)
+	}
+	if id, _, ok := DetectSensitive("6222 0210 0148 3927 510", all); !ok || id != "bank_card" {
+		t.Errorf("expected bank_card for UnionPay 19-digit, got (%q, %v)", id, ok)
+	}
+	if id, _, ok := DetectSensitive("3782-822463-10005", all); !ok || id != "bank_card" {
+		t.Errorf("expected bank_card for Amex 15-digit, got (%q, %v)", id, ok)
 	}
 	// 非法 Luhn
 	if _, _, ok := DetectSensitive("4532 0151 1283 0367", all); ok {
 		t.Errorf("expected invalid Luhn not detected as bank_card")
+	}
+	// 常见误报场景：SAP 凭证号/含日期单号/超长数字截断/非卡组织前缀/带订单上下文/表格行/URL/低熵科目号
+	for _, nonCard := range []string{
+		"541034499320261226",                    // 18 位含日期，Mastercard 只能 16 位
+		"62202612260001234",                     // 含 20261226 日期且无银行卡上下文
+		"1002000000123456",                      // 1 开头非银行卡 BIN
+		"45320151128303661234",                  // 20 位超长编号，禁止截断子串
+		"订单号：4532015112830366",                // 明确是订单号
+		"凭证编号 6222021001483927510",             // 明确是凭证编号
+		"https://example.com/p/4532015112830366", // URL 路径数字
+		"6222020000000005",                      // 连续 6 个以上 0（低熵测试/科目号）
+		"1001\t4532015112830366\t凭证",           // 表格 TSV 粘贴
+	} {
+		if id, _, ok := DetectSensitive(nonCard, []string{"bank_card"}); ok {
+			t.Errorf("false positive bank_card for %q (rule=%q)", nonCard, id)
+		}
+	}
+	// 明确带「银行卡」上下文时，即使在多行文本中也能正确识别真实卡号
+	if id, _, ok := DetectSensitive("报销信息\n收款银行卡号：6222021001483927510\n开户行：工行", []string{"bank_card"}); !ok || id != "bank_card" {
+		t.Errorf("expected bank_card with explicit context, got (%q, %v)", id, ok)
 	}
 	// 合法校验位测试身份证号（11010519491231002X）
 	if id, _, ok := DetectSensitive("11010519491231002X", all); !ok || id != "id_card" {

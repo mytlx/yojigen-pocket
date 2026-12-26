@@ -32,10 +32,10 @@
 .cb-scroll {
   flex: 1;
   min-height: 0;
-  margin: 0 -6px;
-  padding: 0 6px 6px;
+  margin: 0 -8px;
+  padding: 4px 8px 10px;
   overflow-y: auto;
-  scroll-padding: 34px 0 8px;
+  scroll-padding: 36px 0 12px;
 }
 .cb-group + .cb-group {
   margin-top: 6px;
@@ -138,7 +138,7 @@
   gap: 10px;
 }
 
-/* --- 卡片 --- */
+/* --- 卡片（克制高级感交互：悬停精密磁吸微浮 + 顶部柔光高光边 + 缎面流光轻掠；按压阻尼微沉，零文字模糊、零夸张形变） --- */
 .cb-card {
   position: relative;
   display: flex;
@@ -147,23 +147,123 @@
   grid-row: span 2;
   min-width: 0;
   padding: 9px 11px 8px;
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--card);
-  box-shadow: inset 0 0 0 0.5px var(--line-strong), 0 1px 2px rgba(16, 24, 48, 0.05);
+  box-shadow: inset 0 0 0 0.5px var(--line-strong), 0 1px 2px rgba(16, 24, 48, 0.04);
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
-  transition: background var(--speed), box-shadow var(--speed);
-  /* 历史常有上千条：看不见的卡片不排版、不绘制，滚动才不掉帧 */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 136px;
+  overflow: hidden;
+  contain: layout style paint;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 180ms ease;
+}
+/* 缎面微光掠影：悬停时沿斜角一次性柔顺滑过并自然消隐，移出无反向回闪，纯 GPU 合成零重绘 */
+@keyframes cb-sheen {
+  0% {
+    opacity: 0;
+    transform: translate3d(-115%, 0, 0);
+  }
+  28% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(115%, 0, 0);
+  }
+}
+.cb-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.38) 48%,
+    transparent 72%
+  );
+  transform: translate3d(-115%, 0, 0);
+}
+:root[data-theme="dark"] .cb-card::before {
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.09) 48%,
+    transparent 72%
+  );
 }
 .cb-card:hover {
-  background: color-mix(in srgb, var(--card) 70%, var(--hover));
+  z-index: 2;
+  background: color-mix(in srgb, var(--card) 74%, var(--card-solid));
+  box-shadow:
+    inset 0 0 0 0.75px rgba(var(--accent-rgb), 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 10px 24px -10px rgba(16, 24, 48, 0.16),
+    0 2px 6px -1px rgba(16, 24, 48, 0.06);
+  transform: translate3d(0, -2px, 0);
+}
+.cb-card:hover::before {
+  animation: cb-sheen 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+:root[data-theme="dark"] .cb-card:hover {
+  box-shadow:
+    inset 0 0 0 0.75px rgba(var(--accent-rgb), 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 26px -10px rgba(0, 0, 0, 0.55),
+    0 2px 8px -2px rgba(0, 0, 0, 0.3);
+}
+.cb-card:active {
+  transform: translate3d(0, 0, 0) scale3d(0.988, 0.988, 1);
+  transition:
+    transform 80ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 80ms ease;
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--accent-rgb), 0.42),
+    0 1px 4px rgba(16, 24, 48, 0.08);
 }
 .cb-card.is-selected {
-  background: color-mix(in srgb, var(--card) 80%, rgba(var(--accent-rgb), 0.12));
-  box-shadow: inset 0 0 0 1.5px var(--accent), 0 2px 10px rgba(var(--accent-rgb), 0.16);
+  z-index: 1;
+  background: color-mix(in srgb, var(--card) 82%, rgba(var(--accent-rgb), 0.1));
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    0 4px 14px -4px rgba(var(--accent-rgb), 0.22);
+}
+.cb-card.is-selected:hover {
+  z-index: 3;
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 12px 26px -8px rgba(var(--accent-rgb), 0.26),
+    0 3px 8px -2px rgba(16, 24, 48, 0.08);
+}
+/* 拖拽主窗口边缘分离为独立窗口期间关闭卡片过渡与命中，确保 60/120fps 丝滑无掉帧 */
+.pk-panel.is-resizing .cb-card,
+.pk-panel.is-resizing .cb-card::before,
+.pk-panel.is-resizing .cb-img img {
+  transition: none !important;
+  animation: none !important;
+}
+.pk-panel.is-resizing .cb-scroll {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cb-card,
+  .cb-card::before,
+  .cb-card:hover,
+  .cb-card:active {
+    transition: background-color 120ms ease, box-shadow 120ms ease !important;
+    transform: none !important;
+  }
+  .cb-card::before {
+    display: none;
+  }
 }
 
 .cb-card-head {
@@ -272,21 +372,82 @@
   white-space: pre;
   tab-size: 2;
 }
+/* 图片卡片：零模糊滤镜纯渐变展台（彻底杜绝滚动与缩放时的 GPU 离屏模糊掉帧）；常规图满画幅铺满，超长/超宽图优雅居中 */
 .cb-img {
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background-color: var(--well);
-  /* 透明的地方显示成浅浅的棋盘格 */
-  background-image: linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%),
-    linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%);
-  background-position: 0 0, 6px 6px;
-  background-size: 12px 12px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: radial-gradient(
+    circle at 50% 35%,
+    color-mix(in srgb, var(--card-solid) 75%, var(--well)),
+    color-mix(in srgb, var(--well) 85%, transparent)
+  );
+  box-shadow: inset 0 0 0 0.5px var(--line);
 }
 .cb-img img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cb-img.is-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* 透明图在铺满模式下仍保持极淡细格底，不刺眼 */
+  background-image: linear-gradient(45deg, rgba(128, 128, 128, 0.07) 25%, transparent 25%, transparent 75%, rgba(128, 128, 128, 0.07) 75%),
+    linear-gradient(45deg, rgba(128, 128, 128, 0.07) 25%, transparent 25%, transparent 75%, rgba(128, 128, 128, 0.07) 75%);
+  background-position: 0 0, 5px 5px;
+  background-size: 10px 10px;
+}
+.cb-card:hover .cb-img.is-cover img {
+  transform: scale(1.022);
+}
+.cb-img.is-stage {
+  padding: 6px;
+}
+.cb-img.is-stage img {
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1), 0 0 0 0.5px var(--line-strong);
+  background-color: var(--card-solid);
+}
+.cb-img.is-small {
+  padding: 10px;
+}
+.cb-img.is-small img {
+  width: auto;
+  height: auto;
+  max-width: 72%;
+  max-height: 72%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.cb-img-tag {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 20, 30, 0.56);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.5;
+  pointer-events: none;
 }
 .cb-files {
   display: flex;
@@ -507,31 +668,109 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+.cb-peek-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 6px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--well);
+}
+.cb-zoom-pill,
+.cb-tone-pill {
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: 500 11px/22px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background var(--speed), color var(--speed);
+}
+.cb-zoom-pill:hover,
+.cb-tone-pill:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.cb-tone-pill {
+  border-left: 0.5px solid var(--line);
+  border-radius: 0 6px 6px 0;
+  margin-left: 2px;
+  padding-left: 8px;
+}
 .cb-peek-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
 }
+/* 适应窗口模式：flex 居中 + overflow:hidden，彻底杜绝 WebKit 大图出现多余滚动条与四面大片死白 */
 .cb-peek-card.is-image .cb-peek-body {
-  display: grid;
-  place-items: center;
-  padding: 12px;
-  background: var(--well);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 16px;
+  background: color-mix(in srgb, var(--well) 70%, var(--card-solid));
 }
-.cb-peek-body img {
+.cb-peek-card.is-image .cb-peek-body.tone-dark {
+  background: #14161c;
+}
+.cb-peek-card.is-image .cb-peek-body.tone-checker {
+  background-color: var(--well);
+  background-image: linear-gradient(45deg, rgba(128, 128, 128, 0.14) 25%, transparent 25%, transparent 75%, rgba(128, 128, 128, 0.14) 75%),
+    linear-gradient(45deg, rgba(128, 128, 128, 0.14) 25%, transparent 25%, transparent 75%, rgba(128, 128, 128, 0.14) 75%);
+  background-position: 0 0, 8px 8px;
+  background-size: 16px 16px;
+}
+.cb-peek-ambient {
+  position: absolute;
+  inset: -24px;
+  background-position: center;
+  background-size: cover;
+  filter: blur(42px) saturate(1.3);
+  opacity: 0.24;
+  transform: scale(1.12);
+  pointer-events: none;
+}
+:root[data-theme="dark"] .cb-peek-ambient {
+  opacity: 0.22;
+}
+.cb-peek-card.is-image .cb-peek-body img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18), 0 0 0 0.5px var(--line-strong);
+  background-color: transparent;
+  background-image: linear-gradient(45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%, transparent 75%, rgba(128, 128, 128, 0.08) 75%),
+    linear-gradient(45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%, transparent 75%, rgba(128, 128, 128, 0.08) 75%);
+  background-position: 0 0, 6px 6px;
+  background-size: 12px 12px;
   cursor: zoom-in;
 }
-/* 原始大小：比窗口大时从左上角开始，可以滚动；比窗口小时仍然居中。 */
+/* 原始大小 / 缩放模式：比窗口大时从左上角开始可平滑滚动；比窗口小时 margin:auto 自动居中 */
 .cb-peek-card.is-image .cb-peek-body.is-actual {
-  place-items: start;
+  overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
 }
-.cb-peek-body.is-actual img {
+.cb-peek-card.is-image .cb-peek-body.is-actual img {
+  flex: none;
   max-width: none;
   max-height: none;
   margin: auto;
+  border-radius: 4px;
   cursor: zoom-out;
 }
 .cb-peek-text {

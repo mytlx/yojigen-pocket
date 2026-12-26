@@ -100,10 +100,42 @@ func nativeFind(ctx context.Context, req FindRequest, cfg *store.Config) ([]stri
 			filter = append(filter, "ext:"+strings.Join(list, ";"))
 		}
 	}
+	incDirs := req.includeDirs()
+	excludes := req.excludeRules()
+	// 复用 ? 替换空格，避免在 Windows argv 中嵌套双引号 + 末尾反斜杠导致 CommandLineToArgvW 转义异常。
+	esPathToken := func(p string) string {
+		p = strings.ReplaceAll(p, "/", `\`)
+		return strings.Map(func(r rune) rune {
+			if r == ' ' || r == '\t' {
+				return '?'
+			}
+			return r
+		}, p)
+	}
 	run := func(extra ...string) ([]string, string, error) {
-		args := append([]string{"-n", strconv.Itoa(req.Limit)}, extra...)
-		if req.Dir != "" {
-			args = append(args, "-path", req.Dir)
+		limit := req.Limit
+		if len(excludes) > 0 {
+			limit = min(req.Limit*4, 2000)
+		}
+		args := append([]string{"-n", strconv.Itoa(limit)}, extra...)
+		if len(incDirs) == 1 {
+			args = append(args, "-path", incDirs[0])
+		} else if len(incDirs) > 1 {
+			var parts []string
+			for _, d := range incDirs {
+				p := strings.TrimRight(esPathToken(d), `\`) + `\`
+				parts = append(parts, "path:"+p+"*")
+			}
+			args = append(args, "<"+strings.Join(parts, "|")+">")
+		}
+		for _, ex := range excludes {
+			if filepath.IsAbs(ex) {
+				p := strings.TrimRight(esPathToken(ex), `\`) + `\`
+				args = append(args, "!path:"+p+"*")
+			} else {
+				p := strings.Trim(esPathToken(ex), `\`)
+				args = append(args, `!path:*\`+p+`\*`)
+			}
 		}
 		args = append(args, filter...)
 		args = append(args, everythingTerms(req.Query)...)
