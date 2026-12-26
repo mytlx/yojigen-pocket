@@ -8,27 +8,103 @@ import (
 func TestDetectSensitive(t *testing.T) {
 	all := []string{"api_key", "jwt", "otp", "bank_card", "id_card", "phone"}
 
-	if id, _, ok := DetectSensitive("sk-proj-1234567890abcdefghijklmnop", all); !ok || id != "api_key" {
-		t.Errorf("expected api_key, got (%q, %v)", id, ok)
+	// === 1. API Key / Token / 密钥 / 连接串 / 密码（拼接构造合成样例，避免触发仓库 Secret Scanning） ===
+	for _, sample := range []string{
+		"sk-proj-" + "1234567890abcdefghijklmnop",
+		"sk-ant-api03-" + "abcdefghijklmnopqrstuvwxyz0123456789",
+		"AIzaSy" + "DaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe",
+		"LTAI" + "5t9xYzAbCdEfGhIjKlMn",
+		"AKID" + "z8krbsJ5yKBZQpn74WFkmLPx3EXAMPLE",
+		"ASIA" + "IOSFODNN7EXAMPLE",
+		"glpat-" + "xYzAbCdEfGhIjKlMnOpQ",
+		"hf_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ123456",
+		"gsk_" + "1234567890abcdefghijklmnopqrstuv",
+		"sk_live_" + "51H7xYzAbCdEfGhIjKlMnOpQrStUv",
+		"npm_" + "1234567890abcdefghijklmnopqrstuvwxyz",
+		"-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\nabc\n-----END PGP PRIVATE KEY BLOCK-----",
+		"Authorization: Basic " + "dXNlcjpzZWNyZXRwYXNzMTIz",
+		"postgres://admin:" + "S3cr3tP@ss!@db.example.com:5432/app",
+		"redis://default:" + "MyRedisPass99@10.0.0.8:6379/0",
+		"OPENAI_API_KEY=" + "9f8e7d6c5b4a3210fedcba987654",
+		`{"client_secret": "` + `k9M2pQ7xL4vN8wR1tY6z"}`,
+		"阿里云密钥：" + "aB3dE5fG7hI9jK1lM3nO",
+		"登录密码：" + "Abc@2026!",
+		"WiFi密码 " + "88997766",
+		"DB_PASSWORD=" + "myStrongPass99",
+		"https://open.feishu.cn/open-apis/bot/v2/hook/" + "12345678-1234-1234-1234-1234567890ab",
+		"1234567890abcdef1234567890abcdef." + "AbCdEfGhIjKlMnOp", // 智谱 BigModel API Key
+		"Cookie: SESSDATA=" + "9f8e7d6c5b4a3210fedcba987654",
+	} {
+		if id, _, ok := DetectSensitive(sample, all); !ok || id != "api_key" {
+			t.Errorf("expected api_key for %q, got (%q, %v)", sample, id, ok)
+		}
 	}
-	if id, _, ok := DetectSensitive("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123", all); !ok || id != "jwt" {
-		t.Errorf("expected jwt, got (%q, %v)", id, ok)
+	// 非密钥/占位符/普通代码不应误报 api_key
+	for _, benign := range []string{
+		"password=your_password",
+		"api_key = placeholder",
+		"token = null",
+		"密码不能为空",
+		"password: req.Password",
+		"postgres://user:password@localhost:5432/demo",
+		"secret_name = production",
+	} {
+		if id, _, ok := DetectSensitive(benign, []string{"api_key"}); ok {
+			t.Errorf("false positive api_key for %q (rule=%q)", benign, id)
+		}
 	}
-	if id, _, ok := DetectSensitive("482910", all); !ok || id != "otp" {
-		t.Errorf("expected otp for 6 digits, got (%q, %v)", id, ok)
+
+	// === 2. JWT ===
+	for _, jwtSample := range []string{
+		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123",
+		"eyJhbGciOiJub25lIn0.eyJhIjoxfQ.", // 超短 payload {"a":1}
+	} {
+		if id, _, ok := DetectSensitive(jwtSample, all); !ok || id != "jwt" {
+			t.Errorf("expected jwt for %q, got (%q, %v)", jwtSample, id, ok)
+		}
 	}
-	if id, _, ok := DetectSensitive("您的验证码是 839201，5分钟内有效", all); !ok || id != "otp" {
-		t.Errorf("expected otp in context, got (%q, %v)", id, ok)
+
+	// === 3. 验证码 OTP ===
+	for _, otpSample := range []string{
+		"482910",
+		"482 910",
+		"G-482910",
+		"您的验证码是 839201，5分钟内有效",
+		"【支付宝】839201（登录验证码，请勿泄露）",
+		"482910 是您的微信登录验证码",
+		"Your GitHub verification code is: 839201",
+		"839201 is your Google verification code",
+		"【银行】本次动态密码为：7294，有效期10分钟",
+		"您的登录验证码：A3K9B2",
+	} {
+		if id, _, ok := DetectSensitive(otpSample, all); !ok || id != "otp" {
+			t.Errorf("expected otp for %q, got (%q, %v)", otpSample, id, ok)
+		}
 	}
-	// 合法 Luhn 测试卡号（Visa / 银联 / Amex）
-	if id, _, ok := DetectSensitive("4532 0151 1283 0366", all); !ok || id != "bank_card" {
-		t.Errorf("expected bank_card for Visa, got (%q, %v)", id, ok)
+	// 仅开启 jwt 时不命中 otp；普通年份/数字不误报 otp
+	if _, _, ok := DetectSensitive("482910", []string{"jwt"}); ok {
+		t.Errorf("should not detect otp when otp rule disabled")
 	}
-	if id, _, ok := DetectSensitive("6222 0210 0148 3927 510", all); !ok || id != "bank_card" {
-		t.Errorf("expected bank_card for UnionPay 19-digit, got (%q, %v)", id, ok)
+	if _, _, ok := DetectSensitive("2026年工作总结", []string{"otp"}); ok {
+		t.Errorf("should not detect year as otp")
 	}
-	if id, _, ok := DetectSensitive("3782-822463-10005", all); !ok || id != "bank_card" {
-		t.Errorf("expected bank_card for Amex 15-digit, got (%q, %v)", id, ok)
+	if _, _, ok := DetectSensitive("验证码有效期为 3600 秒", []string{"otp"}); ok {
+		t.Errorf("should not detect duration seconds as otp")
+	}
+
+	// === 4. 银行卡号（含不间断空格、国内老卡 BIN 与上下文放宽） ===
+	for _, card := range []string{
+		"4532 0151 1283 0366",
+		"4532\u00a00151\u00a01283\u00a00366", // 银行 App 复制的不间断空格
+		"6222 0210 0148 3927 510",
+		"3782-822463-10005",
+		"报销信息\n收款银行卡号：6222021001483927510\n开户行：工行",
+		"工资卡号：9400281946273819208", // 明确上下文下支持地方银行/非标老卡
+		"银行卡号：9558801001483927512", // 明确上下文下支持非 Luhn 老工行卡
+	} {
+		if id, _, ok := DetectSensitive(card, []string{"bank_card"}); !ok || id != "bank_card" {
+			t.Errorf("expected bank_card for %q, got (%q, %v)", card, id, ok)
+		}
 	}
 	// 非法 Luhn
 	if _, _, ok := DetectSensitive("4532 0151 1283 0367", all); ok {
@@ -50,20 +126,51 @@ func TestDetectSensitive(t *testing.T) {
 			t.Errorf("false positive bank_card for %q (rule=%q)", nonCard, id)
 		}
 	}
-	// 明确带「银行卡」上下文时，即使在多行文本中也能正确识别真实卡号
-	if id, _, ok := DetectSensitive("报销信息\n收款银行卡号：6222021001483927510\n开户行：工行", []string{"bank_card"}); !ok || id != "bank_card" {
-		t.Errorf("expected bank_card with explicit context, got (%q, %v)", id, ok)
+
+	// === 5. 身份证号（含紧贴中文、空格分段、全角 X、非法日期/省份过滤） ===
+	for _, idSample := range []string{
+		"11010519491231002X",
+		"身份证号11010519491231002x请核对",
+		"110105 19491231 002X",
+		"110105 1949 1231 002Ｘ",
+	} {
+		if id, _, ok := DetectSensitive(idSample, all); !ok || id != "id_card" {
+			t.Errorf("expected id_card for %q, got (%q, %v)", idSample, id, ok)
+		}
 	}
-	// 合法校验位测试身份证号（11010519491231002X）
-	if id, _, ok := DetectSensitive("11010519491231002X", all); !ok || id != "id_card" {
-		t.Errorf("expected id_card, got (%q, %v)", id, ok)
+	for _, badID := range []string{
+		"99010519491231002X", // 非法省份代码 99
+		"110105199002300028", // 2 月 30 日不存在
+	} {
+		if id, _, ok := DetectSensitive(badID, []string{"id_card"}); ok {
+			t.Errorf("false positive id_card for %q (rule=%q)", badID, id)
+		}
 	}
-	if id, _, ok := DetectSensitive("13812345678", all); !ok || id != "phone" {
-		t.Errorf("expected phone, got (%q, %v)", id, ok)
+
+	// === 6. 手机号（含 +86、空格/横杠分隔、macOS 通讯录 BiDi 不可见字符） ===
+	for _, phoneSample := range []string{
+		"13812345678",
+		"138 1234 5678",
+		"138-1234-5678",
+		"+86 138 1234 5678",
+		"+8613812345678",
+		"0086-138-1234-5678",
+		"\u202d138\u00a01234\u00a05678\u202c", // Apple 通讯录复制带 BiDi + NBSP
+		"１３８１２３４５６７８",                     // 全角数字手机号
+		"请联系我13812345678谢谢",
+	} {
+		if id, _, ok := DetectSensitive(phoneSample, all); !ok || id != "phone" {
+			t.Errorf("expected phone for %q, got (%q, %v)", phoneSample, id, ok)
+		}
 	}
-	// 仅开启 jwt 时不命中 otp
-	if _, _, ok := DetectSensitive("482910", []string{"jwt"}); ok {
-		t.Errorf("should not detect otp when otp rule disabled")
+	for _, nonPhone := range []string{
+		"https://example.com/u/13812345678",
+		"a13812345678b",
+		"138123456789",
+	} {
+		if id, _, ok := DetectSensitive(nonPhone, []string{"phone"}); ok {
+			t.Errorf("false positive phone for %q (rule=%q)", nonPhone, id)
+		}
 	}
 }
 
@@ -73,6 +180,9 @@ func TestMaskText(t *testing.T) {
 	}
 	if got := MaskText("13812345678"); got != "138••••5678" {
 		t.Errorf("phone mask = %q", got)
+	}
+	if got := MaskText("+86 138-1234-5678"); got != "138••••5678" {
+		t.Errorf("formatted phone mask = %q", got)
 	}
 	if got := MaskText("sk-proj-1234567890abcd"); got != "sk-p••••••abcd" {
 		t.Errorf("token mask = %q", got)
