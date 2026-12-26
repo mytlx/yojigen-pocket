@@ -184,11 +184,121 @@ func TestMaskText(t *testing.T) {
 	if got := MaskText("+86 138-1234-5678"); got != "138••••5678" {
 		t.Errorf("formatted phone mask = %q", got)
 	}
+	if got := MaskText("+852 9123 4567"); got != "+852 ••••4567" {
+		t.Errorf("HK phone mask = %q", got)
+	}
+	if got := MaskText("+1 (415) 555-0199"); got != "+1 ••••0199" {
+		t.Errorf("US phone mask = %q", got)
+	}
 	if got := MaskText("sk-proj-1234567890abcd"); got != "sk-p••••••abcd" {
 		t.Errorf("token mask = %q", got)
 	}
 	if got := MaskText("-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"); !strings.Contains(got, "已打码") {
 		t.Errorf("private key mask = %q", got)
+	}
+}
+
+func TestDetectSensitiveInternational(t *testing.T) {
+	all := []string{"api_key", "jwt", "otp", "bank_card", "id_card", "phone"}
+
+	// === 1. Diners Club 14 位 & 欧洲 IBAN ===
+	for _, sample := range []string{
+		"3056 930902 5904",
+		"30569309025904",
+		"DE89 3704 0044 0532 0130 00",
+		"GB29 NWBK 6016 1331 9268 19",
+		"FR76 3000 6000 0112 3456 7890 189",
+		"CH93 0076 2011 6238 5295 7",
+	} {
+		if id, _, ok := DetectSensitive(sample, all); !ok || id != "bank_card" {
+			t.Errorf("expected bank_card for %q, got (%q, %v)", sample, id, ok)
+		}
+	}
+	for _, bad := range []string{
+		"DE88 3704 0044 0532 0130 00", // IBAN 校验位错误
+		"DE89 3704 0044 0532 0130",    // IBAN 长度错误
+		"30569309025905",              // Diners Club 14 位 Luhn 错误
+	} {
+		if id, _, ok := DetectSensitive(bad, []string{"bank_card"}); ok {
+			t.Errorf("false positive bank_card for %q (rule=%q)", bad, id)
+		}
+	}
+
+	// === 2. 港澳台与欧美日韩新加身份证件 + 护照 ===
+	for _, sample := range []string{
+		"A123456(3)",                 // 香港 HKID 单字母
+		"AB123456(9)",                // 香港 HKID 双字母
+		"A123456789",                 // 台湾身份证
+		"1/234567/8",                 // 澳门 BIR 斜杠格式
+		"5123456(7)",                 // 澳门 BIR 括号格式
+		"澳门居民身份证：12345678",            // 澳门 BIR 带上下文
+		"123-45-6789",                // 美国 SSN
+		"SSN: 234 56 7890",           // 美国 SSN 带上下文
+		"JH 12 34 56 C",              // 英国 NINO（HMRC 合法前缀）
+		"AB123456A",                  // 英国 NINO 紧凑格式
+		"S1234567D",                  // 新加坡 NRIC S
+		"T1234567J",                  // 新加坡 NRIC T
+		"M1234567K",                  // 新加坡 FIN M（2022+）
+		"4829-1736-5045",             // 日本 My Number 4-4-4
+		"マイナンバー：482917365045",       // 日本 My Number 带上下文
+		"900101-1234568",             // 韩国 RRN（2020 前含校验位）
+		"210515-3123456",             // 韩国 RRN（2020 后新号）
+		"146-454-285",                // 加拿大 SIN
+		"护照号：E12345678",              // 中国护照
+		"Passport No: G54321987",     // 英文上下文护照
+		"P<CHNZHANG<<SAN<<<<<<<<<<<<<<<<<<<<<<<<<<<<<", // ICAO MRZ
+	} {
+		if id, _, ok := DetectSensitive(sample, []string{"id_card"}); !ok || id != "id_card" {
+			t.Errorf("expected id_card for %q, got (%q, %v)", sample, id, ok)
+		}
+	}
+	for _, bad := range []string{
+		"A123456(4)",          // HKID 校验位错
+		"A123456788",          // 台湾身份证校验位错
+		"000-12-3456",         // 非法美国 SSN 区段
+		"666-12-3456",         // 非法美国 SSN 666
+		"Order: 123-45-6789",  // 订单号上下文排除 SSN
+		"GB 12 34 56 A",       // 英国 NINO 禁用前缀 GB
+		"M1234567Z",           // 新加坡 FIN M 校验位错
+		"4829-1736-5046",      // 日本 My Number 校验位错
+		"046-454-286",         // 加拿大 SIN 0 开头非法
+		"900230-1234568",      // 韩国 RRN 非法日期 2 月 30 日
+	} {
+		if id, _, ok := DetectSensitive(bad, []string{"id_card"}); ok {
+			t.Errorf("false positive id_card for %q (rule=%q)", bad, id)
+		}
+	}
+
+	// === 3. 港澳台与国际区号手机号 ===
+	for _, sample := range []string{
+		"+852 9123 4567",
+		"+853 6612 3456",
+		"+886 912-345-678",
+		"0912-345-678",
+		"+1 (415) 555-0199",
+		"+1-650-253-0000",
+		"+44 7700 900077",
+		"+81 90-1234-5678",
+		"090-1234-5678",
+		"+82 10-1234-5678",
+		"010-1234-5678",
+		"+65 9123 4567",
+		"+49 151 23456789",
+		"+33 6 12 34 56 78",
+		"+61 412 345 678",
+	} {
+		if id, _, ok := DetectSensitive(sample, []string{"phone"}); !ok || id != "phone" {
+			t.Errorf("expected phone for %q, got (%q, %v)", sample, id, ok)
+		}
+	}
+	for _, bad := range []string{
+		"+1234",
+		"+999 1234 5678", // 非法国际区号
+		"https://example.com/+85291234567",
+	} {
+		if id, _, ok := DetectSensitive(bad, []string{"phone"}); ok {
+			t.Errorf("false positive phone for %q (rule=%q)", bad, id)
+		}
 	}
 }
 

@@ -23,8 +23,8 @@ var SensitiveRules = []SensitiveRule{
 	{ID: "api_key", Label: "密钥 / Token"},
 	{ID: "jwt", Label: "JWT 令牌"},
 	{ID: "otp", Label: "验证码"},
-	{ID: "bank_card", Label: "银行卡号"},
-	{ID: "id_card", Label: "身份证号"},
+	{ID: "bank_card", Label: "银行卡 / IBAN"},
+	{ID: "id_card", Label: "身份证 / 证件"},
 	{ID: "phone", Label: "手机号"},
 }
 
@@ -74,8 +74,8 @@ var (
 	reOTPBackward     = regexp.MustCompile(`((?:[Gg]-)?(?:\d{4,8}|\d{3}[ -]\d{3}))[^\d]{0,22}?` + otpKeywordExpr)
 	reOTPAlphaContext = regexp.MustCompile(`(?:验证码|校验码|动态码|确认码|登录码|(?i:verification\s+code|security\s+code|passcode))\s*(?:[:：=]|是|为|is)?\s*[【\["']?([A-Za-z0-9]{4,8})[】\]"']?(?:$|[^\dA-Za-z])`)
 
-	reBankCand     = regexp.MustCompile(`\d(?:[ -]?\d){14,18}`)
-	reBankPositive = regexp.MustCompile(`(?i)(?:银行卡|借记卡|储蓄卡|信用卡|工资卡|一类卡|二类卡|卡号|银联|bank\s*card|credit\s*card|debit\s*card|card\s*(?:no\.?|num(?:ber)?)|unionpay|visa|mastercard|amex)`)
+	reBankCand     = regexp.MustCompile(`\d(?:[ -]?\d){13,18}`)
+	reBankPositive = regexp.MustCompile(`(?i)(?:银行卡|借记卡|储蓄卡|信用卡|工资卡|一类卡|二类卡|卡号|银联|bank\s*card|credit\s*card|debit\s*card|card\s*(?:no\.?|num(?:ber)?)|unionpay|visa|mastercard|amex|diners|iban)`)
 	reBankNegative = regexp.MustCompile(`(?i)(?:订单|单号|运单|快递|物流|凭证|发票|税号|流水|交易号|商户号|批次|编号|编码|工单|合同|科目|资产|条码|物料|货号|车架|保单|imei|iccid|isbn|sku|sap|erp|order|invoice|voucher|tracking|waybill|trace|span|request|session|serial|doc(?:no|num)?|bill|ticket|txid|hash|uuid|guid|account_?id|user_?id|org_?id)`)
 	reEmbeddedDate = regexp.MustCompile(`20(?:1\d|2\d|3[0-5])(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])`)
 
@@ -169,11 +169,11 @@ func matchesSensitiveRule(id, text string) bool {
 	case "otp":
 		return containsOTP(text)
 	case "bank_card":
-		return containsSmartBankCard(text)
+		return containsSmartBankCard(text) || containsIBAN(text)
 	case "id_card":
-		return containsChineseID(text)
+		return containsChineseID(text) || containsInternationalID(text)
 	case "phone":
-		return containsChinesePhone(text)
+		return containsChinesePhone(text) || containsIntlPhoneGuarded(text)
 	}
 	return false
 }
@@ -493,7 +493,7 @@ func containsSmartBankCard(text string) bool {
 			if reEmbeddedDate.MatchString(raw) {
 				continue
 			}
-		} else if len(digits) < 15 || len(digits) > 19 {
+		} else if len(digits) < 14 || len(digits) > 19 {
 			continue
 		}
 		return true
@@ -546,14 +546,14 @@ func validBankFormat(raw string) bool {
 		}
 		lens[i] = len(p)
 	}
-	// 常见银行卡号分段模式：4-4-4-4 / 4-4-4-4-1..3 / 4-4-4-6..7 / 4-6-5 (Amex) / 6-4-4-4..5 / 6-10..13
+	// 常见银行卡号分段模式：4-4-4-4 / 4-4-4-4-1..3 / 4-4-4-6..7 / 4-6-5 (Amex) / 4-6-4 (Diners) / 6-4-4-4..5 / 6-10..13
 	if len(lens) == 4 && lens[0] == 4 && lens[1] == 4 && lens[2] == 4 && lens[3] >= 4 && lens[3] <= 7 {
 		return true
 	}
 	if len(lens) == 5 && lens[0] == 4 && lens[1] == 4 && lens[2] == 4 && lens[3] == 4 && lens[4] >= 1 && lens[4] <= 3 {
 		return true
 	}
-	if len(lens) == 3 && lens[0] == 4 && lens[1] == 6 && lens[2] == 5 {
+	if len(lens) == 3 && lens[0] == 4 && lens[1] == 6 && (lens[2] == 5 || lens[2] == 4) {
 		return true
 	}
 	if len(lens) == 2 && lens[0] == 6 && lens[1] >= 10 && lens[1] <= 13 {
@@ -568,10 +568,11 @@ func validBankFormat(raw string) bool {
 // validBankBINAndLength 按 ISO/IEC 7812 卡组织与国内主流商业银行 BIN 前缀及发卡长度精确校验。
 func validBankBINAndLength(d string) bool {
 	n := len(d)
-	if n < 15 || n > 19 {
+	if n < 14 || n > 19 {
 		return false
 	}
 	p2, _ := strconv.Atoi(d[:2])
+	p3 := d[:3]
 	p4, _ := strconv.Atoi(d[:4])
 	switch {
 	case strings.HasPrefix(d, "62"):
@@ -586,10 +587,13 @@ func validBankBINAndLength(d string) bool {
 	case p2 == 34 || p2 == 37:
 		// American Express：严格 15 位
 		return n == 15
+	case (p3 >= "300" && p3 <= "305") || p2 == 36 || p2 == 38 || p2 == 39:
+		// Diners Club：经典 14 位（部分 Discover 联名卡为 16–19 位）
+		return n == 14 || (n >= 16 && n <= 19)
 	case p4 >= 3528 && p4 <= 3589:
 		// JCB：16–19 位
 		return n >= 16 && n <= 19
-	case p4 == 6011 || p2 == 65 || (d[:3] >= "644" && d[:3] <= "649"):
+	case p4 == 6011 || p2 == 65 || (p3 >= "644" && p3 <= "649"):
 		// Discover：16–19 位
 		return n >= 16 && n <= 19
 	case p4 == 9551 || p4 == 9552 || p4 == 9553 || p4 == 9555 || p4 == 9556 || p4 == 9558 || p4 == 9559:
@@ -739,6 +743,16 @@ func MaskText(text string) string {
 		digits := stripDigits(m[1])
 		if len(digits) == 11 {
 			return digits[:3] + "••••" + digits[7:]
+		}
+	}
+	if reIntlPhoneOnly.MatchString(norm) {
+		digits := stripDigits(norm)
+		if len(digits) >= 8 {
+			prefix := "+"
+			if idx := strings.IndexAny(norm, " -("); idx > 1 && idx <= 5 {
+				prefix = norm[:idx] + " "
+			}
+			return prefix + "••••" + digits[len(digits)-4:]
 		}
 	}
 	r := []rune(t)

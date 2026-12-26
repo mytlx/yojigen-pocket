@@ -28,8 +28,8 @@ const maskRuleOptions = [
   { id: "api_key", label: "密钥 / Token" },
   { id: "jwt", label: "JWT 令牌" },
   { id: "otp", label: "验证码" },
-  { id: "bank_card", label: "银行卡号" },
-  { id: "id_card", label: "身份证号" },
+  { id: "bank_card", label: "银行卡 / IBAN" },
+  { id: "id_card", label: "身份证 / 证件" },
   { id: "phone", label: "手机号" },
 ];
 
