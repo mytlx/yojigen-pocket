@@ -1,4 +1,4 @@
-/** 框选用到的计算。坐标的单位都是画面的像素，左上角是 0,0。 */
+/** 框选与贴图用到的几何及色彩计算。坐标单位为画面像素，左上角是 0,0。 */
 
 export interface Rect {
   x: number;
@@ -12,6 +12,8 @@ export interface Size {
 }
 export type Handle = "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se";
 export const handles: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+export type ColorFormat = "hex" | "rgb" | "hsl";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
@@ -77,6 +79,41 @@ export function placeToolbar(r: Rect, bar: Size, screen: Size, gap = 8): { x: nu
   return { x, y: Math.max(gap, Math.min(r.y + r.h, screen.h) - bar.h - gap) };
 }
 
+/** 计算主工具条与二级属性栏的组合位置，确保两者都不超出屏幕边界且紧贴不遮挡。 */
+export function placeToolbarPair(
+  r: Rect,
+  bar: Size,
+  sub: Size | null,
+  screen: Size,
+  gap = 10,
+  subGap = 7,
+): { bar: { x: number; y: number }; sub: { x: number; y: number } | null } {
+  const totalH = sub ? bar.h + subGap + sub.h : bar.h;
+  const barX = clamp(r.x + r.w - bar.w, gap, Math.max(gap, screen.w - bar.w - gap));
+  const below = r.y + r.h + gap;
+  if (below + totalH <= screen.h) {
+    const subPos = sub
+      ? { x: clamp(barX, gap, Math.max(gap, screen.w - sub.w - gap)), y: below + bar.h + subGap }
+      : null;
+    return { bar: { x: barX, y: below }, sub: subPos };
+  }
+  const above = r.y - gap - bar.h;
+  if (above - (sub ? subGap + sub.h : 0) >= gap) {
+    const subPos = sub
+      ? { x: clamp(barX, gap, Math.max(gap, screen.w - sub.w - gap)), y: above - subGap - sub.h }
+      : null;
+    return { bar: { x: barX, y: above }, sub: subPos };
+  }
+  const insideY = Math.max(gap, Math.min(r.y + r.h, screen.h) - bar.h - gap);
+  const subPos = sub
+    ? {
+        x: clamp(barX, gap, Math.max(gap, screen.w - sub.w - gap)),
+        y: insideY - subGap - sub.h >= gap ? insideY - subGap - sub.h : Math.min(screen.h - sub.h - gap, insideY + bar.h + subGap),
+      }
+    : null;
+  return { bar: { x: barX, y: insideY }, sub: subPos };
+}
+
 /** 放大镜跟着鼠标，放在右下方，碰到屏幕边就换到另一侧。 */
 export function placeLens(x: number, y: number, lens: Size, screen: Size, gap = 18): { x: number; y: number } {
   return {
@@ -85,4 +122,67 @@ export function placeLens(x: number, y: number, lens: Size, screen: Size, gap = 
   };
 }
 
-export const hex = (r: number, g: number, b: number) => "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+export const hex = (r: number, g: number, b: number) =>
+  "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+
+export const rgbStr = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`;
+
+export function hslStr(r: number, g: number, b: number): string {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const d = max - min;
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (d > 0) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    switch (max) {
+      case rn:
+        h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+        break;
+      case gn:
+        h = ((bn - rn) / d + 2) * 60;
+        break;
+      default:
+        h = ((rn - gn) / d + 4) * 60;
+        break;
+    }
+  }
+  return `hsl(${Math.round(h)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
+}
+
+export function formatColor(r: number, g: number, b: number, format: ColorFormat): string {
+  if (format === "rgb") return rgbStr(r, g, b);
+  if (format === "hsl") return hslStr(r, g, b);
+  return hex(r, g, b);
+}
+
+export function nextColorFormat(format: ColorFormat): ColorFormat {
+  if (format === "hex") return "rgb";
+  if (format === "rgb") return "hsl";
+  return "hex";
+}
+
+/** 识别常见设计比例标签，用于在尺寸角标旁轻量提示。 */
+export function aspectRatioLabel(w: number, h: number): string {
+  if (w < 8 || h < 8) return "";
+  const ratio = w / h;
+  const common: [number, string][] = [
+    [1, "1:1"],
+    [16 / 9, "16:9"],
+    [9 / 16, "9:16"],
+    [16 / 10, "16:10"],
+    [4 / 3, "4:3"],
+    [3 / 4, "3:4"],
+    [3 / 2, "3:2"],
+    [2 / 3, "2:3"],
+    [21 / 9, "21:9"],
+  ];
+  for (const [target, label] of common) {
+    if (Math.abs(ratio - target) / target <= 0.015) return label;
+  }
+  return "";
+}

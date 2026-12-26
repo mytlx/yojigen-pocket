@@ -46,6 +46,7 @@ func main() {
 	mygo.Bind(&Hosts{a: a})
 	mygo.Bind(&OCR{a: a})
 	mygo.Bind(&Screenshot{a: a})
+	mygo.Bind(&PinShot{a: a})
 	mygo.Bind(&Library{a: a})
 	mygo.Bind(&DevTools{a: a})
 	mygo.Bind(&FileTypes{a: a})

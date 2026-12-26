@@ -465,9 +465,35 @@ func (a *App) featureCommands() []*providers.FeatureCommand {
 		{ID: "ocr-translate", Feature: "ocr", Title: "截图识别并翻译", Icon: "svg:languages", Category: "效率工具", Desc: "识别后带着文字打开翻译",
 			Keywords: []string{"ocrt", "jtfy", "截图翻译"},
 			Run:      a.captureCommand(shotTranslate)},
-		{ID: "screenshot", Feature: "ocr", Title: "截图到剪贴板", Icon: "svg:crop", Category: "效率工具", Desc: "框选屏幕区域，复制图片，也可以保存、识别文字或翻译",
+		{ID: "screenshot", Feature: "ocr", Title: "截图到剪贴板", Icon: "svg:crop", Category: "效率工具", Desc: "框选屏幕区域，支持标注、马赛克、贴图、复制、保存与识别文字",
 			Keywords: []string{"jp", "jieping", "snip", "capture", "截屏", "屏幕截图"},
 			Run:      a.captureCommand(shotCopy)},
+		{ID: "screenshot-pin", Feature: "ocr", Title: "截图并贴图", Icon: "svg:pin", Category: "效率工具", Desc: "框选屏幕区域并直接钉在屏幕上悬浮置顶（Snipaste 贴图）",
+			Keywords: []string{"tie", "tietu", "snipaste", "pinshot", "贴图", "截图贴图", "屏幕贴图"},
+			Run:      a.captureCommand(shotPin)},
+		{ID: "pin-clipboard", Feature: "ocr", Title: "贴图剪贴板", Icon: "svg:pin", Category: "效率工具", Desc: "将剪贴板里的图片或文字立刻悬浮贴在屏幕上",
+			Keywords: []string{"tie", "tietu", "pinclip", "f3", "剪贴板贴图", "贴图"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				if err := a.pinFromClipboard(); err != nil {
+					a.host.Notify("无法贴图", err.Error())
+				}
+				return nil
+			}},
+		{ID: "pin-toggle", Feature: "ocr", Title: "隐藏/显示全部贴图", Icon: "svg:eye-off", Category: "效率工具", Desc: "一键收起或恢复屏幕上所有的悬浮贴图",
+			Keywords: []string{"pinhide", "贴图隐藏", "贴图显示"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.pinShots.toggleAllVisible()
+				return nil
+			}},
+		{ID: "pin-clear", Feature: "ocr", Title: "关闭全部贴图", Icon: "svg:trash", Category: "效率工具", Desc: "关闭屏幕上全部悬浮贴图窗口",
+			Keywords: []string{"pinclear", "清空贴图", "关闭贴图"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.pinShots.closeAll()
+				return nil
+			}},
 		{ID: "reader-stealth", Feature: "reader", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
 			Keywords: []string{"mymo", "stealth", "小窗"},
 			Run: func(_ context.Context, r *core.Run) error {
@@ -505,6 +531,20 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) { a.setHotkeysOff(it.Checked) }},
 		{Label: "暂停剪贴板记录", Type: mygo.MenuItemCheckbox, Checked: a.config.Get().Clipboard.Paused,
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) { _ = a.setClipboardPaused(it.Checked) }},
+	}
+	if a.pinShots != nil && a.pinShots.count() > 0 {
+		n := a.pinShots.count()
+		pinSub := []*mygo.MenuItem{
+			{Label: "隐藏/显示全部贴图", Click: func(*mygo.MenuItem, *mygo.Window) { a.pinShots.toggleAllVisible() }},
+		}
+		if a.pinShots.hasClickThrough() {
+			pinSub = append(pinSub, &mygo.MenuItem{Label: "取消全部鼠标穿透", Click: func(*mygo.MenuItem, *mygo.Window) { a.pinShots.resetClickThrough() }})
+		}
+		pinSub = append(pinSub,
+			mygo.Separator(),
+			&mygo.MenuItem{Label: "关闭全部贴图", Click: func(*mygo.MenuItem, *mygo.Window) { a.pinShots.closeAll() }},
+		)
+		items = append(items, &mygo.MenuItem{Label: fmt.Sprintf("屏幕贴图（%d）", n), Submenu: pinSub})
 	}
 	if len(list) > 0 {
 		var sub []*mygo.MenuItem

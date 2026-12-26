@@ -101,6 +101,7 @@ type App struct {
 	dragMu     sync.Mutex
 	dragOrigin map[int]mygo.Point
 	shooter    *shooter
+	pinShots   *pinManager
 	// 正在拖主窗口的边缘调整大小：期间的位置不算用户挪动了主窗口。
 	resizing     atomic.Bool
 	resizeOrigin mygo.Rectangle // 由 dragMu 保护
@@ -154,6 +155,7 @@ func (a *App) ready() {
 	a.detached = map[int]*detachedWindow{}
 	a.dragOrigin = map[int]mygo.Point{}
 	a.shooter = newShooter(a)
+	a.pinShots = newPinManager(a)
 	a.loadState()
 	a.library = reader.Open(filepath.Join(a.paths.Data, "reader"))
 	a.openDict()

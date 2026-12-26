@@ -877,6 +877,28 @@ export interface PinConfig {
   exclude: string[];
 }
 
+/** PinShotInfo 是贴图窗口启动时读取的完整描述。 */
+export interface PinShotInfo {
+  id: string;
+  /** "image" | "text" */
+  kind: string;
+  url?: string;
+  text?: string;
+  width: number;
+  height: number;
+  scale: number;
+  opacity: number;
+  shadow: boolean;
+  allSpaces: boolean;
+  clickThrough: boolean;
+  platform: string;
+}
+
+/** PinShotPatch 通知贴图窗口后端修改了某个状态（例如从托盘取消鼠标穿透）。 */
+export interface PinShotPatch {
+  clickThrough?: boolean;
+}
+
 /** PinState 是页面打开时需要的全部内容。 */
 export interface PinState {
   config: PinConfig;
@@ -1654,14 +1676,60 @@ export const Screenshot = {
   cancel: bind<[string], void>("Screenshot.Cancel", (token: string) => [token]),
   /** Claim 在用户开始框选时调用：其他显示器上选好的作废。 */
   claim: bind<[], void>("Screenshot.Claim", () => []),
-  /** Finish 用选好的区域完成截图。保存时先问存在哪：不想存了就回到框选界面，选好的还在。 */
+  /** Finish 用选好的区域完成截图（未绘制标注时走零编码开销原图裁剪）。保存时先问存在哪：不想存了就回到框选界面，选好的还在。 */
   finish: bind<[string, string, number, number, number, number], void>("Screenshot.Finish", (token: string, action: string, x: number, y: number, width: number, height: number) => [token, action, x, y, width, height]),
+  /** FinishAnnotated 用带标注的合成 PNG 完成截图（复制、保存、贴图、识别文字、翻译均包含全部标注）。 */
+  finishAnnotated: bind<[string, string, string, number, number, number, number], void>("Screenshot.FinishAnnotated", (token: string, action: string, pngDataURL: string, x: number, y: number, width: number, height: number) => [token, action, pngDataURL, x, y, width, height]),
   /** Hidden 在页面变回透明以后调用，这时才收起窗口。 */
   hidden: bind<[], void>("Screenshot.Hidden", () => []),
   /** Info 返回调用它的窗口现在要显示什么；没有在截图时返回空。 */
   info: bind<[], ShotInfo | null>("Screenshot.Info", () => []),
   /** Ready 在页面画好画面以后调用，这时才显示窗口。 */
   ready: bind<[string], void>("Screenshot.Ready", (token: string) => [token]),
+} as const;
+
+/** PinShot 是屏幕贴图前端调用的 Go 服务。 */
+export const PinShot = {
+  /** Bounds 返回当前贴图窗口的屏幕坐标与逻辑宽高 [x, y, w, h]。 */
+  bounds: bind<[], number[]>("PinShot.Bounds", () => []),
+  /** Close 关闭当前贴图窗口。 */
+  close: bind<[], void>("PinShot.Close", () => []),
+  /** CloseAll 关闭全部贴图窗口。 */
+  closeAll: bind<[], void>("PinShot.CloseAll", () => []),
+  /** Copy 复制当前贴图（若传入 pngDataURL 则复制编辑后的图像；文字贴图未传则复制原文字）。 */
+  copy: bind<[string], void>("PinShot.Copy", (pngDataURL: string) => [pngDataURL]),
+  /** DragMove 移动贴图窗口到原点 + 偏移量。 */
+  dragMove: bind<[number, number], void>("PinShot.DragMove", (dx: number, dy: number) => [dx, dy]),
+  /** DragStart 记录贴图窗口开始拖动时的原点。 */
+  dragStart: bind<[], void>("PinShot.DragStart", () => []),
+  /** Info 返回当前贴图窗口的元数据。 */
+  info: bind<[], PinShotInfo | null>("PinShot.Info", () => []),
+  /** OCR 将当前贴图发送到 Pocket 文字识别页。 */
+  ocr: bind<[string], void>("PinShot.OCR", (pngDataURL: string) => [pngDataURL]),
+  /** PinClip 根据剪贴板历史条目 ID 直接贴图到屏幕（支持图片和文字）。 */
+  pinClip: bind<[string], void>("PinShot.PinClip", (id: string) => [id]),
+  /** PinFile 将指定本地图片文件贴图到屏幕（剪贴板历史右键/预览一键贴图）。 */
+  pinFile: bind<[string], void>("PinShot.PinFile", (path: string) => [path]),
+  /** PinFromClipboard 将当前系统剪贴板中的图片或文字直接贴图到屏幕（类似 Snipaste F3）。 */
+  pinFromClipboard: bind<[], void>("PinShot.PinFromClipboard", () => []),
+  /** ResetClickThrough 取消全部贴图的鼠标穿透。 */
+  resetClickThrough: bind<[], void>("PinShot.ResetClickThrough", () => []),
+  /** Save 弹出保存对话框将贴图导出为 PNG。 */
+  save: bind<[string], boolean>("PinShot.Save", (pngDataURL: string) => [pngDataURL]),
+  /** SetAllSpaces 开关跨虚拟桌面/工作区跟随。 */
+  setAllSpaces: bind<[boolean], void>("PinShot.SetAllSpaces", (on: boolean) => [on]),
+  /** SetBounds 原子设置贴图窗口位置和大小（用于滚轮缩放、旋转、缩略图切换、方向键微调）。 */
+  setBounds: bind<[number, number, number, number], void>("PinShot.SetBounds", (x: number, y: number, width: number, height: number) => [x, y, width, height]),
+  /** SetClickThrough 开启/关闭鼠标穿透；开启后可通过托盘菜单或命令恢复。 */
+  setClickThrough: bind<[boolean], void>("PinShot.SetClickThrough", (on: boolean) => [on]),
+  /** SetOpacity 设置贴图窗口透明度（0.15–1.0）。 */
+  setOpacity: bind<[number], number>("PinShot.SetOpacity", (opacity: number) => [opacity]),
+  /** SetShadow 开关原生窗口阴影。 */
+  setShadow: bind<[boolean], void>("PinShot.SetShadow", (on: boolean) => [on]),
+  /** ToggleAllVisible 隐藏或显示全部贴图窗口。 */
+  toggleAllVisible: bind<[], void>("PinShot.ToggleAllVisible", () => []),
+  /** UpdateImage 将贴图窗口中旋转/翻转/标注后的新 PNG 回写到后端存储。 */
+  updateImage: bind<[string], string>("PinShot.UpdateImage", (pngDataURL: string) => [pngDataURL]),
 } as const;
 
 /** Library 是摸鱼阅读的书库。 */
@@ -1981,6 +2049,8 @@ export const events = {
   shotClaimed: event<{}>("shot:claimed"),
   /** HostsChanged 在 hosts 的方案、勾选或文件变化时发出。 */
   hostsChanged: event<State>("hosts:changed"),
+  /** PinShotStateChanged 后端向贴图窗口推送状态变化。 */
+  pinshotState: event<PinShotPatch>("pinshot:state"),
   /** AutoChanged 在连点器或宏的运行状态变化时发送。 */
   autoStatus: event<AutoStatus>("auto:status"),
   /** PinChanged 在置顶的窗口有增减时发送，带着现在的列表。 */

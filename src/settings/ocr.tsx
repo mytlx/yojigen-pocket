@@ -21,7 +21,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
   }, []);
 
   const engine = config.ocr.engine as "system" | "claude" | "openai";
-  const builtin = config.ocr.capture ? config.ocr.capture === "builtin" : info.platform === "windows";
+  const builtin = config.ocr.capture !== "system";
   const t = config.translate;
   const setTranslate = (fn: (x: typeof t) => void) => update((c) => fn(c.translate));
 
@@ -62,7 +62,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
           label="截图方式"
           description={
             builtin
-              ? "自带的：画面先定住，自动认出窗口，选好还能微调，有放大镜和颜色，也能直接复制、保存、翻译"
+              ? "自带的（Snipaste 风格）：画面定住、自动吸附窗口、9 倍像素放大镜取色、支持矩形/箭头/画笔/荧光笔/马赛克/文字/序号标注，以及一键贴图到屏幕、复制、保存、识别文字与翻译"
               : info.platform === "windows"
                 ? "系统的：打开 Windows 的截图工具，截完自动拿回来识别"
                 : "系统的：macOS 自带的框选，按空格选整个窗口，松开鼠标就完成"

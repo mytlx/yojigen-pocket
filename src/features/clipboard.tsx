@@ -19,6 +19,7 @@ import {
   Minimize2,
   Palette,
   PauseCircle,
+  Pin,
   PlayCircle,
   Save,
   ScanText,
@@ -34,7 +35,7 @@ import {
   ZoomOut,
   type LucideIcon,
 } from "lucide-preact";
-import { Clips, Launcher, events, type ClipView } from "../mygo";
+import { Clips, Launcher, PinShot, events, type ClipView } from "../mygo";
 import { menuOpen, showMenuAt, type MenuEntry } from "../shared/menu";
 import { Btn, Empty, Seg, useDebounced } from "./ui";
 import { appName, colorOf, dayLabel, groupClips, imageRows, linkOf, lookLabels, lookOf, metaOf, moveInGrid, parseTimeQuery, shortcutLabel, type Look } from "./clipboard/kinds";
@@ -1061,6 +1062,22 @@ function Peek(props: {
           {it.kind === "text" && (
             <Btn small ghost icon title={it.masked ? "取消打码" : "设为打码"} on={it.masked} onClick={props.onToggleMask}>
               {it.masked ? <Eye size={14} /> : <EyeOff size={14} />}
+            </Btn>
+          )}
+          {(it.kind === "image" || (it.kind === "text" && !it.masked)) && (
+            <Btn
+              small
+              ghost
+              icon
+              title="贴图到屏幕（Snipaste 悬浮置顶）"
+              onClick={() =>
+                void PinShot.pinClip(it.id).then(
+                  () => ctx.toast("已贴图到屏幕"),
+                  (e: Error) => ctx.toast(e.message, true),
+                )
+              }
+            >
+              <Pin size={14} />
             </Btn>
           )}
           <Btn small ghost icon title={it.favorite ? "取消收藏" : "收藏"} on={it.favorite} onClick={props.onFavorite}>

@@ -31,12 +31,17 @@ const (
 	shotTranslate = "translate" // 识别文字，打开翻译
 	shotCopy      = "copy"      // 复制图片
 	shotSave      = "save"      // 存成文件，在框选界面里就做完了
+	shotPin       = "pin"       // 贴图到屏幕（Snipaste 悬浮置顶）
 )
 
 // Shot 是截好的图。Path 为空表示用户取消了。
 type Shot struct {
 	Path   string
 	Action string
+	Bounds mygo.Rectangle
+	Scale  float64
+	Width  int
+	Height int
 }
 
 // --- 框选界面 ---
@@ -63,8 +68,13 @@ type shotView struct {
 }
 
 type shotPick struct {
-	img    *image.NRGBA // 为空表示取消了
-	action string
+	img      *image.NRGBA // 未标注时直接从原帧裁剪
+	pngBytes []byte       // 带标注时由前端高分画布导出
+	width    int
+	height   int
+	scale    float64
+	bounds   mygo.Rectangle
+	action   string
 }
 
 // shooter 管着框选窗口和正在进行的截图。
@@ -357,7 +367,7 @@ func (s *Screenshot) Claim(ctx context.Context) {
 	}
 }
 
-// Finish 用选好的区域完成截图。保存时先问存在哪：不想存了就回到框选界面，选好的还在。
+// Finish 用选好的区域完成截图（未绘制标注时走零编码开销原图裁剪）。保存时先问存在哪：不想存了就回到框选界面，选好的还在。
 func (s *Screenshot) Finish(ctx context.Context, token, action string, x, y, width, height int) error {
 	session, v := s.a.shooter.view(mygo.CallerWindow(ctx))
 	if v == nil || session.token != token {
@@ -367,10 +377,67 @@ func (s *Screenshot) Finish(ctx context.Context, token, action string, x, y, wid
 	if img == nil {
 		return errors.New("选的区域是空的")
 	}
+	bounds, scale := shotLogicalBounds(v, x, y, width, height)
 	if action != shotSave {
-		s.a.shooter.finish(token, shotPick{img: img, action: action})
+		s.a.shooter.finish(token, shotPick{
+			img:    img,
+			width:  img.Bounds().Dx(),
+			height: img.Bounds().Dy(),
+			scale:  scale,
+			bounds: bounds,
+			action: action,
+		})
 		return nil
 	}
+	return s.saveWithDialog(session, v, func(dst string) error { return writeShot(dst, img) })
+}
+
+// FinishAnnotated 用带标注的合成 PNG 完成截图（复制、保存、贴图、识别文字、翻译均包含全部标注）。
+func (s *Screenshot) FinishAnnotated(ctx context.Context, token, action, pngDataURL string, x, y, width, height int) error {
+	session, v := s.a.shooter.view(mygo.CallerWindow(ctx))
+	if v == nil || session.token != token {
+		return nil
+	}
+	raw, imgW, imgH, err := decodePNGDataURL(pngDataURL)
+	if err != nil {
+		return err
+	}
+	bounds, scale := shotLogicalBounds(v, x, y, width, height)
+	if action != shotSave {
+		s.a.shooter.finish(token, shotPick{
+			pngBytes: raw,
+			width:    imgW,
+			height:   imgH,
+			scale:    scale,
+			bounds:   bounds,
+			action:   action,
+		})
+		return nil
+	}
+	return s.saveWithDialog(session, v, func(dst string) error { return os.WriteFile(dst, raw, 0o600) })
+}
+
+func shotLogicalBounds(v *shotView, x, y, width, height int) (mygo.Rectangle, float64) {
+	if v == nil || v.display.Bounds.Width <= 0 || v.display.Bounds.Height <= 0 || v.frame.Width <= 0 || v.frame.Height <= 0 {
+		return mygo.Rectangle{}, 1
+	}
+	kx := float64(v.display.Bounds.Width) / float64(v.frame.Width)
+	ky := float64(v.display.Bounds.Height) / float64(v.frame.Height)
+	scale := float64(v.frame.Width) / float64(v.display.Bounds.Width)
+	if scale <= 0 {
+		scale = 1
+	}
+	lw := max(48, int(float64(width)*kx+0.5))
+	lh := max(48, int(float64(height)*ky+0.5))
+	return mygo.Rectangle{
+		X:      v.display.Bounds.X + int(float64(x)*kx+0.5),
+		Y:      v.display.Bounds.Y + int(float64(y)*ky+0.5),
+		Width:  lw,
+		Height: lh,
+	}, scale
+}
+
+func (s *Screenshot) saveWithDialog(session *shotSession, v *shotView, writer func(dst string) error) error {
 	mygo.GlobalShortcut.Unregister(shotEscape) // 对话框里的 Esc 是关对话框
 	dir, _ := mygo.App.Path(mygo.PathPictures)
 	dst, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
@@ -378,13 +445,13 @@ func (s *Screenshot) Finish(ctx context.Context, token, action string, x, y, wid
 		Filters: []mygo.FileFilter{{Name: "PNG 图片", Extensions: []string{"png"}}},
 	})
 	if err == nil && dst != "" {
-		err = writeShot(dst, img)
+		err = writer(dst)
 	}
 	if err != nil || dst == "" {
 		s.a.shooter.watchEscape(session)
 		return err
 	}
-	s.a.shooter.finish(token, shotPick{})
+	s.a.shooter.finish(session.token, shotPick{})
 	return nil
 }
 
@@ -402,15 +469,9 @@ func (s *Screenshot) Cancel(token string) { s.a.shooter.finish(token, shotPick{}
 
 // --- 截图，以及截完以后 ---
 
-// builtinCapture 报告用不用自己的框选界面。没设置过时，Windows 用自己的，macOS 用系统的。
-func builtinCapture(setting, goos string) bool {
-	switch setting {
-	case "builtin":
-		return true
-	case "system":
-		return false
-	}
-	return goos == "windows"
+// builtinCapture 报告用不用内置截图与贴图界面。默认在所有平台启用自带 Snipaste 风格框选，仅当明确选择「系统的」时走系统截图。
+func builtinCapture(setting, _ string) bool {
+	return setting != "system"
 }
 
 // captureScreen 让用户框选屏幕上的一块，存成图片。action 是截完要做的事，用户可能在工具条上换成别的。
@@ -423,10 +484,23 @@ func (a *App) captureScreen(ctx context.Context, action string) (Shot, error) {
 	if builtinCapture(a.config.Get().OCR.Capture, runtime.GOOS) {
 		pick, err := a.shooter.run(ctx, action)
 		switch {
-		case err == nil && pick.img == nil:
+		case err == nil && pick.img == nil && len(pick.pngBytes) == 0:
 			return Shot{}, nil
 		case err == nil:
-			return Shot{Path: path, Action: pick.action}, writeShot(path, pick.img)
+			var werr error
+			if len(pick.pngBytes) > 0 {
+				werr = os.WriteFile(path, pick.pngBytes, 0o600)
+			} else {
+				werr = writeShot(path, pick.img)
+			}
+			return Shot{
+				Path:   path,
+				Action: pick.action,
+				Bounds: pick.bounds,
+				Scale:  pick.scale,
+				Width:  pick.width,
+				Height: pick.height,
+			}, werr
 		case errors.Is(err, errShotBusy):
 			return Shot{}, nil
 		}
@@ -498,6 +572,20 @@ func (a *App) useShot(shot Shot) {
 	case shotCopy:
 		if err := a.host.CopyImageFile(shot.Path); err != nil {
 			a.host.Notify("截图没有复制成功", err.Error())
+		}
+	case shotPin:
+		raw, err := os.ReadFile(shot.Path)
+		if err != nil {
+			a.host.Notify("贴图失败", err.Error())
+			return
+		}
+		pngBytes, w, h, err := ensurePNGBytes(raw)
+		if err != nil {
+			a.host.Notify("贴图失败", err.Error())
+			return
+		}
+		if _, err := a.pinShots.openImage(pngBytes, w, h, shot.Scale, shot.Bounds); err != nil {
+			a.host.Notify("贴图失败", err.Error())
 		}
 	case shotOCRCopy, shotTranslate:
 		res, err := a.recognize(context.Background(), shot.Path)

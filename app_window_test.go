@@ -33,8 +33,9 @@ func TestBuiltinCapture(t *testing.T) {
 		setting, goos string
 		want          bool
 	}{
-		{"", "windows", true}, {"", "darwin", false},
-		{"system", "windows", false}, {"builtin", "darwin", true},
+		{"", "windows", true}, {"", "darwin", true},
+		{"system", "windows", false}, {"system", "darwin", false},
+		{"builtin", "darwin", true},
 	} {
 		if got := builtinCapture(c.setting, c.goos); got != c.want {
 			t.Errorf("%q %s：%v", c.setting, c.goos, got)
