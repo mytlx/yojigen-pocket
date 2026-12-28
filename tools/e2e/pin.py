@@ -40,11 +40,11 @@ for _ in range(3):
 check('打开窗口置顶页', js('!!document.querySelector(".fx-pin .pin-form")'))
 check('不是 Windows 时说明只能看设置', 'Windows' in text_of('.fx-pin .fx-banner'))
 c=cfg()
-check('默认设置', c.get('hotkey')=='Ctrl+Win+T' and c.get('border') and c.get('thickness')==6 and c.get('opacity')==100 and c.get('color')=='', c)
+check('默认设置', c.get('hotkey')=='Ctrl+Win+T' and c.get('border') and c.get('thickness')==2 and c.get('opacity')==100 and c.get('color')=='', c)
 check('快捷键显示出来了', bool(js('(%s)?.querySelector(".st-hotkey")?.innerText.trim()' % row('快捷键'))))
 check('没有置顶的窗口时有说明', '还没有置顶的窗口' in text_of('.pin-side .pin-empty'))
 check('跟随系统强调色时预览用默认的蓝色', 'rgb(0, 120, 212)' in shadow(), shadow())
-check('预览默认是圆角', frame_style('borderRadius')=='14px', frame_style('borderRadius'))
+check('预览默认是圆角', frame_style('borderRadius')=='10px', frame_style('borderRadius'))
 
 # 颜色：换成自定义，点一个色块
 check('切到自定义颜色', click_text('.fx-pin .ui-seg button', '自定义'))

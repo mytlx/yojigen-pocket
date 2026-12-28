@@ -274,7 +274,7 @@ func TestPinConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := c.Pin; p.Hotkey != "Ctrl+Win+T" || !p.Border || !p.Rounded || !p.Sound || p.Thickness != 6 || p.Opacity != 100 || p.Color != "" || p.Exclude == nil {
+	if p := c.Pin; p.Hotkey != "Ctrl+Win+T" || !p.Border || !p.Rounded || !p.Sound || p.Thickness != DefaultPinThickness || p.Opacity != 100 || p.Color != "" || p.Exclude == nil {
 		t.Errorf("默认的置顶设置不对：%+v", p)
 	}
 	// 只写了一部分：其余保持默认；写坏的值拉回范围
@@ -290,7 +290,7 @@ func TestPinConfig(t *testing.T) {
 		t.Errorf("排除列表要去空白、去重：%q", p.Exclude)
 	}
 	c, _ = ParseConfig([]byte(`{"pin":{"color":"red","thickness":0}}`))
-	if c.Pin.Color != "" || c.Pin.Thickness != 6 {
+	if c.Pin.Color != "" || c.Pin.Thickness != DefaultPinThickness {
 		t.Errorf("不是 #rrggbb 的颜色改回跟随系统，粗细 0 回到默认：%+v", c.Pin)
 	}
 }

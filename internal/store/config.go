@@ -319,6 +319,9 @@ type ReaderConfig struct {
 	AutoPageSecs   int     `json:"autoPageSecs"`   // 自动翻页间隔，0 为关闭
 }
 
+// DefaultPinThickness 是窗口置顶边框的默认粗细（100% 缩放时的像素）。
+const DefaultPinThickness = 2
+
 // PinConfig 是窗口置顶（Windows）的设置：按快捷键把前台窗口固定在最上面，四周画一圈边框提示。
 type PinConfig struct {
 	Hotkey    string   `json:"hotkey"`    // 置顶/取消置顶前台窗口，空表示不用快捷键
@@ -484,7 +487,7 @@ func DefaultConfig() *Config {
 			BossKey: "Alt+Shift+M", FontSize: 17, LineHeight: 1.85, Theme: "auto",
 			StealthOpacity: 18, StealthLines: 2,
 		},
-		Pin: PinConfig{Hotkey: "Ctrl+Win+T", Border: true, Thickness: 6, Opacity: 100, Rounded: true, Sound: true, Exclude: []string{}},
+		Pin: PinConfig{Hotkey: "Ctrl+Win+T", Border: true, Thickness: DefaultPinThickness, Opacity: 100, Rounded: true, Sound: true, Exclude: []string{}},
 	}
 	c.addWebPresets(0)
 	return c
@@ -773,7 +776,7 @@ func (c *Config) Normalize() {
 // Normalize 把置顶设置里写坏的值拉回合理范围。
 func (p *PinConfig) Normalize() {
 	if p.Thickness <= 0 {
-		p.Thickness = 6
+		p.Thickness = DefaultPinThickness
 	}
 	p.Thickness = clamp(p.Thickness, 1, 40)
 	if p.Opacity <= 0 {

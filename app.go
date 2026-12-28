@@ -180,6 +180,7 @@ func (a *App) ready() {
 	a.startReminders()
 	a.ensureBlockWatch(cfg)
 	a.applyHotkeys(cfg)
+	a.applyPin(cfg)
 	a.watchHome(ctx)
 	mygo.Theme.OnUpdated(func() { ThemeChanged.Broadcast(mygo.Theme.IsDark()) })
 
