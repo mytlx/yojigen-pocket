@@ -521,11 +521,11 @@ func (e *Engine) rank(cfg *store.Config, req *Request, items []Item) []Item {
 }
 
 const (
-	homeSize     = 16 // 常用区最多展示 2 行（16 个）
+	homeSize     = 26 // 常用区供货上限（覆盖 1200px 最大宽度下的 2 行 × 13 列），前端按当前宽度截取 2 行
 	homePinLimit = 64 // 固定区独立名额上限（前端默认折叠为 1 行，可展开全部）
 )
 
-// home 生成首页：常用在前（默认 2 行 16 个），固定在后且拥有独立名额。
+// home 生成首页：常用在前，固定在后且拥有独立名额；具体展示几列几行由前端按窗口宽度决定。
 func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
 	var pins []Item

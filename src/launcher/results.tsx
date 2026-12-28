@@ -47,9 +47,10 @@ interface ListProps {
  * 选中块：一个独立的底块滑到选中的那一行，带回弹。
  * 换了一批结果（打字）时直接跳过去，只有上下移动选择时才滑动，免得打字时晃眼。
  */
-function useCursor(selected: number, items: Item[], container: preact.RefObject<HTMLElement>, selector: string, grid = false) {
+function useCursor(selected: number, items: Item[], container: preact.RefObject<HTMLElement>, selector: string, grid = false, layoutKey?: string | number) {
   const cursor = useRef<HTMLDivElement>(null);
   const lastItems = useRef(items);
+  const lastLayout = useRef(layoutKey);
   useLayoutEffect(() => {
     const el = cursor.current;
     const target = container.current?.querySelectorAll<HTMLElement>(selector)[selected];
@@ -57,8 +58,9 @@ function useCursor(selected: number, items: Item[], container: preact.RefObject<
       if (el) el.style.opacity = "0";
       return;
     }
-    const jump = lastItems.current !== items;
+    const jump = lastItems.current !== items || lastLayout.current !== layoutKey;
     lastItems.current = items;
+    lastLayout.current = layoutKey;
     el.classList.toggle("is-instant", jump);
     el.style.opacity = "1";
     el.style.height = `${target.offsetHeight}px`;
@@ -66,7 +68,7 @@ function useCursor(selected: number, items: Item[], container: preact.RefObject<
     el.style.transform = `translate(${grid ? target.offsetLeft : 0}px, ${target.offsetTop}px)`;
     if (jump) void el.offsetWidth; // 立即生效，再恢复过渡
     if (jump) requestAnimationFrame(() => el.classList.remove("is-instant"));
-  }, [selected, items]);
+  }, [selected, items, layoutKey]);
   return cursor;
 }
 
@@ -182,6 +184,8 @@ export function Home({
   totalPins,
   pinsExpanded,
   onTogglePins,
+  columns,
+  panelWidth,
   modHeld,
   indexLabel,
 }: ListProps & {
@@ -189,6 +193,8 @@ export function Home({
   totalPins?: number;
   pinsExpanded?: boolean;
   onTogglePins?: () => void;
+  columns?: number;
+  panelWidth?: number;
 }) {
   const grid = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<TileDrag | null>(null);
@@ -200,12 +206,14 @@ export function Home({
   const latest = useRef({ items, onReorder });
   latest.current = { items, onReorder };
   const shown = drag ? moveItem(items, drag.from, drag.to) : items;
-  const cursor = useCursor(selected, items, grid, ".pk-tile", true);
+  const cols = Math.max(1, columns ?? 8);
+  const cursor = useCursor(selected, items, grid, ".pk-tile", true, panelWidth);
   const pinStart = items.findIndex((it) => it.pinned);
   const hasPins = pinStart >= 0;
   const hasFrequent = pinStart !== 0 && items.length > 0;
   const pinnedCount = hasPins ? items.length - pinStart : 0;
-  const canTogglePins = Boolean(onTogglePins && totalPins && totalPins > 8);
+  const canTogglePins = Boolean(onTogglePins && totalPins && totalPins > cols);
+  const gridStyle = { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` };
 
   const tileEls = () => Array.from(grid.current?.querySelectorAll<HTMLElement>(".pk-tile") ?? []);
   const offsetOf = (d: TileDrag) => {
@@ -374,9 +382,8 @@ export function Home({
         if (!dragRef.current) onActions(i, { x: e.clientX, y: e.clientY });
       }}
     >
-      <Icon icon={item.icon} size={40} />
+      <Icon icon={item.icon} size={42} />
       <div class="pk-tile-title">{item.title}</div>
-      {item.pinned && <Pin class="pk-tile-pin" size={11} strokeWidth={2.2} />}
       {modHeld && !drag && i < 9 && (
         <span class="pk-tile-index">
           <kbd>{indexLabel}</kbd>
@@ -396,12 +403,7 @@ export function Home({
         {hasPins ? (
           <>
             {hasFrequent && (
-              <>
-                <div class="pk-home-head">
-                  <span class="pk-home-title">常用</span>
-                </div>
-                <div class="pk-home-grid">{shown.slice(0, pinStart).map((item, i) => renderTile(item, i))}</div>
-              </>
+              <div class="pk-home-grid" style={gridStyle}>{shown.slice(0, pinStart).map((item, i) => renderTile(item, i))}</div>
             )}
             <div class={`pk-home-head is-pinned${hasFrequent ? "" : " is-first"}`}>
               <span class="pk-home-title">已固定</span>
@@ -416,10 +418,10 @@ export function Home({
                 </button>
               )}
             </div>
-            <div class="pk-home-grid">{shown.slice(pinStart).map((item, idx) => renderTile(item, pinStart + idx))}</div>
+            <div class="pk-home-grid" style={gridStyle}>{shown.slice(pinStart).map((item, idx) => renderTile(item, pinStart + idx))}</div>
           </>
         ) : (
-          <div class="pk-home-grid">{shown.map((item, i) => renderTile(item, i))}</div>
+          <div class="pk-home-grid" style={gridStyle}>{shown.map((item, i) => renderTile(item, i))}</div>
         )}
       </div>
     </div>

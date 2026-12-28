@@ -1,5 +1,33 @@
 export type HomeDirection = "up" | "down" | "left" | "right";
 
+export const HOME_STAGE_PAD_X = 28; // .pk-home-stage 左右各 14px
+export const HOME_TILE_MIN_WIDTH = 86;
+export const HOME_GRID_GAP = 2;
+
+/** 按主窗口宽度动态计算首页列数，使每格保持在 86~97px 的方正比例区间。 */
+export function calcHomeColumns(panelWidth: number): number {
+  const width = Number.isFinite(panelWidth) && panelWidth > 0 ? panelWidth : 760;
+  const inner = Math.max(HOME_TILE_MIN_WIDTH, width - HOME_STAGE_PAD_X);
+  return Math.max(1, Math.floor((inner + HOME_GRID_GAP) / (HOME_TILE_MIN_WIDTH + HOME_GRID_GAP)));
+}
+
+/** 按动态列数截取首页可见条目：常用区最多 2 行，已固定区折叠时 1 行、展开时全部。 */
+export function sliceHomeItems<T extends { pinned?: boolean }>(
+  items: T[],
+  cols: number,
+  pinsExpanded: boolean,
+): { visible: T[]; totalPins: number } {
+  const width = Math.max(1, cols);
+  const pinStart = items.findIndex((it) => it.pinned);
+  if (pinStart < 0) {
+    return { visible: items.slice(0, width * 2), totalPins: 0 };
+  }
+  const frequent = items.slice(0, Math.min(pinStart, width * 2));
+  const allPins = items.slice(pinStart);
+  const pins = pinsExpanded ? allPins : allPins.slice(0, width);
+  return { visible: [...frequent, ...pins], totalPins: allPins.length };
+}
+
 /**
  * 首页方向键导航：把常用区与固定区各自按 cols 切成视觉行，
  * 上下移动时跨区保持列对齐并在目标行较短时夹紧到最后一列，左右环绕全部条目。

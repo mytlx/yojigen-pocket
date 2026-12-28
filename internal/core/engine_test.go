@@ -609,7 +609,7 @@ func TestEntranceMatchesPrefixesAndTitle(t *testing.T) {
 
 func TestHomeFrequentBeforePinnedAndIndependentQuota(t *testing.T) {
 	var names []string
-	for i := range 30 {
+	for i := range 40 {
 		names = append(names, fmt.Sprintf("app%02d", i))
 	}
 	apps := &fakeProvider{id: "apps", items: names}
@@ -617,8 +617,8 @@ func TestHomeFrequentBeforePinnedAndIndependentQuota(t *testing.T) {
 	// 先搜一遍让 fakeProvider 的条目进入引擎注册表（fakeProvider 未实现 Resolver）。
 	titles(e, t, QueryRequest{Text: "app"})
 
-	// 先记录 28 个常用项，无固定项时应最多展示 16 个（homeSize）。
-	for i := range 28 {
+	// 先记录 38 个常用项，无固定项时应最多展示 homeSize（26）个。
+	for i := range 38 {
 		id := "apps:" + names[i]
 		e.usage.Record("x", store.Entry{ID: id, Title: names[i], Source: "apps"})
 	}
@@ -633,10 +633,10 @@ func TestHomeFrequentBeforePinnedAndIndependentQuota(t *testing.T) {
 	}
 
 	// 再固定 10 个项（均在常用记录里，应去重只出现在固定区）：
-	// 常用区仍保留 16 个排在前面，固定区独立名额展示全部 10 个，共 26 个。
+	// 常用区仍保留 homeSize 个排在前面，固定区独立名额展示全部 10 个，共 homeSize+10 个。
 	for i := range 10 {
-		id := "apps:" + names[i+18]
-		e.usage.TogglePin(store.Entry{ID: id, Title: names[i+18], Source: "apps"})
+		id := "apps:" + names[i+28]
+		e.usage.TogglePin(store.Entry{ID: id, Title: names[i+28], Source: "apps"})
 	}
 	b = homeBatch(e, t)
 	if len(b.Items) != homeSize+10 {

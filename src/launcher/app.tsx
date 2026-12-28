@@ -9,7 +9,7 @@ import { applyAppearance, applyUserStyles, keyLabel } from "../shared/theme";
 import { ActionPanel } from "./actions";
 import { ResizeEdges } from "./edges";
 import { Results, Home } from "./results";
-import { moveHomeSelection } from "./homeNav";
+import { calcHomeColumns, moveHomeSelection, sliceHomeItems } from "./homeNav";
 import { resolveBatchSelection } from "./selection";
 import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
@@ -25,17 +25,6 @@ function measureTextWidth(text: string, font: string): number {
   measureCtx.font = font;
   return measureCtx.measureText(text).width;
 }
-
-/** 计算首页网格实际渲染出的列数（窄窗口下自动适配，避免方向键跳行错位）。 */
-function getHomeColumns(container: HTMLElement | null): number {
-  const grid = container?.querySelector<HTMLElement>(".pk-home-grid");
-  if (!grid) return HOME_COLUMNS;
-  const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
-  return cols > 0 ? cols : HOME_COLUMNS;
-}
-
-const HOME_COLUMNS = 8;
-const HOME_PIN_COLLAPSED = 8;
 
 function errorText(err: unknown) {
   return err instanceof Error ? err.message : String(err);
@@ -91,18 +80,29 @@ export function App() {
   const viewNonce = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
-  const items = batch.items;
-  const isHome = batch.mode === "home" && !scope;
-  const homePinStart = isHome ? items.findIndex((it) => it.pinned) : -1;
-  const homeTotalPins = homePinStart >= 0 ? items.length - homePinStart : 0;
-  const homeHasHiddenPins = isHome && homeTotalPins > HOME_PIN_COLLAPSED;
-  const displayItems = useMemo(
-    () => (homeHasHiddenPins && !pinsExpanded ? items.slice(0, homePinStart + HOME_PIN_COLLAPSED) : items),
-    [homeHasHiddenPins, homePinStart, items, pinsExpanded],
-  );
-  const current: Item | undefined = displayItems[selected];
   const keys = keyLabel(info?.platform ?? "darwin");
   const appearance = config?.config.appearance;
+  const panelWidth = appearance?.width ?? 760;
+  const homeCols = calcHomeColumns(panelWidth);
+
+  const items = batch.items;
+  const isHome = batch.mode === "home" && !scope;
+  const homeSlice = useMemo(
+    () => (isHome ? sliceHomeItems(items, homeCols, pinsExpanded) : { visible: items, totalPins: 0 }),
+    [homeCols, isHome, items, pinsExpanded],
+  );
+  const displayItems = homeSlice.visible;
+  const homeTotalPins = homeSlice.totalPins;
+  const current: Item | undefined = displayItems[selected];
+
+  // 实时调窄窗口导致可见条目变少时，防止选中索引越界。
+  useEffect(() => {
+    if (displayItems.length > 0 && selected >= displayItems.length) {
+      const next = displayItems.length - 1;
+      setSelected(next);
+      selectedId.current = displayItems[next]?.id ?? null;
+    }
+  }, [displayItems, selected]);
 
   // --- 查询 ---
   const runQuery = useCallback((queryText: string, queryScope: Scope | null, keepSelection = false) => {
@@ -382,27 +382,30 @@ export function App() {
   const togglePins = useCallback(() => {
     const next = !pinsExpanded;
     setPinsExpanded(next);
-    if (!next && homePinStart >= 0) {
-      const maxIndex = homePinStart + HOME_PIN_COLLAPSED - 1;
-      if (selected > maxIndex) {
+    if (!next) {
+      const collapsed = sliceHomeItems(items, homeCols, false).visible;
+      if (collapsed.length > 0 && selected >= collapsed.length) {
+        const maxIndex = collapsed.length - 1;
         setSelected(maxIndex);
-        selectedId.current = items[maxIndex]?.id ?? null;
+        selectedId.current = collapsed[maxIndex]?.id ?? null;
       }
     }
     input.current?.focus();
-  }, [homePinStart, items, pinsExpanded, selected]);
+  }, [homeCols, items, pinsExpanded, selected]);
 
-  // 首页拖动了固定的图标：先在页面上换好（保留折叠区外的固定项），再存下来。选中的跟着拖的那个走。
+  // 首页拖动了固定的图标：先在页面上换好（保留当前宽度未显示的常用项与折叠区外的固定项），再存下来。选中的跟着拖的那个走。
   const reorderPins = useCallback(
     (list: Item[], index: number) => {
+      const reorderedPins = list.filter((it) => it.pinned);
       setBatch((prev) => {
-        const shownIds = new Set(list.map((it) => it.id));
-        const rest = prev.items.filter((it) => it.pinned && !shownIds.has(it.id));
-        return { ...prev, items: [...list, ...rest] };
+        const allFreq = prev.items.filter((it) => !it.pinned);
+        const shownPinIds = new Set(reorderedPins.map((it) => it.id));
+        const hiddenPins = prev.items.filter((it) => it.pinned && !shownPinIds.has(it.id));
+        return { ...prev, items: [...allFreq, ...reorderedPins, ...hiddenPins] };
       });
       setSelected(index);
       selectedId.current = list[index]?.id ?? null;
-      Launcher.reorderPins(list.filter((it) => it.pinned).map((it) => it.id)).catch((err) => showToast(errorText(err), true));
+      Launcher.reorderPins(reorderedPins.map((it) => it.id)).catch((err) => showToast(errorText(err), true));
     },
     [showToast],
   );
@@ -622,24 +625,24 @@ export function App() {
         return;
       case "ArrowDown":
         e.preventDefault();
-        if (isHome) select(moveHomeSelection(displayItems, selected, "down", getHomeColumns(list.current)));
+        if (isHome) select(moveHomeSelection(displayItems, selected, "down", homeCols));
         else moveSelection(1);
         return;
       case "ArrowUp":
         e.preventDefault();
-        if (isHome) select(moveHomeSelection(displayItems, selected, "up", getHomeColumns(list.current)));
+        if (isHome) select(moveHomeSelection(displayItems, selected, "up", homeCols));
         else moveSelection(-1);
         return;
       case "ArrowRight":
         if (isHome) {
           e.preventDefault();
-          select(moveHomeSelection(displayItems, selected, "right", getHomeColumns(list.current)));
+          select(moveHomeSelection(displayItems, selected, "right", homeCols));
         }
         return;
       case "ArrowLeft":
         if (isHome) {
           e.preventDefault();
-          select(moveHomeSelection(displayItems, selected, "left", getHomeColumns(list.current)));
+          select(moveHomeSelection(displayItems, selected, "left", homeCols));
         }
         return;
       case "Enter":
@@ -937,6 +940,8 @@ export function App() {
             totalPins={homeTotalPins}
             pinsExpanded={pinsExpanded}
             onTogglePins={togglePins}
+            columns={homeCols}
+            panelWidth={panelWidth}
             modHeld={modHeld}
             indexLabel={keys.index}
           />
