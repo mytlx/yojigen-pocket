@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -603,5 +604,53 @@ func TestEntranceMatchesPrefixesAndTitle(t *testing.T) {
 	}
 	if it := query("端口"); it == nil || len(it.Highlights) == 0 {
 		t.Fatalf("\"端口\" 应命中 scope:ports 并高亮标题，得到 %+v", it)
+	}
+}
+
+func TestHomeFrequentBeforePinnedAndIndependentQuota(t *testing.T) {
+	var names []string
+	for i := range 30 {
+		names = append(names, fmt.Sprintf("app%02d", i))
+	}
+	apps := &fakeProvider{id: "apps", items: names}
+	e, _, _ := newEngine(t, apps)
+	// 先搜一遍让 fakeProvider 的条目进入引擎注册表（fakeProvider 未实现 Resolver）。
+	titles(e, t, QueryRequest{Text: "app"})
+
+	// 先记录 28 个常用项，无固定项时应最多展示 16 个（homeSize）。
+	for i := range 28 {
+		id := "apps:" + names[i]
+		e.usage.Record("x", store.Entry{ID: id, Title: names[i], Source: "apps"})
+	}
+	b := homeBatch(e, t)
+	if len(b.Items) != homeSize {
+		t.Fatalf("无固定项时首页应展示 %d 个常用项，实际 %d", homeSize, len(b.Items))
+	}
+	for _, it := range b.Items {
+		if it.Pinned {
+			t.Fatalf("不应有固定项：%+v", it)
+		}
+	}
+
+	// 再固定 10 个项（均在常用记录里，应去重只出现在固定区）：
+	// 常用区仍保留 16 个排在前面，固定区独立名额展示全部 10 个，共 26 个。
+	for i := range 10 {
+		id := "apps:" + names[i+18]
+		e.usage.TogglePin(store.Entry{ID: id, Title: names[i+18], Source: "apps"})
+	}
+	b = homeBatch(e, t)
+	if len(b.Items) != homeSize+10 {
+		t.Fatalf("有 10 个固定项时应展示 %d 个常用 + 10 个固定 = %d 项，实际 %d", homeSize, homeSize+10, len(b.Items))
+	}
+	seen := map[string]bool{}
+	for i, it := range b.Items {
+		if seen[it.ID] {
+			t.Fatalf("首页存在重复项：%s", it.ID)
+		}
+		seen[it.ID] = true
+		wantPinned := i >= homeSize
+		if it.Pinned != wantPinned {
+			t.Fatalf("第 %d 项 (%s) Pinned=%v，期望 %v", i, it.ID, it.Pinned, wantPinned)
+		}
 	}
 }

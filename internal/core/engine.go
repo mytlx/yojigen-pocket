@@ -520,14 +520,31 @@ func (e *Engine) rank(cfg *store.Config, req *Request, items []Item) []Item {
 	return result
 }
 
-const homeSize = 16
+const (
+	homeSize     = 16 // 常用区最多展示 2 行（16 个）
+	homePinLimit = 64 // 固定区独立名额上限（前端默认折叠为 1 行，可展开全部）
+)
 
-// home 生成首页：置顶在前，其后是最常用的。
+// home 生成首页：常用在前（默认 2 行 16 个），固定在后且拥有独立名额。
 func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
-	var out []Item
-	add := func(en store.Entry, pinned, used bool) {
-		if seen[en.ID] || len(out) >= homeSize || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
+	var pins []Item
+	for _, en := range e.usage.Pins() {
+		if len(pins) >= homePinLimit || seen[en.ID] || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
+			continue
+		}
+		it, ok := e.resolve(en.ID)
+		if !ok {
+			continue
+		}
+		seen[en.ID] = true
+		it.Pinned = true
+		pins = append(pins, e.decorate(cfg, it))
+	}
+
+	var frequent []Item
+	addFrequent := func(en store.Entry, used bool) {
+		if seen[en.ID] || len(frequent) >= homeSize || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
 			return
 		}
 		it, ok := e.resolve(en.ID)
@@ -535,26 +552,26 @@ func (e *Engine) home(cfg *store.Config) []Item {
 			return
 		}
 		seen[en.ID] = true
-		it.Pinned = pinned
+		it.Pinned = false
 		it = e.decorate(cfg, it)
 		if used {
 			it.Actions = withForget(it.Actions, en.ID)
 		}
-		out = append(out, it)
+		frequent = append(frequent, it)
 	}
-	for _, en := range e.usage.Pins() {
-		add(en, true, false)
-	}
-	for _, en := range e.usage.Top(homeSize*2, cfg.HalfLifeDays) {
-		add(en, false, true)
+	for _, en := range e.usage.Top(homeSize+len(pins)+16, cfg.HalfLifeDays) {
+		addFrequent(en, true)
 	}
 	// 第一次使用时给一组常用入口，不至于空荡荡。
-	if len(out) < 8 {
+	if len(frequent)+len(pins) < 8 {
 		for _, id := range []string{"scope:clipboard", "self:settings", "self:new-command", "self:open-home", "scope:snippets"} {
-			add(store.Entry{ID: id}, false, false)
+			if len(frequent)+len(pins) >= 8 {
+				break
+			}
+			addFrequent(store.Entry{ID: id}, false)
 		}
 	}
-	return out
+	return append(frequent, pins...)
 }
 
 // withForget 给首页上「常用」的那几项加一个「从常用中移除」，放在「固定到首页」后面：

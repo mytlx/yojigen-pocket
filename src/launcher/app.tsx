@@ -9,6 +9,7 @@ import { applyAppearance, applyUserStyles, keyLabel } from "../shared/theme";
 import { ActionPanel } from "./actions";
 import { ResizeEdges } from "./edges";
 import { Results, Home } from "./results";
+import { moveHomeSelection } from "./homeNav";
 import { resolveBatchSelection } from "./selection";
 import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
@@ -27,13 +28,14 @@ function measureTextWidth(text: string, font: string): number {
 
 /** 计算首页网格实际渲染出的列数（窄窗口下自动适配，避免方向键跳行错位）。 */
 function getHomeColumns(container: HTMLElement | null): number {
-  const grid = container?.querySelector<HTMLElement>(".pk-home");
+  const grid = container?.querySelector<HTMLElement>(".pk-home-grid");
   if (!grid) return HOME_COLUMNS;
   const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
   return cols > 0 ? cols : HOME_COLUMNS;
 }
 
 const HOME_COLUMNS = 8;
+const HOME_PIN_COLLAPSED = 8;
 
 function errorText(err: unknown) {
   return err instanceof Error ? err.message : String(err);
@@ -46,6 +48,7 @@ export function App() {
   const [scope, setScope] = useState<Scope | null>(null);
   const [batch, setBatch] = useState<Batch>({ mode: "home", items: [], done: true });
   const [selected, setSelected] = useState(0);
+  const [pinsExpanded, setPinsExpanded] = useState(false);
   const [view, setView] = useState<ActiveView | null>(null);
   const viewRef = useRef<ActiveView | null>(null);
   viewRef.current = view;
@@ -89,7 +92,15 @@ export function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const items = batch.items;
-  const current: Item | undefined = items[selected];
+  const isHome = batch.mode === "home" && !scope;
+  const homePinStart = isHome ? items.findIndex((it) => it.pinned) : -1;
+  const homeTotalPins = homePinStart >= 0 ? items.length - homePinStart : 0;
+  const homeHasHiddenPins = isHome && homeTotalPins > HOME_PIN_COLLAPSED;
+  const displayItems = useMemo(
+    () => (homeHasHiddenPins && !pinsExpanded ? items.slice(0, homePinStart + HOME_PIN_COLLAPSED) : items),
+    [homeHasHiddenPins, homePinStart, items, pinsExpanded],
+  );
+  const current: Item | undefined = displayItems[selected];
   const keys = keyLabel(info?.platform ?? "darwin");
   const appearance = config?.config.appearance;
 
@@ -218,6 +229,7 @@ export function App() {
     setActionsOpen(false);
     setConfirm(null);
     setToast(null);
+    setPinsExpanded(false);
   }, [setPayload]);
 
   /** 把块变回普通文字放进输入框并默认全选（方便继续编辑或直接按退格/输入清空替换）；图片和文件的块直接去掉。 */
@@ -363,14 +375,31 @@ export function App() {
     // 动作面板开着时，它对应的那一项不能再变：鼠标划过别的项不改选中。
     if (actionsOpenRef.current) return;
     setSelected(index);
-    selectedId.current = batch.items[index]?.id ?? null;
+    selectedId.current = displayItems[index]?.id ?? null;
     userMoved.current = true;
-  }, [batch.items]);
+  }, [displayItems]);
 
-  // 首页拖动了固定的图标：先在页面上换好，再存下来。选中的跟着拖的那个走。
+  const togglePins = useCallback(() => {
+    const next = !pinsExpanded;
+    setPinsExpanded(next);
+    if (!next && homePinStart >= 0) {
+      const maxIndex = homePinStart + HOME_PIN_COLLAPSED - 1;
+      if (selected > maxIndex) {
+        setSelected(maxIndex);
+        selectedId.current = items[maxIndex]?.id ?? null;
+      }
+    }
+    input.current?.focus();
+  }, [homePinStart, items, pinsExpanded, selected]);
+
+  // 首页拖动了固定的图标：先在页面上换好（保留折叠区外的固定项），再存下来。选中的跟着拖的那个走。
   const reorderPins = useCallback(
     (list: Item[], index: number) => {
-      setBatch((prev) => ({ ...prev, items: list }));
+      setBatch((prev) => {
+        const shownIds = new Set(list.map((it) => it.id));
+        const rest = prev.items.filter((it) => it.pinned && !shownIds.has(it.id));
+        return { ...prev, items: [...list, ...rest] };
+      });
       setSelected(index);
       selectedId.current = list[index]?.id ?? null;
       Launcher.reorderPins(list.filter((it) => it.pinned).map((it) => it.id)).catch((err) => showToast(errorText(err), true));
@@ -382,7 +411,7 @@ export function App() {
   // ⌘K 的动作面板带筛选，仍画在窗口里。
   const popupActions = useCallback(
     (index: number, at: { x: number; y: number }) => {
-      const item = items[index];
+      const item = displayItems[index];
       if (!item?.actions?.length) return;
       select(index);
       const entries = item.actions.map((a, i) => ({
@@ -394,7 +423,7 @@ export function App() {
         if (chosen >= 0) execute(item.id, chosen);
       });
     },
-    [items, select, execute],
+    [displayItems, select, execute],
   );
   const closeActions = useCallback(() => {
     setActionsOpen(false);
@@ -462,6 +491,7 @@ export function App() {
           runQuery(keepText, latest.current.scope);
           if (shown.keep) setTimeout(() => input.current?.select());
         } else if (shown.keep) {
+          setPinsExpanded(false);
           runQuery(latest.current.text, latest.current.scope);
           setTimeout(() => input.current?.select());
         } else {
@@ -497,12 +527,12 @@ export function App() {
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const row = list.current?.querySelector<HTMLElement>(".is-selected");
-    const box = row?.closest<HTMLElement>(".pk-list");
+    const box = row?.closest<HTMLElement>(".pk-list, .pk-home");
     if (!row || !box) return;
-    const top = row.offsetTop - box.offsetTop;
+    const top = box.classList.contains("pk-home") ? row.offsetTop : row.offsetTop - box.offsetTop;
     if (top < box.scrollTop + 6) box.scrollTop = Math.max(top - 6, 0);
     else if (top + row.offsetHeight > box.scrollTop + box.clientHeight - 6) box.scrollTop = top + row.offsetHeight - box.clientHeight + 6;
-  }, [selected, batch]);
+  }, [selected, batch, pinsExpanded]);
 
   // 窗口跟随内容的大小。
   const panel = useRef<HTMLDivElement>(null);
@@ -538,14 +568,13 @@ export function App() {
   }, []);
 
   // --- 键盘 ---
-  const isHome = batch.mode === "home" && !scope;
   const moveSelection = useCallback(
     (delta: number) => {
-      if (items.length === 0) return;
-      const next = (selected + delta + items.length) % items.length;
+      if (displayItems.length === 0) return;
+      const next = (selected + delta + displayItems.length) % displayItems.length;
       select(next);
     },
-    [items.length, select, selected],
+    [displayItems.length, select, selected],
   );
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -593,22 +622,24 @@ export function App() {
         return;
       case "ArrowDown":
         e.preventDefault();
-        moveSelection(isHome ? getHomeColumns(list.current) : 1);
+        if (isHome) select(moveHomeSelection(displayItems, selected, "down", getHomeColumns(list.current)));
+        else moveSelection(1);
         return;
       case "ArrowUp":
         e.preventDefault();
-        moveSelection(isHome ? -getHomeColumns(list.current) : -1);
+        if (isHome) select(moveHomeSelection(displayItems, selected, "up", getHomeColumns(list.current)));
+        else moveSelection(-1);
         return;
       case "ArrowRight":
         if (isHome) {
           e.preventDefault();
-          moveSelection(1);
+          select(moveHomeSelection(displayItems, selected, "right", getHomeColumns(list.current)));
         }
         return;
       case "ArrowLeft":
         if (isHome) {
           e.preventDefault();
-          moveSelection(-1);
+          select(moveHomeSelection(displayItems, selected, "left", getHomeColumns(list.current)));
         }
         return;
       case "Enter":
@@ -668,7 +699,7 @@ export function App() {
     const indexMod = keys.mac ? e.metaKey : e.altKey;
     if (indexMod && /^Digit[1-9]$/.test(e.code)) {
       e.preventDefault();
-      const target = items[Number(e.code.slice(5)) - 1];
+      const target = displayItems[Number(e.code.slice(5)) - 1];
       if (target) execute(target.id, 0);
     }
   };
@@ -851,9 +882,9 @@ export function App() {
             class="pk-input"
             role="combobox"
             aria-autocomplete="list"
-            aria-expanded={!view && items.length > 0}
+            aria-expanded={!view && displayItems.length > 0}
             aria-controls="pk-results-list"
-            aria-activedescendant={!view && items[selected] ? `pk-opt-${selected}` : undefined}
+            aria-activedescendant={!view && displayItems[selected] ? `pk-opt-${selected}` : undefined}
             value={text}
             placeholder={placeholder}
             spellcheck={false}
@@ -897,12 +928,15 @@ export function App() {
           </div>
         ) : isHome ? (
           <Home
-            items={items}
+            items={displayItems}
             selected={selected}
             onSelect={select}
-            onRun={(i) => execute(items[i]!.id, 0)}
+            onRun={(i) => execute(displayItems[i]!.id, 0)}
             onActions={popupActions}
             onReorder={reorderPins}
+            totalPins={homeTotalPins}
+            pinsExpanded={pinsExpanded}
+            onTogglePins={togglePins}
             modHeld={modHeld}
             indexLabel={keys.index}
           />

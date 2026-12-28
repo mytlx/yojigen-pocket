@@ -168,11 +168,28 @@ function moveItem<T>(list: T[], from: number, to: number): T[] {
 }
 
 /**
- * 首页：固定的和常用的，一排排图标。
- * 固定的几个可以拖动调整顺序：只在固定的几格里换位置，拖到常用的上面算放到最后一个固定的位置；
- * 拖动时 Esc 取消。窗口大小不变。
+ * 首页：没有固定项时只展示常用图标；有固定项时分为「常用（上）」与「已固定（下）」两区。
+ * 固定的几个可以拖动调整顺序：只在固定区里换位置，拖到常用区上面算放到最近的固定位置；
+ * 拖动时 Esc 取消。
  */
-export function Home({ items, selected, onSelect, onRun, onActions, onReorder, modHeld, indexLabel }: ListProps & { onReorder?: (items: Item[], index: number) => void }) {
+export function Home({
+  items,
+  selected,
+  onSelect,
+  onRun,
+  onActions,
+  onReorder,
+  totalPins,
+  pinsExpanded,
+  onTogglePins,
+  modHeld,
+  indexLabel,
+}: ListProps & {
+  onReorder?: (items: Item[], index: number) => void;
+  totalPins?: number;
+  pinsExpanded?: boolean;
+  onTogglePins?: () => void;
+}) {
   const grid = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<TileDrag | null>(null);
   const dragRef = useRef<TileDrag | null>(null);
@@ -184,13 +201,22 @@ export function Home({ items, selected, onSelect, onRun, onActions, onReorder, m
   latest.current = { items, onReorder };
   const shown = drag ? moveItem(items, drag.from, drag.to) : items;
   const cursor = useCursor(selected, items, grid, ".pk-tile", true);
-  const pinnedCount = items.findIndex((it) => !it.pinned) < 0 ? items.length : items.findIndex((it) => !it.pinned);
+  const pinStart = items.findIndex((it) => it.pinned);
+  const hasPins = pinStart >= 0;
+  const hasFrequent = pinStart !== 0 && items.length > 0;
+  const pinnedCount = hasPins ? items.length - pinStart : 0;
+  const canTogglePins = Boolean(onTogglePins && totalPins && totalPins > 8);
 
   const tileEls = () => Array.from(grid.current?.querySelectorAll<HTMLElement>(".pk-tile") ?? []);
-  const offsetOf = (d: TileDrag) => ({
-    x: d.pointer.x - d.origin.left - d.grab.x - d.slots[d.to]!.left,
-    y: d.pointer.y - d.origin.top - d.grab.y - d.slots[d.to]!.top,
-  });
+  const offsetOf = (d: TileDrag) => {
+    const rect = grid.current?.getBoundingClientRect();
+    const ox = rect?.left ?? d.origin.left;
+    const oy = rect?.top ?? d.origin.top;
+    return {
+      x: d.pointer.x - ox - d.grab.x - d.slots[d.to]!.left,
+      y: d.pointer.y - oy - d.grab.y - d.slots[d.to]!.top,
+    };
+  };
   const follow = (d: TileDrag) => {
     const el = tileEls()[d.to];
     if (!el) return;
@@ -275,22 +301,25 @@ export function Home({ items, selected, onSelect, onRun, onActions, onReorder, m
         dragRef.current = d;
       }
       d.pointer = { x: ev.clientX, y: ev.clientY };
-      // 落在哪一格：离指针最近的那格；那格是常用的（没固定），就放到最后一个固定的位置。
-      const tile = tileEls()[0];
+      // 落在哪一格：只在固定区里找离指针最近的格子，拖到常用区上面时吸附到最近的固定格。
+      const rect = grid.current?.getBoundingClientRect();
+      const ox = rect?.left ?? d.origin.left;
+      const oy = rect?.top ?? d.origin.top;
+      const tile = tileEls()[pinStart];
       const w = tile?.offsetWidth ?? 0;
       const h = tile?.offsetHeight ?? 0;
-      const px = ev.clientX - d.origin.left;
-      const py = ev.clientY - d.origin.top;
+      const px = ev.clientX - ox;
+      const py = ev.clientY - oy;
       let to = d.to;
       let best = Infinity;
-      d.slots.forEach((s, i) => {
+      for (let i = pinStart; i < d.slots.length; i++) {
+        const s = d.slots[i]!;
         const dist = Math.hypot(s.left + w / 2 - px, s.top + h / 2 - py);
         if (dist < best) {
           best = dist;
           to = i;
         }
-      });
-      to = Math.min(to, pinnedCount - 1);
+      }
       if (begin || to !== d.to) {
         d.to = to;
         setDrag({ ...d });
@@ -329,39 +358,70 @@ export function Home({ items, selected, onSelect, onRun, onActions, onReorder, m
     };
   }
 
+  const renderTile = (item: Item, i: number) => (
+    <div
+      key={item.id}
+      id={`pk-opt-${i}`}
+      role="option"
+      aria-selected={!drag && i === selected}
+      class={`pk-tile${!drag && i === selected ? " is-selected" : ""}${drag?.id === item.id ? " is-dragged" : ""}${item.pinned && onReorder && pinnedCount > 1 ? " is-movable" : ""}`}
+      title={item.subtitle ? `${item.title}\n${item.subtitle}` : item.title}
+      onMouseDown={(e) => startPress(e, i)}
+      onMouseMove={(e) => pointerMoved(e) && !dragRef.current && i !== selected && onSelect(i)}
+      onClick={() => !dragRef.current && onRun(i)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!dragRef.current) onActions(i, { x: e.clientX, y: e.clientY });
+      }}
+    >
+      <Icon icon={item.icon} size={40} />
+      <div class="pk-tile-title">{item.title}</div>
+      {item.pinned && <Pin class="pk-tile-pin" size={11} strokeWidth={2.2} />}
+      {modHeld && !drag && i < 9 && (
+        <span class="pk-tile-index">
+          <kbd>{indexLabel}</kbd>
+          <kbd>{i + 1}</kbd>
+        </span>
+      )}
+    </div>
+  );
+
   if (items.length === 0) {
     return <div class="pk-empty">输入内容开始搜索。常用的项目会出现在这里。</div>;
   }
   return (
-    <div id="pk-results-list" class={`pk-home${drag ? " is-dragging" : ""}`} role="listbox" ref={grid}>
-      <div class="pk-cursor is-tile" ref={cursor} />
-      {shown.map((item, i) => (
-        <div
-          key={item.id}
-          id={`pk-opt-${i}`}
-          role="option"
-          aria-selected={!drag && i === selected}
-          class={`pk-tile${!drag && i === selected ? " is-selected" : ""}${drag?.id === item.id ? " is-dragged" : ""}${item.pinned && onReorder && pinnedCount > 1 ? " is-movable" : ""}`}
-          title={item.subtitle ? `${item.title}\n${item.subtitle}` : item.title}
-          onMouseDown={(e) => startPress(e, i)}
-          onMouseMove={(e) => pointerMoved(e) && !dragRef.current && i !== selected && onSelect(i)}
-          onClick={() => !dragRef.current && onRun(i)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            if (!dragRef.current) onActions(i, { x: e.clientX, y: e.clientY });
-          }}
-        >
-          <Icon icon={item.icon} size={40} />
-          <div class="pk-tile-title">{item.title}</div>
-          {item.pinned && <Pin class="pk-tile-pin" size={11} strokeWidth={2.2} />}
-          {modHeld && !drag && i < 9 && (
-            <span class="pk-tile-index">
-              <kbd>{indexLabel}</kbd>
-              <kbd>{i + 1}</kbd>
-            </span>
-          )}
-        </div>
-      ))}
+    <div id="pk-results-list" class={`pk-home${drag ? " is-dragging" : ""}`} role="listbox">
+      <div class="pk-home-stage" ref={grid}>
+        <div class="pk-cursor is-tile" ref={cursor} />
+        {hasPins ? (
+          <>
+            {hasFrequent && (
+              <>
+                <div class="pk-home-head">
+                  <span class="pk-home-title">常用</span>
+                </div>
+                <div class="pk-home-grid">{shown.slice(0, pinStart).map((item, i) => renderTile(item, i))}</div>
+              </>
+            )}
+            <div class={`pk-home-head is-pinned${hasFrequent ? "" : " is-first"}`}>
+              <span class="pk-home-title">已固定</span>
+              {canTogglePins && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  class="pk-home-toggle"
+                  onClick={onTogglePins}
+                >
+                  {pinsExpanded ? "收起" : `展开 (${totalPins})`}
+                </button>
+              )}
+            </div>
+            <div class="pk-home-grid">{shown.slice(pinStart).map((item, idx) => renderTile(item, pinStart + idx))}</div>
+          </>
+        ) : (
+          <div class="pk-home-grid">{shown.map((item, i) => renderTile(item, i))}</div>
+        )}
+      </div>
     </div>
   );
 }

@@ -385,10 +385,54 @@ body {
 
 /* --- 首页 --- */
 .pk-home {
+  max-height: 460px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.pk-home-stage {
+  position: relative;
+  overflow: hidden;
+  padding: 10px 10px 12px;
+}
+.pk-home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(max(84px, calc((100% - 14px) / 8)), 1fr));
   gap: 2px;
-  padding: 8px;
+}
+.pk-home-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 10px 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pk-home-head.is-pinned {
+  margin-top: 14px;
+}
+.pk-home-head.is-pinned.is-first {
+  margin-top: 0;
+}
+.pk-home-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  opacity: 0.85;
+}
+.pk-home-toggle {
+  border: 0;
+  background: transparent;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.pk-home-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 .pk-tile {
   position: relative;
@@ -399,11 +443,6 @@ body {
   min-width: 0;
   padding: 11px 4px 9px;
   border-radius: 13px;
-}
-.pk-home {
-  position: relative;
-}
-.pk-tile {
   z-index: 1;
 }
 .pk-tile.is-selected .pk-icon {
