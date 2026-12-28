@@ -92,6 +92,22 @@ export function General({ view, info, config, update, flash, navigate }: Section
         </Row>
       </Section>
 
+      <Section title="首页">
+        <Row
+          label="排序方式"
+          description="「常用」结合使用频次与近期加权，主力应用位置稳定、新功能用一两次也能上首页；「最近使用」严格按最后打开时间倒序，用过一次立刻排最前"
+        >
+          <Segmented
+            value={config.homeSort === "recent" ? "recent" : "frecency"}
+            options={[
+              { value: "frecency", label: "常用" },
+              { value: "recent", label: "最近使用" },
+            ]}
+            onChange={(v) => update((c) => (c.homeSort = v))}
+          />
+        </Row>
+      </Section>
+
       <Section title="带入内容" description="带进来的文字、图片会变成搜索框里的一个块：直接回车照常搜索，在块后面输入功能名（翻译、md5、识别……）就用那个功能处理它，按退格键把块变回文字继续编辑。">
         <Row
           label="带入选中的文字"

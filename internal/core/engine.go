@@ -542,6 +542,7 @@ func (e *Engine) home(cfg *store.Config) []Item {
 		pins = append(pins, e.decorate(cfg, it))
 	}
 
+	recentMode := cfg.HomeSort == "recent"
 	var frequent []Item
 	addFrequent := func(en store.Entry, used bool) {
 		if seen[en.ID] || len(frequent) >= homeSize || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
@@ -555,11 +556,17 @@ func (e *Engine) home(cfg *store.Config) []Item {
 		it.Pinned = false
 		it = e.decorate(cfg, it)
 		if used {
-			it.Actions = withForget(it.Actions, en.ID)
+			it.Actions = withForget(it.Actions, en.ID, recentMode)
 		}
 		frequent = append(frequent, it)
 	}
-	for _, en := range e.usage.Top(homeSize+len(pins)+16, cfg.HalfLifeDays) {
+	var ranked []store.Entry
+	if recentMode {
+		ranked = e.usage.Recent(homeSize + len(pins) + 16)
+	} else {
+		ranked = e.usage.Top(homeSize+len(pins)+16, cfg.HalfLifeDays)
+	}
+	for _, en := range ranked {
 		addFrequent(en, true)
 	}
 	// 第一次使用时给一组常用入口，不至于空荡荡。
@@ -574,12 +581,16 @@ func (e *Engine) home(cfg *store.Config) []Item {
 	return append(frequent, pins...)
 }
 
-// withForget 给首页上「常用」的那几项加一个「从常用中移除」，放在「固定到首页」后面：
+// withForget 给首页上「常用 / 最近使用」的那几项加一个移除动作，放在「固定到首页」后面：
 // 删掉它的使用记录，首页上就不再出现，搜索时也不再因为用得多而排前面。再用到它会重新记。
-func withForget(actions []Action, id string) []Action {
-	forget := Action{Type: ActionFunc, Title: "从常用中移除", KeepOpen: true, Fn: func(_ context.Context, r *Run) error {
+func withForget(actions []Action, id string, recent bool) []Action {
+	title, toast := "从常用中移除", "已从常用中移除"
+	if recent {
+		title, toast = "从最近使用中移除", "已从最近使用中移除"
+	}
+	forget := Action{Type: ActionFunc, Title: title, KeepOpen: true, Fn: func(_ context.Context, r *Run) error {
 		r.Engine.usage.Forget(id)
-		r.Toast("已从常用中移除")
+		r.Toast(toast)
 		r.Refresh()
 		return nil
 	}}

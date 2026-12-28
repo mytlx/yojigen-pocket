@@ -124,18 +124,26 @@ func (u *Usage) Boost(query, id string, halfLifeDays float64) float64 {
 	return (0.30*math.Log2(1+float64(nq)) + 0.10*math.Log2(1+float64(e.Count))) * decay
 }
 
-// Top 返回最常用的 n 项（按使用次数和新近程度）。
+// Top 返回首页「常用」前 n 项：对数频次衰减 + 24 小时快速衰减的短期近因加分。
+// 这样高频主力应用位置依然稳定，同时刚用过 1~2 次的新功能也能及时顶进首页。
 func (u *Usage) Top(n int, halfLifeDays float64) []Entry {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
+	if halfLifeDays <= 0 {
+		halfLifeDays = 14
+	}
+	now := u.now()
 	type scored struct {
 		e Entry
 		s float64
 	}
 	all := make([]scored, 0, len(u.data.Entries))
 	for _, e := range u.data.Entries {
-		days := u.now().Sub(e.Last).Hours() / 24
-		all = append(all, scored{*e, float64(e.Count) * math.Pow(2, -days/halfLifeDays)})
+		hours := max(0.0, now.Sub(e.Last).Hours())
+		days := hours / 24
+		freq := math.Log2(1+float64(e.Count)) * math.Pow(2, -days/halfLifeDays)
+		recency := 2.5 * math.Pow(2, -hours/24)
+		all = append(all, scored{*e, freq + recency})
 	}
 	slices.SortFunc(all, func(a, b scored) int {
 		if a.s != b.s {
@@ -144,6 +152,9 @@ func (u *Usage) Top(n int, halfLifeDays float64) []Entry {
 			}
 			return 1
 		}
+		if c := b.e.Last.Compare(a.e.Last); c != 0 {
+			return c
+		}
 		return strings.Compare(a.e.ID, b.e.ID)
 	})
 	out := make([]Entry, 0, min(n, len(all)))
@@ -151,6 +162,32 @@ func (u *Usage) Top(n int, halfLifeDays float64) []Entry {
 		out = append(out, s.e)
 	}
 	return out
+}
+
+// Recent 返回最近使用的 n 项，严格按最后使用时间倒序排列。
+func (u *Usage) Recent(n int) []Entry {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	all := make([]Entry, 0, len(u.data.Entries))
+	for _, e := range u.data.Entries {
+		all = append(all, *e)
+	}
+	slices.SortFunc(all, func(a, b Entry) int {
+		if c := b.Last.Compare(a.Last); c != 0 {
+			return c
+		}
+		if a.Count != b.Count {
+			if a.Count > b.Count {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	if n < len(all) {
+		all = all[:n]
+	}
+	return all
 }
 
 // Pins 返回置顶项。

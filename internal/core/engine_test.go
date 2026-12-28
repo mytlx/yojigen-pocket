@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"yojigen-pocket/internal/match"
@@ -652,5 +653,47 @@ func TestHomeFrequentBeforePinnedAndIndependentQuota(t *testing.T) {
 		if it.Pinned != wantPinned {
 			t.Fatalf("第 %d 项 (%s) Pinned=%v，期望 %v", i, it.ID, it.Pinned, wantPinned)
 		}
+	}
+}
+
+func TestHomeSortModeSwitch(t *testing.T) {
+	apps := &fakeProvider{id: "apps", items: []string{"Alpha", "Beta"}}
+	e, _, cfg := newEngine(t, apps)
+	ctx := context.Background()
+
+	// 先让两项进入注册表，再把 Alpha 多次执行使其频次明显高于 Beta
+	titles(e, t, QueryRequest{Text: "a"})
+	titles(e, t, QueryRequest{Text: "b"})
+	for range 12 {
+		if err := e.Execute(ctx, ExecRequest{Item: "apps:Alpha", Query: "a"}, func(ExecEvent) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 等待超过 Windows 默认时钟粒度，确保 Beta 的 Last 时间严格晚于 Alpha
+	time.Sleep(25 * time.Millisecond)
+	// 最后执行一次 Beta，使其 Last 更新
+	if err := e.Execute(ctx, ExecRequest{Item: "apps:Beta", Query: "b"}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 默认 frecency：Alpha 频次远高于 Beta 且刚用不久，仍应排在 Beta 前面，动作文案为「从常用中移除」
+	b1 := homeBatch(e, t)
+	if len(b1.Items) < 2 || b1.Items[0].ID != "apps:Alpha" || b1.Items[1].ID != "apps:Beta" {
+		t.Fatalf("frecency 模式排序不符合预期：%+v", b1.Items)
+	}
+	if !slices.ContainsFunc(b1.Items[0].Actions, func(a Action) bool { return a.Title == "从常用中移除" }) {
+		t.Fatalf("frecency 模式应显示「从常用中移除」：%+v", b1.Items[0].Actions)
+	}
+
+	// 切换为 recent：最后使用的 Beta 应排第 1，动作文案为「从最近使用中移除」
+	if err := cfg.Update(func(c *store.Config) { c.HomeSort = "recent" }); err != nil {
+		t.Fatal(err)
+	}
+	b2 := homeBatch(e, t)
+	if len(b2.Items) < 2 || b2.Items[0].ID != "apps:Beta" || b2.Items[1].ID != "apps:Alpha" {
+		t.Fatalf("recent 模式排序不符合预期：%+v", b2.Items)
+	}
+	if !slices.ContainsFunc(b2.Items[0].Actions, func(a Action) bool { return a.Title == "从最近使用中移除" }) {
+		t.Fatalf("recent 模式应显示「从最近使用中移除」：%+v", b2.Items[0].Actions)
 	}
 }

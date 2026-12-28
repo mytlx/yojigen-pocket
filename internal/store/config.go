@@ -368,6 +368,7 @@ type Config struct {
 	AutoFillSeconds int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
 	MaxResults      int               `json:"maxResults"`
 	HalfLifeDays    float64           `json:"halfLifeDays"` // 使用记录的半衰期
+	HomeSort        string            `json:"homeSort"`     // 首页排序：frecency（默认，常用：频次+近期加权）| recent（最近使用）
 	Editor          string            `json:"editor"`       // 打开脚本用的编辑器命令，留空用系统默认
 	Appearance      Appearance        `json:"appearance"`
 	Modules         map[string]Module `json:"modules"`
@@ -442,6 +443,7 @@ func DefaultConfig() *Config {
 		AutoFillSeconds: 0,
 		MaxResults:      50,
 		HalfLifeDays:    14,
+		HomeSort:        "frecency",
 		Appearance: Appearance{
 			Theme:       "system",
 			Accent:      "#2f6bff",
@@ -522,6 +524,9 @@ func (c *Config) Normalize() {
 	}
 	if c.HalfLifeDays <= 0 {
 		c.HalfLifeDays = d.HalfLifeDays
+	}
+	if c.HomeSort != "recent" {
+		c.HomeSort = "frecency"
 	}
 	a := &c.Appearance
 	if a.Theme != "light" && a.Theme != "dark" {

@@ -71,6 +71,7 @@ export function App() {
   batchItemsRef.current = batch.items;
   const latest = useRef({ text, scope });
   latest.current = { text, scope };
+  const homeSortRef = useRef<string | undefined>(undefined);
   const latestView = useRef<ActiveView | null>(null);
   latestView.current = view;
   const featureDetachArgs = useRef<() => Record<string, string>>();
@@ -439,6 +440,7 @@ export function App() {
       const [i, c, assets] = await Promise.all([Launcher.info(), Launcher.config(), Launcher.assets()]);
       setInfo(i);
       setConfig(c);
+      homeSortRef.current = c.config.homeSort;
       applyAppearance(c, i);
       applyUserStyles(assets);
       installUserScript(assets.userJs);
@@ -510,11 +512,16 @@ export function App() {
         runQuery("", null);
       }),
       events.configChanged.on((c) => {
+        const sortChanged = homeSortRef.current !== undefined && homeSortRef.current !== c.config.homeSort;
+        homeSortRef.current = c.config.homeSort;
         setConfig(c);
         setInfo((i) => {
           if (i) applyAppearance(c, i);
           return i;
         });
+        if (sortChanged && !latest.current.text && !latest.current.scope) {
+          runQuery("", null);
+        }
       }),
       events.resultsChanged.on(() => runQuery(latest.current.text, latest.current.scope, true)),
       events.assetsChanged.on((assets) => {

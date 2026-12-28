@@ -477,3 +477,78 @@ func TestProxyAndBlockRulesNormalize(t *testing.T) {
 		t.Fatalf("unexpected migrated rule 2: %+v", c.BlockRules[2])
 	}
 }
+
+func TestUsageTopFrecencySurfacesNewItems(t *testing.T) {
+	u := NewUsage(filepath.Join(t.TempDir(), "usage.json"))
+	base := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+
+	// 14 天前用了 40 次的老工具
+	u.now = func() time.Time { return base.AddDate(0, 0, -14) }
+	for range 40 {
+		u.Record("old", Entry{ID: "old", Title: "Old"})
+	}
+	// 今天刚用了 1 次的新功能
+	u.now = func() time.Time { return base }
+	u.Record("new", Entry{ID: "new", Title: "New"})
+	// 今天也活跃的高频主力（30 次）
+	for range 30 {
+		u.Record("main", Entry{ID: "main", Title: "Main"})
+	}
+
+	top := u.Top(3, 14)
+	if len(top) != 3 || top[0].ID != "main" || top[1].ID != "new" || top[2].ID != "old" {
+		t.Fatalf("今天活跃主力应居第 1、新功能应越过 14 天未用的老工具，实际 %+v", top)
+	}
+
+	// 过 3 天后再看：只用 1 次的 new 短期加分大幅衰减，old 的对数频次底盘更高，回到 new 前面
+	u.now = func() time.Time { return base.AddDate(0, 0, 3) }
+	topLater := u.Top(3, 14)
+	if topLater[0].ID != "main" || topLater[1].ID != "old" || topLater[2].ID != "new" {
+		t.Fatalf("3 天后仅用 1 次的新功能应自然回落到老工具之后，实际 %+v", topLater)
+	}
+}
+
+func TestUsageRecentOrder(t *testing.T) {
+	u := NewUsage(filepath.Join(t.TempDir(), "usage.json"))
+	base := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	u.now = func() time.Time { return base }
+	for range 10 {
+		u.Record("a", Entry{ID: "a", Title: "A"})
+	}
+	u.now = func() time.Time { return base.Add(time.Minute) }
+	u.Record("b", Entry{ID: "b", Title: "B"})
+	u.now = func() time.Time { return base.Add(2 * time.Minute) }
+	u.Record("c", Entry{ID: "c", Title: "C"})
+
+	recent := u.Recent(2)
+	if len(recent) != 2 || recent[0].ID != "c" || recent[1].ID != "b" {
+		t.Fatalf("Recent 应严格按最后使用时间倒序，实际 %+v", recent)
+	}
+}
+
+func TestHomeSortConfigNormalization(t *testing.T) {
+	c1, err := ParseConfig([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c1.HomeSort != "frecency" {
+		t.Fatalf("默认 homeSort 应为 frecency，实际 %q", c1.HomeSort)
+	}
+
+	c2, err := ParseConfig([]byte(`{"homeSort":"recent"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.HomeSort != "recent" {
+		t.Fatalf("homeSort=recent 应保留，实际 %q", c2.HomeSort)
+	}
+
+	c3, err := ParseConfig([]byte(`{"homeSort":"unknown"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c3.HomeSort != "frecency" {
+		t.Fatalf("非法 homeSort 应规范化为 frecency，实际 %q", c3.HomeSort)
+	}
+}

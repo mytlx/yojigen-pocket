@@ -297,6 +297,7 @@ export interface Config {
   autoFillSeconds: number;
   maxResults: number;
   halfLifeDays: number;
+  homeSort: string;
   editor: string;
   appearance: Appearance;
   modules: Record<string, Module>;

@@ -71,6 +71,14 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["position", "center", "居中", "拖动", "记住位置", "回到屏幕中间", "复位"],
   },
   {
+    id: "general:home-sort",
+    section: "general",
+    sectionTitle: "通用",
+    title: "首页排序方式（常用 / 最近使用）",
+    focusText: "排序方式",
+    keywords: ["home", "sort", "recent", "frecency", "首页", "排序", "常用", "最近使用", "新功能", "sypx", "zjsy"],
+  },
+  {
     id: "general:selection",
     section: "general",
     sectionTitle: "通用",
