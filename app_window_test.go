@@ -42,3 +42,12 @@ func TestBuiltinCapture(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleCategory(t *testing.T) {
+	if got := moduleCategory("ports"); got != "开发工具" {
+		t.Errorf("moduleCategory(ports) = %q, want 开发工具", got)
+	}
+	if got := moduleCategory("apps"); got != "内置模块" {
+		t.Errorf("moduleCategory(apps) = %q, want 内置模块", got)
+	}
+}

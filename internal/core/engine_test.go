@@ -554,3 +554,54 @@ func TestHomePinnedItemDeletedOrSourceOff(t *testing.T) {
 		t.Fatalf("来源停用后范围搜索也不该有结果：%v", got)
 	}
 }
+
+type entranceProvider struct {
+	id         string
+	title      string
+	scopeTitle string
+}
+
+func (p *entranceProvider) Info() Info { return Info{ID: p.id, Title: p.title} }
+func (p *entranceProvider) Search(context.Context, *Request) []Item {
+	return nil
+}
+func (p *entranceProvider) Entrance() Scope {
+	return Scope{ID: p.id, Title: p.scopeTitle}
+}
+
+func TestEntranceMatchesPrefixesAndTitle(t *testing.T) {
+	ports := &entranceProvider{id: "ports", title: "端口管理", scopeTitle: "监听端口"}
+	e, _, cfg := newEngine(t, ports)
+	if err := cfg.Update(func(c *store.Config) {
+		c.Modules["ports"] = store.Module{Enabled: true, Global: false, Weight: 1, Prefix: "port dk"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	query := func(text string) *Item {
+		var last Batch
+		if err := e.Query(context.Background(), QueryRequest{Text: text}, func(b Batch) error {
+			last = b
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return findItem(last, "scope:ports")
+	}
+
+	for _, q := range []string{"port", "dk"} {
+		it := query(q)
+		if it == nil || !it.Exact {
+			t.Fatalf("%q 应精确命中 scope:ports，得到 %+v", q, it)
+		}
+	}
+	if it := query("por"); it == nil || len(it.Highlights) != 0 {
+		t.Fatalf("\"por\" 应命中 scope:ports 且不高亮标题，得到 %+v", it)
+	}
+	if it := query("端口管理"); it == nil {
+		t.Fatalf("\"端口管理\" 应命中 scope:ports")
+	}
+	if it := query("端口"); it == nil || len(it.Highlights) == 0 {
+		t.Fatalf("\"端口\" 应命中 scope:ports 并高亮标题，得到 %+v", it)
+	}
+}

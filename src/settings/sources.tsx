@@ -84,9 +84,11 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
           const mod = config.modules[m.id];
           if (!mod) return null;
           const isPaths = m.id === "paths";
+          const isScopedOnly = m.id === "knowledge";
           const hasPrefix = !isPaths && mod.prefix.trim().length > 0;
-          const unreachable = mod.enabled && !hasPrefix && !mod.global;
-          const lockGlobal = mod.global && (isPaths || !hasPrefix);
+          const unreachable = mod.enabled && !hasPrefix && !mod.global && !isScopedOnly;
+          const scopedNoPrefix = isScopedOnly && mod.enabled && !hasPrefix;
+          const lockGlobal = isScopedOnly || (mod.global && (isPaths || !hasPrefix));
           const editor = sourceEditors[m.id];
           const focused = focusTarget === m.id;
           return (
@@ -116,6 +118,11 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
                       未设置前缀且关闭了全局搜索，当前无法通过搜索框触发此来源
                     </div>
                   )}
+                  {scopedNoPrefix && (
+                    <div class="st-row-desc st-warn-text">
+                      未设置前缀，当前仅可通过搜索「{m.title}」进入
+                    </div>
+                  )}
                   {(conflicts[`module:${m.id}`] ?? []).map((c) => (
                     <div class="st-row-desc st-warn-text" key={c.keyword}>
                       前缀 {c.keyword} 和「{c.with.join("」「")}」的关键词重复了
@@ -134,21 +141,23 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
                     update((x) => {
                       const nextPrefix = v.trim().split(/[\s,，]+/).filter(Boolean).join(" ");
                       x.modules[m.id]!.prefix = nextPrefix;
-                      if (!nextPrefix) x.modules[m.id]!.global = true;
+                      if (!nextPrefix && !isScopedOnly) x.modules[m.id]!.global = true;
                     })
                   }
                 />
               )}
               <Toggle
                 label={`${m.title}参与全局搜索`}
-                checked={mod.global}
+                checked={isScopedOnly ? false : mod.global}
                 disabled={lockGlobal}
                 title={
-                  isPaths
-                    ? "路径浏览按路径语法自动识别，需保持全局搜索开启"
-                    : lockGlobal
-                      ? "未设置专属前缀时需保持全局搜索开启，否则无法触发"
-                      : undefined
+                  isScopedOnly
+                    ? "个人内容聚合自笔记、片段与剪贴板（它们各自已参与全局搜索），仅通过前缀或入口触发"
+                    : isPaths
+                      ? "路径浏览按路径语法自动识别，需保持全局搜索开启"
+                      : lockGlobal
+                        ? "未设置专属前缀时需保持全局搜索开启，否则无法触发"
+                        : undefined
                 }
                 onChange={(v) => update((x) => (x.modules[m.id]!.global = v))}
               />

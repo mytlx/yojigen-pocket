@@ -384,20 +384,51 @@ func isAsync(p Provider, scope string) bool {
 
 // entrances 生成作用域型数据源的入口项。
 func (e *Engine) entrances(cfg *store.Config, req *Request) []Item {
+	trimmed := strings.TrimSpace(req.Text)
 	var out []Item
 	for _, p := range e.providers {
 		en, ok := p.(Entrance)
 		if !ok {
 			continue
 		}
-		if m, ok := cfg.Modules[p.Info().ID]; !ok || !m.Enabled {
+		info := p.Info()
+		m, ok := cfg.Modules[info.ID]
+		if !ok || !m.Enabled {
 			continue
 		}
-		if it, ok := EntranceItem(p, en.Entrance()); ok {
-			if r := match.Prepare(it.Title).Match(req.Query); r.OK && r.Score > 0 {
-				it.Score, it.Highlights = r.Score, r.Positions
-				out = append(out, it)
+		it, ok := EntranceItem(p, en.Entrance())
+		if !ok {
+			continue
+		}
+		prefixes := m.Prefixes()
+		exact := false
+		if trimmed != "" {
+			for _, pfx := range prefixes {
+				if strings.EqualFold(trimmed, pfx) {
+					exact = true
+					break
+				}
 			}
+		}
+		if exact {
+			it.Exact, it.Score = true, 1
+			out = append(out, it)
+			continue
+		}
+		titleTarget := match.Prepare(it.Title)
+		var extra []*match.Target
+		if info.Title != "" && info.Title != it.Title {
+			extra = append(extra, match.Prepare(info.Title))
+		}
+		for _, pfx := range prefixes {
+			extra = append(extra, match.Prepare(pfx))
+		}
+		if r := match.Best(req.Query, titleTarget, extra...); r.OK && r.Score > 0 {
+			it.Score = r.Score
+			if tr := titleTarget.Match(req.Query); tr.OK && tr.Score > 0 {
+				it.Highlights = tr.Positions
+			}
+			out = append(out, it)
 		}
 	}
 	return out

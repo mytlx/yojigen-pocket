@@ -6,10 +6,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
 )
+
+var listPorts = listListeningPorts
 
 type portEntry struct {
 	Port    int
@@ -42,13 +45,16 @@ func (Ports) Entrance() core.Scope {
 	}
 }
 
-// Search 实现 core.Provider：仅在作用域/前缀触发，不污染全局搜索。
+// Search 实现 core.Provider：前缀/作用域下列出全部监听端口；开启全局搜索后，2 个字符及以上时也会参与匹配。
 func (Ports) Search(ctx context.Context, req *core.Request) []core.Item {
-	if !req.Scoped {
+	if !req.Scoped && utf8.RuneCountInString(strings.TrimSpace(req.Text)) < 2 {
 		return nil
 	}
-	entries, err := listListeningPorts(ctx)
+	entries, err := listPorts(ctx)
 	if err != nil {
+		if !req.Scoped {
+			return nil
+		}
 		return []core.Item{{
 			ID:          "ports:error",
 			Title:       "读取监听端口失败",
@@ -61,7 +67,13 @@ func (Ports) Search(ctx context.Context, req *core.Request) []core.Item {
 			Score:       1,
 		}}
 	}
-	return filterPortItems(entries, req.Text)
+	items := filterPortItems(entries, req.Text)
+	if !req.Scoped {
+		for i := range items {
+			items[i].Score *= 0.8
+		}
+	}
+	return items
 }
 
 func filterPortItems(entries []portEntry, queryText string) []core.Item {

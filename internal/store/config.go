@@ -570,6 +570,10 @@ func (c *Config) Normalize() {
 			c.Modules[id] = m
 		}
 	}
+	if k, ok := c.Modules["knowledge"]; ok && k.Global {
+		k.Global = false
+		c.Modules["knowledge"] = k
+	}
 	if c.Hotkeys == nil {
 		c.Hotkeys = map[string]string{}
 	}

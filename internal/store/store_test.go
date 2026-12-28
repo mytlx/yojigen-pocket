@@ -344,6 +344,15 @@ func TestKnowledgePrefixMigration(t *testing.T) {
 	if newCfg.Modules["web"].Prefix != "?" {
 		t.Errorf("包含 knowledge 的配置不应覆盖用户自定义的 web 前缀，实际 %q", newCfg.Modules["web"].Prefix)
 	}
+
+	// knowledge 仅支持前缀/入口触发，global 始终规范化为 false
+	globalCfg, err := ParseConfig([]byte(`{"modules":{"knowledge":{"enabled":true,"global":true,"weight":1,"prefix":"?"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if globalCfg.Modules["knowledge"].Global {
+		t.Errorf("knowledge.global 应规范化为 false")
+	}
 }
 
 func TestClipboardMaskConfigDefaultsAndOverrides(t *testing.T) {

@@ -805,6 +805,18 @@ type CatalogItem struct {
 // 道具库的分类顺序。
 var catalogOrder = []string{"效率工具", "开发工具", "游戏", "内置模块", "扩展", "脚本命令", "系统指令", "网页搜索", "文本片段", "Pocket"}
 
+// moduleCatalogCategory 将需要直接暴露在道具库工具分类里的内置模块归到对应分类。
+var moduleCatalogCategory = map[string]string{
+	"ports": "开发工具",
+}
+
+func moduleCategory(id string) string {
+	if cat, ok := moduleCatalogCategory[id]; ok {
+		return cat
+	}
+	return "内置模块"
+}
+
 func (a *App) catalogItems() []CatalogItem {
 	cfg := a.config.Get()
 	hotkeys := a.commands.Hotkeys()
@@ -852,7 +864,7 @@ func (a *App) catalogItems() []CatalogItem {
 		meta := moduleMeta[id]
 		_, hasPage := modulePages[id]
 		item := CatalogItem{
-			ID: "module:" + id, Title: meta.title, Subtitle: moduleDescriptions[id], Icon: meta.icon, Category: "内置模块",
+			ID: "module:" + id, Title: meta.title, Subtitle: moduleDescriptions[id], Icon: meta.icon, Category: moduleCategory(id),
 			Prefix: m.Prefix, Kind: "module", Enabled: m.Enabled,
 			// 有页面的能开独立窗口；有页面或有前缀的能绑快捷键（按下就是打开它）。
 			Hotkey: hotkeys["module:"+id], CanDetach: hasPage, CanHotkey: hasPage || m.Prefix != "",
