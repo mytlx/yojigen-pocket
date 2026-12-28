@@ -179,6 +179,15 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["shortcuts", "global", "热键冲突", "全局热键", "绑定快捷键", "zdkjj"],
   },
   {
+    id: "hotkeys:winkeyhook",
+    section: "hotkeys",
+    sectionTitle: "快捷键",
+    title: "低级键盘钩子（Win+V / Win 键录制与回显）",
+    focusText: "低级键盘钩子",
+    platforms: ["windows"],
+    keywords: ["win+v", "win", "hook", "wh_keyboard_ll", "低级键盘钩子", "键盘钩子", "反作弊", "prtsc", "printscreen", "jjpz"],
+  },
+  {
     id: "hotkeys:reader-boss",
     section: "hotkeys",
     sectionTitle: "快捷键",

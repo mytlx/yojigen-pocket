@@ -119,6 +119,8 @@ export function formatAccelerator(accel: string, platform: string): string[] {
           return k.shift;
         case "space":
           return "Space";
+        case "printscreen":
+          return "PrtSc";
         case "enter":
         case "return":
           return "↵";

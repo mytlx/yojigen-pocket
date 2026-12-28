@@ -358,6 +358,9 @@ type Config struct {
 	Hotkey            string `json:"hotkey"`
 	// HotkeysOff 为真时一个全局快捷键都不注册（唤出、直达、老板键……），从托盘图标打开。
 	HotkeysOff bool `json:"hotkeysOff,omitempty"`
+	// WinKeyHook 为真时（仅 Windows）启用低级键盘钩子 WH_KEYBOARD_LL，用于接管 Win+V 等系统占用热键、
+	// 直接录制 Win 组合键，以及在按键测试中回显 Win / PrtSc。默认关闭，可热开关。
+	WinKeyHook bool `json:"winKeyHook,omitempty"`
 	// BlockApps 是旧版全量屏蔽列表；读取时自动迁移进 BlockRules 并清空。
 	BlockApps []string `json:"blockApps,omitempty"`
 	// BlockRules 是按程序细粒度屏蔽/保留快捷键的规则。

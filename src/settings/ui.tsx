@@ -133,7 +133,7 @@ export function Button({ children, onClick, primary, danger, title, disabled }: 
 }
 
 const CODE_KEYS: Record<string, string> = {
-  Space: "Space", Enter: "Enter", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", Insert: "Insert", Escape: "Escape",
+  Space: "Space", Enter: "Enter", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", Insert: "Insert", Escape: "Escape", PrintScreen: "PrintScreen",
   ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
   Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`",
 };
@@ -151,8 +151,8 @@ function toAccelerator(e: KeyboardEvent, mac: boolean): string | null {
   if (e.ctrlKey) parts.push("Ctrl");
   if (e.altKey) parts.push("Alt");
   if (e.shiftKey) parts.push("Shift");
-  // 全局热键至少要有一个修饰键（功能键除外），否则打字时会被抢走。
-  if (parts.length === 0 && !/^F\d+$/.test(key)) return null;
+  // 全局热键至少要有一个修饰键（功能键和 PrintScreen 除外），否则打字时会被抢走。
+  if (parts.length === 0 && !/^F\d+$/.test(key) && key !== "PrintScreen") return null;
   parts.push(key);
   return parts.join("+");
 }
@@ -185,7 +185,7 @@ export function parseAccelerator(text: string, mac: boolean): string | null {
     else return null;
   }
   if (!key) return null;
-  if (mods.length === 0 && !/^F\d+$/.test(key)) return null;
+  if (mods.length === 0 && !/^F\d+$/.test(key) && key !== "PrintScreen") return null;
   const order = ["Cmd", "Win", "CmdOrCtrl", "Ctrl", "Alt", "Shift"];
   mods.sort((x, y) => order.indexOf(x) - order.indexOf(y));
   return [...mods, key].join("+");
@@ -234,6 +234,7 @@ export function Hotkey({
   useEffect(() => {
     if (!recording) return;
     void Settings.suspendHotkeys(true);
+    void Settings.setHotkeyRecording(true);
     let recorded = false;
     const finish = (accel: string) => {
       if (recorded) return;
@@ -260,6 +261,7 @@ export function Hotkey({
       offCaptured();
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKey, true);
+      void Settings.setHotkeyRecording(false);
       void Settings.suspendHotkeys(false);
       onRecordEndRef.current?.();
     };

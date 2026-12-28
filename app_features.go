@@ -242,6 +242,9 @@ func (a *App) detach(req DetachRequest) (int, error) {
 		a.detachedMu.Lock()
 		delete(a.detached, id)
 		a.detachedMu.Unlock()
+		if req.Feature == "inputtest" && !a.hasDetachedFeature("inputtest") {
+			a.setKeyTestHook(false)
+		}
 		a.windowsChanged()
 	})
 	win.OnShow(a.windowsChanged)
@@ -531,6 +534,14 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) { a.setHotkeysOff(it.Checked) }},
 		{Label: "暂停剪贴板记录", Type: mygo.MenuItemCheckbox, Checked: a.config.Get().Clipboard.Paused,
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) { _ = a.setClipboardPaused(it.Checked) }},
+	}
+	if runtime.GOOS == "windows" {
+		items = append(items, &mygo.MenuItem{
+			Label:   "低级键盘钩子（支持 Win+V）",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: a.config.Get().WinKeyHook,
+			Click:   func(it *mygo.MenuItem, _ *mygo.Window) { a.setWinKeyHook(it.Checked) },
+		})
 	}
 	if a.pinShots != nil && a.pinShots.count() > 0 {
 		n := a.pinShots.count()

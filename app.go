@@ -65,6 +65,7 @@ type App struct {
 	trayItems      []*mygo.MenuItem
 	trayHotkeysOff atomic.Bool
 	trayClipPaused atomic.Bool
+	trayWinKeyHook atomic.Bool
 
 	features *providers.Features
 	system   *providers.System
@@ -171,6 +172,13 @@ func (a *App) ready() {
 	a.buildEngine(ctx)
 
 	cfg := a.config.Get()
+	a.trayHotkeysOff.Store(cfg.HotkeysOff)
+	a.trayClipPaused.Store(cfg.Clipboard.Paused)
+	a.trayWinKeyHook.Store(cfg.WinKeyHook)
+	platform.SetKeyHookCallbacks(
+		func(accel string) { HotkeyCaptured.Broadcast(accel) },
+		func(ev platform.KeyHookEvent) { InputTestKey.Broadcast(ev) },
+	)
 	a.applyProxy(cfg)
 	a.applyTheme(cfg)
 	a.createPanel(cfg)
@@ -593,6 +601,9 @@ func (a *App) hidePanel() {
 	a.panel.Hide()
 	a.blurPaused.Store(false)
 	a.lastHidden.Store(time.Now().UnixMilli())
+	if !a.hasDetachedFeature("inputtest") {
+		a.setKeyTestHook(false)
+	}
 }
 
 // showPanel 显示主窗口。query 非空时填入输入框。
@@ -750,6 +761,7 @@ func (a *App) openSettings(section, arg string) {
 	win.OnClosed(func() {
 		a.settings = nil
 		a.suspendHotkeys(false) // 录到一半就关了窗口：把热键恢复回来
+		a.setHotkeyRecording(false)
 		a.updatePolicy()
 	})
 	a.updatePolicy()
@@ -833,7 +845,8 @@ func (a *App) configApplied() {
 	}
 	hotkeysChanged := a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff
 	clipPausedChanged := a.trayClipPaused.Swap(cfg.Clipboard.Paused) != cfg.Clipboard.Paused
-	if hotkeysChanged || clipPausedChanged {
+	winKeyHookChanged := a.trayWinKeyHook.Swap(cfg.WinKeyHook) != cfg.WinKeyHook
+	if hotkeysChanged || clipPausedChanged || winKeyHookChanged {
 		a.refreshTray(a.windowList()) // 托盘菜单里的勾跟着变
 	}
 	if a.updater != nil {
@@ -944,6 +957,38 @@ func (a *App) setHotkeysOff(off bool) {
 	a.configApplied()
 }
 
+// setWinKeyHook 热开关 Windows 低级键盘钩子（WH_KEYBOARD_LL）。
+func (a *App) setWinKeyHook(on bool) {
+	if err := a.config.Update(func(c *store.Config) { c.WinKeyHook = on }); err != nil {
+		logError("hotkey", "保存设置失败：%v", err)
+		return
+	}
+	a.configApplied()
+}
+
+func (a *App) setHotkeyRecording(active bool) {
+	if err := platform.SetKeyHookRecording(active); err != nil {
+		logWarn("hotkey", "切换快捷键录制钩子失败：%v", err)
+	}
+}
+
+func (a *App) setKeyTestHook(active bool) {
+	if err := platform.SetKeyHookTest(active); err != nil {
+		logWarn("hotkey", "切换按键测试钩子失败：%v", err)
+	}
+}
+
+func (a *App) hasDetachedFeature(feature string) bool {
+	a.detachedMu.Lock()
+	defer a.detachedMu.Unlock()
+	for _, d := range a.detached {
+		if d.info.Feature == feature {
+			return true
+		}
+	}
+	return false
+}
+
 // applyHotkeys 重新注册全部全局热键。注册失败的记下来显示在设置里。
 // suspendHotkeys 暂停或恢复全部全局热键。
 func (a *App) suspendHotkeys(suspend bool) {
@@ -988,10 +1033,14 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 	}
 	if a.hotkeysSuspended {
 		unregisterAll()
+		if err := platform.ConfigureKeyHook(cfg.WinKeyHook && !cfg.HotkeysOff, nil); err != nil {
+			logWarn("hotkey", "更新低级键盘钩子失败：%v", err)
+		}
 		return
 	}
 	if cfg.HotkeysOff {
 		unregisterAll()
+		_ = platform.ConfigureKeyHook(false, nil)
 		a.hotkeyErrors = nil // 没注册，也就谈不上注册失败
 		logDebug("hotkey", "全部快捷键已禁用")
 		return
@@ -1042,7 +1091,8 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 		}
 	}
 
-	// 第二步：只注册新增或变更的热键；注册失败的主热键退回备选组合。
+	// 第二步：只注册新增或变更的热键；注册失败的主热键退回备选组合，开启低级键盘钩子时兜底接管 Win+V 等系统占用热键。
+	var hookBindings []platform.HookBinding
 	order := slices.Sorted(maps.Keys(want))
 	for _, id := range order {
 		w := want[id]
@@ -1051,13 +1101,23 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 		}
 		hotkeyID := id
 		fn := w.fn
-		if err := mygo.GlobalShortcut.Register(w.accel, func() {
+		wrapped := func() {
 			// 前台刚换成被屏蔽程序、还没来得及注销的那一下：二次校验不响应。
 			if ruleBlocksHotkey(a.matchedBlockRule(a.config.Get(), a.currentFrontApp()), hotkeyID) {
 				return
 			}
 			fn()
-		}); err != nil {
+		}
+		if err := mygo.GlobalShortcut.Register(w.accel, wrapped); err != nil {
+			if cfg.WinKeyHook && platform.KeyHookSupported() {
+				if errHook := platform.CanHookAccel(w.accel); errHook == nil {
+					hookBindings = append(hookBindings, platform.HookBinding{ID: id, Accel: w.accel, Fn: wrapped})
+					continue
+				} else {
+					errs[id] = errHook.Error()
+					continue
+				}
+			}
 			errs[id] = err.Error()
 			if id == "main" && mainHotkey == store.DefaultHotkey {
 				fbAccel := "Alt+Shift+Space"
@@ -1077,6 +1137,11 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 			continue
 		}
 		a.regByID[id] = w.accel
+	}
+	if err := platform.ConfigureKeyHook(cfg.WinKeyHook, hookBindings); err != nil {
+		for _, b := range hookBindings {
+			errs[b.ID] = err.Error()
+		}
 	}
 
 	// 每次改设置都会重新同步一遍，只记新出现的问题，免得同一条警告反复刷。

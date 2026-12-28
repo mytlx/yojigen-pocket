@@ -507,6 +507,14 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
     <>
       <Section title="唤出">
         <HotkeysOffRow config={config} update={update} />
+        {info.platform === "windows" && (
+          <Row
+            label="低级键盘钩子（Win 键增强）"
+            description="默认关闭，可随时在此处或托盘热开关。开启后支持接管 Win+V 等系统占用的快捷键、直接录制 Win 组合键，并在按键测试中回显 Win / PrtSc。玩带内核反作弊的网游前建议关闭（或勾选托盘「禁用全部快捷键」）。"
+          >
+            <Toggle label="低级键盘钩子" checked={!!config.winKeyHook} onChange={(v) => update((c) => (c.winKeyHook = v))} />
+          </Row>
+        )}
         <Row
           label="唤出 Yojigen Pocket"
           description={

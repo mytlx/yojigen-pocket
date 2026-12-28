@@ -289,6 +289,7 @@ export interface Config {
   debugLogging: boolean;
   hotkey: string;
   hotkeysOff?: boolean;
+  winKeyHook?: boolean;
   blockApps?: string[];
   blockRules?: AppBlockRule[];
   proxy: ProxyConfig;
@@ -652,6 +653,13 @@ export interface Item {
   error?: boolean;
   path?: string;
   fallback?: boolean;
+}
+
+export interface KeyHookEvent {
+  code: string;
+  key: string;
+  keyCode: number;
+  down: boolean;
 }
 
 export interface Keys {
@@ -1534,6 +1542,10 @@ export const Settings = {
   setHotkey: bind<[string, string], string>("Settings.SetHotkey", (id: string, accel: string) => [id, accel]),
   /** SetHotkeyOptions 单独更新某项直达快捷键的「独立窗口打开」与「带入内容」选项，避免全量保存冲掉刚改的热键。 */
   setHotkeyOptions: bind<[string, boolean, string], void>("Settings.SetHotkeyOptions", (id: string, detach: boolean, inputMode: string) => [id, detach, inputMode]),
+  /** SetHotkeyRecording 通知后端当前是否正在录制快捷键（开启低级键盘钩子时可录制 Win 组合键和 PrtSc）。 */
+  setHotkeyRecording: bind<[boolean], void>("Settings.SetHotkeyRecording", (active: boolean) => [active]),
+  /** SetKeyTestHook 通知后端当前是否正在运行按键测试（开启低级键盘钩子时可回显 Win 键和 PrtSc）。 */
+  setKeyTestHook: bind<[boolean], void>("Settings.SetKeyTestHook", (active: boolean) => [active]),
   /** SetOpenAtLogin 设置开机启动。 */
   setOpenAtLogin: bind<[boolean], void>("Settings.SetOpenAtLogin", (open: boolean) => [open]),
   /** Snippets 返回全部文本片段。 */
@@ -2084,6 +2096,8 @@ export const events = {
   clipboardChanged: event<{}>("clipboard:changed"),
   /** HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。 */
   hotkeyCaptured: event<string>("hotkey:captured"),
+  /** InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。 */
+  inputtestKey: event<KeyHookEvent>("inputtest:key"),
   /** UpdateChanged 在主程序版本检查或更新下载状态变化时发送。 */
   updateChanged: event<UpdateSnapshot>("update:changed"),
   /** DictChanged 在离线词库的状态变化时发出（下载进度、装好、删除）。 */

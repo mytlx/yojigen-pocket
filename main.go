@@ -111,6 +111,7 @@ func main() {
 		if a.pluginHost != nil {
 			a.pluginHost.stopAll() // 扩展的后端进程不能留在后台
 		}
+		platform.StopKeyHook()
 		platform.UnpinAll() // 置顶了的窗口放回去，不然退出后它们一直待在最上面
 	})
 	mygo.App.WhenReady(a.ready)

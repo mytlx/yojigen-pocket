@@ -52,6 +52,8 @@ var (
 	ClipboardChanged = mygo.NewEvent[struct{}]("clipboard:changed")
 	// HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。
 	HotkeyCaptured = mygo.NewEvent[string]("hotkey:captured")
+	// InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。
+	InputTestKey = mygo.NewEvent[platform.KeyHookEvent]("inputtest:key")
 	// UpdateChanged 在主程序版本检查或更新下载状态变化时发送。
 	UpdateChanged = mygo.NewEvent[UpdateSnapshot]("update:changed")
 )
@@ -1033,3 +1035,9 @@ func (s *Settings) PreviewPanel(show bool) {
 
 // SuspendHotkeys 在设置里录快捷键时暂停全部全局热键：否则按下已经在用的组合（比如 Alt+Space）会直接触发它，录不进去。
 func (s *Settings) SuspendHotkeys(suspend bool) { s.a.suspendHotkeys(suspend) }
+
+// SetHotkeyRecording 通知后端当前是否正在录制快捷键（开启低级键盘钩子时可录制 Win 组合键和 PrtSc）。
+func (s *Settings) SetHotkeyRecording(active bool) { s.a.setHotkeyRecording(active) }
+
+// SetKeyTestHook 通知后端当前是否正在运行按键测试（开启低级键盘钩子时可回显 Win 键和 PrtSc）。
+func (s *Settings) SetKeyTestHook(active bool) { s.a.setKeyTestHook(active) }
