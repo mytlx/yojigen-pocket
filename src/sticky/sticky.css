@@ -1,0 +1,367 @@
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.sk-root {
+  --sk-bg: #fff3b0;
+  --sk-header-bg: rgba(0, 0, 0, 0.045);
+  --sk-ink: #1c1f26;
+  --sk-muted: rgba(28, 31, 38, 0.56);
+  --sk-line: rgba(28, 31, 38, 0.11);
+  --sk-hover: rgba(28, 31, 38, 0.08);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--sk-bg);
+  color: var(--sk-ink);
+  box-shadow: inset 0 0 0 1px var(--sk-line);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.sk-root.is-glass {
+  --sk-bg: rgba(var(--surface-rgb), max(var(--tint), 0.78));
+  --sk-header-bg: rgba(var(--surface-rgb), 0.35);
+  --sk-ink: var(--text);
+  --sk-muted: var(--text-2);
+  --sk-line: var(--line-strong);
+  --sk-hover: var(--hover);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+}
+
+.sk-root.is-collapsed {
+  border-radius: 9px;
+}
+
+.sk-root.is-resizing,
+.sk-root.is-resizing * {
+  transition: none !important;
+  user-select: none !important;
+}
+
+/* --- 顶栏（可拖动，双击卷帘收起） --- */
+.sk-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 6px 0 9px;
+  background: var(--sk-header-bg);
+  border-bottom: 0.5px solid var(--sk-line);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.sk-root.is-collapsed .sk-head {
+  border-bottom: 0;
+}
+
+.sk-color-btn {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 100ms ease;
+}
+.sk-color-btn:hover {
+  transform: scale(1.16);
+}
+.sk-color-btn.is-glass {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(140, 175, 255, 0.65));
+}
+
+.sk-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sk-ink);
+}
+
+.sk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sk-muted);
+}
+
+.sk-spacer {
+  flex: 1;
+  min-width: 8px;
+}
+
+.sk-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0.36;
+  transition: opacity 140ms ease;
+}
+.sk-root:hover .sk-actions,
+.sk-root:focus-within .sk-actions,
+.sk-root.is-collapsed .sk-actions,
+.sk-root.is-palette-open .sk-actions {
+  opacity: 1;
+}
+
+.sk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sk-muted);
+  cursor: default;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.sk-btn:hover {
+  background: var(--sk-hover);
+  color: var(--sk-ink);
+}
+.sk-btn.is-on {
+  color: var(--sk-ink);
+  background: var(--sk-hover);
+}
+.sk-btn.is-close:hover {
+  background: rgba(229, 72, 77, 0.18);
+  color: #c92a2a;
+}
+
+/* --- 配色条（6 种预设 + 自定义取色器） --- */
+.sk-palette {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-bottom: 0.5px solid var(--sk-line);
+  background: var(--sk-header-bg);
+}
+
+.sk-swatch {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  color: #1c1f26;
+  cursor: pointer;
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+.sk-swatch:hover {
+  transform: scale(1.12);
+}
+.sk-swatch.is-on {
+  box-shadow: 0 0 0 2px var(--sk-ink), inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.sk-swatch.is-glass {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(140, 175, 255, 0.65));
+}
+
+.sk-swatch-sep {
+  width: 1px;
+  height: 13px;
+  background: var(--sk-line);
+}
+
+.sk-swatch-custom {
+  position: relative;
+  overflow: hidden;
+  background: conic-gradient(from 180deg, #ff5c77, #ffb347, #ffe066, #69db7c, #4dabf7, #9775fa, #ff5c77);
+}
+.sk-swatch-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.sk-hex-label {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--sk-muted);
+  text-transform: uppercase;
+  user-select: none;
+}
+
+/* --- 正文（编辑态 / 锁定只读态） --- */
+.sk-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sk-editor {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 10px 12px 12px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--sk-ink);
+  font-family: var(--font-ui);
+  line-height: 1.55;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+.sk-editor::placeholder {
+  color: var(--sk-muted);
+}
+
+.sk-locked-view {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.sk-line {
+  min-height: 1.35em;
+}
+
+.sk-check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sk-check-box {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-top: 0.25em;
+  padding: 0;
+  border: 1.3px solid var(--sk-muted);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sk-ink);
+  cursor: pointer;
+}
+.sk-check-line.is-done .sk-check-box {
+  border-color: var(--sk-ink);
+  background: var(--sk-ink);
+  color: var(--sk-bg);
+}
+.sk-check-line.is-done span {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.sk-empty {
+  color: var(--sk-muted);
+  font-style: italic;
+}
+
+/* --- 居中瞬态 HUD（透明度 / 字号） --- */
+.sk-toast {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 18, 24, 0.78);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 40;
+}
+
+/* --- 8 方向缩放热区 --- */
+.sk-edge {
+  position: absolute;
+  z-index: 50;
+  touch-action: none;
+}
+.sk-edge.is-n,
+.sk-edge.is-s {
+  left: 10px;
+  right: 10px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.sk-edge.is-w,
+.sk-edge.is-e {
+  top: 10px;
+  bottom: 10px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.sk-edge.is-collapsed.is-w,
+.sk-edge.is-collapsed.is-e {
+  top: 0;
+  bottom: 0;
+}
+.sk-edge.is-nw,
+.sk-edge.is-ne,
+.sk-edge.is-sw,
+.sk-edge.is-se {
+  width: 11px;
+  height: 11px;
+}
+.sk-edge.is-nw,
+.sk-edge.is-se {
+  cursor: nwse-resize;
+}
+.sk-edge.is-ne,
+.sk-edge.is-sw {
+  cursor: nesw-resize;
+}
+.sk-edge[class*="is-n"] { top: 0; }
+.sk-edge[class*="is-s"] { bottom: 0; }
+.sk-edge.is-w, .sk-edge.is-nw, .sk-edge.is-sw { left: 0; }
+.sk-edge.is-e, .sk-edge.is-ne, .sk-edge.is-se { right: 0; }
+
+/* 柔和滚动条 */
+.sk-editor::-webkit-scrollbar,
+.sk-locked-view::-webkit-scrollbar {
+  width: 6px;
+}
+.sk-editor::-webkit-scrollbar-thumb,
+.sk-locked-view::-webkit-scrollbar-thumb {
+  background: var(--sk-line);
+  border-radius: 6px;
+}

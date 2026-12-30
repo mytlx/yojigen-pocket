@@ -1,0 +1,611 @@
+import { render } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Lock,
+  LockOpen,
+  MoreHorizontal,
+  MousePointerClick,
+  Plus,
+  X,
+} from "lucide-preact";
+import { Launcher, Sticky, events, type MenuEntry, type Note } from "../mygo";
+import { applyAppearance } from "../shared/theme";
+import { reportPageErrors } from "../shared/errors";
+import { STICKY_PRESETS, firstLineTitle, resolveStickyTheme } from "./colors";
+import "../shared/tokens.css";
+import "./sticky.css";
+
+reportPageErrors("sticky");
+
+const allEdges = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
+const collapsedEdges = ["w", "e"] as const;
+const CHECK_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
+
+function App() {
+  const [note, setNote] = useState<Note | null>(null);
+  const [text, setText] = useState("");
+  const [color, setColor] = useState("yellow");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [hud, setHud] = useState("");
+  const [resizing, setResizing] = useState(false);
+
+  const textRef = useRef(text);
+  textRef.current = text;
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const colorTimer = useRef<ReturnType<typeof setTimeout>>();
+  const hudTimer = useRef<ReturnType<typeof setTimeout>>();
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+
+  const dragRef = useRef<{
+    pointer: number;
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+    lastDx: number;
+    lastDy: number;
+    inFlight: boolean;
+    dirty: boolean;
+    ready?: Promise<void>;
+    pending?: Promise<void>;
+  }>();
+
+  const flashHud = (msg: string) => {
+    setHud(msg);
+    clearTimeout(hudTimer.current);
+    hudTimer.current = setTimeout(() => setHud(""), 900);
+  };
+
+  useEffect(() => {
+    void Sticky.info().then((n) => {
+      setNote(n);
+      setText(n.text);
+      setColor(n.color);
+    });
+    const offUpd = events.stickyUpdated.on((n) => {
+      setNote(n);
+      setColor(n.color);
+    });
+    const flushNow = () => {
+      clearTimeout(saveTimer.current);
+      void Sticky.updateText(textRef.current);
+    };
+    window.addEventListener("beforeunload", flushNow);
+    return () => {
+      offUpd();
+      clearTimeout(saveTimer.current);
+      clearTimeout(colorTimer.current);
+      window.removeEventListener("beforeunload", flushNow);
+    };
+  }, []);
+
+  const scheduleSaveText = (next: string) => {
+    setText(next);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      void Sticky.updateText(next);
+    }, 240);
+  };
+
+  const flushText = () => {
+    clearTimeout(saveTimer.current);
+    void Sticky.updateText(textRef.current);
+  };
+
+  const applyColor = (next: string, immediate = true) => {
+    setColor(next);
+    setNote((cur) => (cur ? { ...cur, color: next } : cur));
+    clearTimeout(colorTimer.current);
+    if (immediate) {
+      void Sticky.updateColor(next);
+    } else {
+      colorTimer.current = setTimeout(() => void Sticky.updateColor(next), 120);
+    }
+  };
+
+  const toggleCollapse = () => {
+    if (!note) return;
+    setPaletteOpen(false);
+    void Sticky.setCollapsed(!note.collapsed).then((n) => setNote(n));
+  };
+
+  const toggleLocked = () => {
+    if (!note) return;
+    flushText();
+    void Sticky.setLocked(!note.locked).then((n) => setNote(n));
+  };
+
+  const toggleClickThrough = () => {
+    if (!note) return;
+    flushText();
+    void Sticky.setClickThrough(!note.clickThrough).then((n) => setNote(n));
+  };
+
+  const adjustOpacity = (next: number) => {
+    const clamped = Math.min(1, Math.max(0.35, Math.round(next * 20) / 20));
+    void Sticky.setOpacity(clamped).then((n) => {
+      setNote(n);
+      flashHud(`${Math.round(n.opacity * 100)}%`);
+    });
+  };
+
+  const adjustFontSize = (next: number) => {
+    const clamped = Math.min(22, Math.max(12, next));
+    void Sticky.setFontSize(clamped).then((n) => {
+      setNote(n);
+      flashHud(`${n.fontSize}px`);
+    });
+  };
+
+  const onWheel = (e: WheelEvent) => {
+    if (!note || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.05 : -0.05;
+    adjustOpacity(note.opacity + delta);
+  };
+
+  const toggleChecklistLine = (lineIdx: number) => {
+    const lines = text.split("\n");
+    const line = lines[lineIdx];
+    if (line === undefined) return;
+    const m = CHECK_RE.exec(line);
+    if (!m) return;
+    lines[lineIdx] = `${m[1]}${m[2] === " " ? "x" : " "}${m[3]}${m[4]}`;
+    scheduleSaveText(lines.join("\n"));
+  };
+
+  const toggleChecklistAtCursor = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    const pos = el.selectionStart ?? 0;
+    const start = text.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+    const endIdx = text.indexOf("\n", pos);
+    const end = endIdx === -1 ? text.length : endIdx;
+    const line = text.slice(start, end);
+    const nextLine = CHECK_RE.test(line) ? line.replace(CHECK_RE, "$4") : `- [ ] ${line}`;
+    const next = text.slice(0, start) + nextLine + text.slice(end);
+    scheduleSaveText(next);
+    const shift = nextLine.length - line.length;
+    requestAnimationFrame(() => el.setSelectionRange(Math.max(start, pos + shift), Math.max(start, pos + shift)));
+  };
+
+  const openMenu = async (x: number, y: number) => {
+    if (!note) return;
+    type Item = { entry: MenuEntry; run: () => void };
+    const mark = (on: boolean | undefined, label: string) => (on ? `✓ ${label}` : label);
+    const items: Item[] = [
+      { entry: { label: note.collapsed ? "展开便利贴" : "卷帘收起" }, run: toggleCollapse },
+      { entry: { label: mark(note.locked, "锁定只读（防误触）") }, run: toggleLocked },
+      { entry: { label: mark(note.clickThrough, "鼠标穿透（托盘可解除）") }, run: toggleClickThrough },
+      {
+        entry: { label: mark(note.alwaysOnTop, "始终置顶") },
+        run: () => void Sticky.setAlwaysOnTop(!note.alwaysOnTop).then(setNote),
+      },
+      {
+        entry: { label: mark(note.allSpaces, "跨桌面显示") },
+        run: () => void Sticky.setAllSpaces(!note.allSpaces).then(setNote),
+      },
+      { entry: { label: "" }, run: () => {} },
+      { entry: { label: "复制全文" }, run: () => void Launcher.copyText(textRef.current).then(() => flashHud("已复制")) },
+      { entry: { label: "增大字号" }, run: () => adjustFontSize(note.fontSize + 1) },
+      { entry: { label: "减小字号" }, run: () => adjustFontSize(note.fontSize - 1) },
+      { entry: { label: "重置字号" }, run: () => adjustFontSize(14) },
+      { entry: { label: mark(note.opacity >= 0.98, "透明度 100%") }, run: () => adjustOpacity(1.0) },
+      { entry: { label: mark(Math.abs(note.opacity - 0.85) < 0.03, "透明度 85%") }, run: () => adjustOpacity(0.85) },
+      { entry: { label: mark(Math.abs(note.opacity - 0.7) < 0.03, "透明度 70%") }, run: () => adjustOpacity(0.7) },
+      { entry: { label: mark(Math.abs(note.opacity - 0.5) < 0.03, "透明度 50%") }, run: () => adjustOpacity(0.5) },
+      { entry: { label: "" }, run: () => {} },
+      { entry: { label: "新建便利贴" }, run: () => void Sticky.create("", color) },
+      { entry: { label: "管理全部便利贴…" }, run: () => void Sticky.openManager() },
+      {
+        entry: { label: "关闭并归档" },
+        run: () => {
+          flushText();
+          void Sticky.archive();
+        },
+      },
+    ];
+    const picked = await Launcher.popupMenu(
+      items.map((it) => it.entry),
+      Math.round(x),
+      Math.round(y),
+    );
+    if (picked >= 0 && picked < items.length) {
+      items[picked]!.run();
+    }
+  };
+
+  // 单通道窗口拖拽
+  const flushDrag = (d: NonNullable<typeof dragRef.current>) => {
+    if (d.inFlight || !d.ready) return;
+    if (d.dx === d.lastDx && d.dy === d.lastDy) {
+      d.dirty = false;
+      return;
+    }
+    d.inFlight = true;
+    d.dirty = false;
+    const sx = d.dx;
+    const sy = d.dy;
+    d.lastDx = sx;
+    d.lastDy = sy;
+    const step = (d.pending ?? d.ready).then(() => Sticky.dragMove(sx, sy));
+    d.pending = step;
+    void step.finally(() => {
+      d.inFlight = false;
+      if (dragRef.current === d && d.dirty) flushDrag(d);
+    });
+  };
+
+  const onDragPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button, input, textarea, label")) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointer: e.pointerId,
+      x: e.screenX,
+      y: e.screenY,
+      dx: 0,
+      dy: 0,
+      lastDx: 0,
+      lastDy: 0,
+      inFlight: false,
+      dirty: false,
+    };
+  };
+
+  const onDragPointerMove = (e: PointerEvent) => {
+    const d = dragRef.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    const dx = Math.round(e.screenX - d.x);
+    const dy = Math.round(e.screenY - d.y);
+    if (dx === d.dx && dy === d.dy) return;
+    d.dx = dx;
+    d.dy = dy;
+    d.dirty = true;
+    if (!d.ready) {
+      if (Math.abs(dx) + Math.abs(dy) < 3) return;
+      d.ready = Sticky.dragStart();
+      d.pending = d.ready;
+    }
+    if (!d.inFlight) flushDrag(d);
+  };
+
+  const onDragPointerUp = () => {
+    const d = dragRef.current;
+    dragRef.current = undefined;
+    if (d?.pending) {
+      void d.pending.finally(() => void Sticky.dragEnd());
+    }
+  };
+
+  if (!note) return null;
+  const theme = resolveStickyTheme(color);
+  const rootStyle = theme.isGlass
+    ? undefined
+    : ({
+        "--sk-bg": theme.bg,
+        "--sk-header-bg": theme.headerBg,
+        "--sk-ink": theme.ink,
+        "--sk-muted": theme.muted,
+        "--sk-line": theme.line,
+        "--sk-hover": theme.hover,
+      } as Record<string, string>);
+
+  const edges = note.collapsed ? collapsedEdges : allEdges;
+  const isPreset = STICKY_PRESETS.some((p) => p.id === color);
+
+  return (
+    <div
+      class={`sk-root${theme.isGlass ? " is-glass" : ""}${note.collapsed ? " is-collapsed" : ""}${paletteOpen ? " is-palette-open" : ""}${resizing ? " is-resizing" : ""}`}
+      style={rootStyle}
+      onWheel={onWheel}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        void openMenu(e.clientX, e.clientY);
+      }}
+    >
+      <header
+        class="sk-head"
+        onPointerDown={onDragPointerDown}
+        onPointerMove={onDragPointerMove}
+        onPointerUp={onDragPointerUp}
+        onPointerCancel={onDragPointerUp}
+        onDblClick={(e) => {
+          if ((e.target as HTMLElement).closest("button, input, label")) return;
+          toggleCollapse();
+        }}
+      >
+        <button
+          type="button"
+          class={`sk-color-btn${theme.isGlass ? " is-glass" : ""}`}
+          style={theme.isGlass ? undefined : { background: theme.dot }}
+          title="更换底色（支持自定义颜色）"
+          onClick={() => setPaletteOpen((v) => !v)}
+        />
+        {note.collapsed ? (
+          <span class="sk-title">{firstLineTitle(text)}</span>
+        ) : (
+          <>
+            <span class="sk-status">
+              {note.locked && <Lock size={11} />}
+              {note.clickThrough && <MousePointerClick size={11} />}
+            </span>
+            <span class="sk-spacer" />
+          </>
+        )}
+        <div class="sk-actions">
+          <button type="button" class="sk-btn" title="新建便利贴" onClick={() => void Sticky.create("", color)}>
+            <Plus size={13} />
+          </button>
+          {!note.collapsed && (
+            <button
+              type="button"
+              class={`sk-btn${note.locked ? " is-on" : ""}`}
+              title={note.locked ? "解除锁定" : "锁定只读（防误触）"}
+              onClick={toggleLocked}
+            >
+              {note.locked ? <Lock size={12} /> : <LockOpen size={12} />}
+            </button>
+          )}
+          <button
+            type="button"
+            class="sk-btn"
+            title={note.collapsed ? "展开" : "卷帘收起"}
+            onClick={toggleCollapse}
+          >
+            {note.collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          </button>
+          <button
+            type="button"
+            class="sk-btn"
+            title="更多操作（右键）"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              void openMenu(r.left, r.bottom + 2);
+            }}
+          >
+            <MoreHorizontal size={13} />
+          </button>
+          <button
+            type="button"
+            class="sk-btn is-close"
+            title="关闭并归档"
+            onClick={() => {
+              flushText();
+              void Sticky.archive();
+            }}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      </header>
+
+      {!note.collapsed && paletteOpen && (
+        <div class="sk-palette">
+          {STICKY_PRESETS.map((p) => {
+            const on = color === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                class={`sk-swatch${p.id === "glass" ? " is-glass" : ""}${on ? " is-on" : ""}`}
+                style={p.id === "glass" ? undefined : { background: p.bg }}
+                title={p.label}
+                onClick={() => {
+                  applyColor(p.id, true);
+                  setPaletteOpen(false);
+                }}
+              >
+                {on && <Check size={11} strokeWidth={2.5} />}
+              </button>
+            );
+          })}
+          <span class="sk-swatch-sep" />
+          <label class={`sk-swatch sk-swatch-custom${!isPreset ? " is-on" : ""}`} title="自定义任意底色">
+            <input
+              type="color"
+              value={theme.hex}
+              onInput={(e) => applyColor((e.target as HTMLInputElement).value, false)}
+              onChange={(e) => applyColor((e.target as HTMLInputElement).value, true)}
+            />
+          </label>
+          {!theme.isGlass && <span class="sk-hex-label">{theme.hex}</span>}
+        </div>
+      )}
+
+      {!note.collapsed && (
+        <div class="sk-body" onMouseDown={() => paletteOpen && setPaletteOpen(false)}>
+          {note.locked ? (
+            <div
+              class="sk-locked-view"
+              style={{ fontSize: `${note.fontSize}px` }}
+              onPointerDown={onDragPointerDown}
+              onPointerMove={onDragPointerMove}
+              onPointerUp={onDragPointerUp}
+              onPointerCancel={onDragPointerUp}
+            >
+              {text.trim() === "" ? (
+                <span class="sk-empty">已锁定（右键可解锁编辑）</span>
+              ) : (
+                text.split("\n").map((line, i) => {
+                  const m = CHECK_RE.exec(line);
+                  if (!m) {
+                    return (
+                      <div class="sk-line" key={i}>
+                        {line || "\u00a0"}
+                      </div>
+                    );
+                  }
+                  const done = m[2] !== " ";
+                  return (
+                    <div class={`sk-check-line${done ? " is-done" : ""}`} key={i}>
+                      <button
+                        type="button"
+                        class="sk-check-box"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleChecklistLine(i);
+                        }}
+                      >
+                        {done && <Check size={10} strokeWidth={3} />}
+                      </button>
+                      <span>{m[4] || "\u00a0"}</span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          ) : (
+            <textarea
+              ref={editorRef}
+              class="sk-editor"
+              style={{ fontSize: `${note.fontSize}px` }}
+              value={text}
+              placeholder="随手记点什么…（Esc 退出编辑，不会关闭）"
+              onInput={(e) => scheduleSaveText((e.target as HTMLTextAreaElement).value)}
+              onBlur={flushText}
+              onKeyDown={(e) => {
+                if (e.isComposing || e.keyCode === 229) return;
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                  return;
+                }
+                const mod = navigator.platform.startsWith("Mac") ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+                if (mod && e.shiftKey && e.key.toLowerCase() === "l") {
+                  e.preventDefault();
+                  toggleChecklistAtCursor();
+                }
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {hud && <div class="sk-toast">{hud}</div>}
+
+      <ResizeEdges
+        edges={edges}
+        collapsed={!!note.collapsed}
+        onStart={() => setResizing(true)}
+        onDone={() => setResizing(false)}
+      />
+    </div>
+  );
+}
+
+function ResizeEdges({
+  edges,
+  collapsed,
+  onStart,
+  onDone,
+}: {
+  edges: readonly string[];
+  collapsed: boolean;
+  onStart: () => void;
+  onDone: () => void;
+}) {
+  const drag = useRef<{
+    pointer: number;
+    edge: string;
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+    lastDx: number;
+    lastDy: number;
+    inFlight: boolean;
+    dirty: boolean;
+    ready?: Promise<void>;
+    pending?: Promise<void>;
+  }>();
+
+  const flush = (d: NonNullable<typeof drag.current>) => {
+    if (d.inFlight || !d.ready) return;
+    if (d.dx === d.lastDx && d.dy === d.lastDy) {
+      d.dirty = false;
+      return;
+    }
+    d.inFlight = true;
+    d.dirty = false;
+    const sx = d.dx;
+    const sy = d.dy;
+    d.lastDx = sx;
+    d.lastDy = sy;
+    const step = (d.pending ?? d.ready).then(() => Sticky.resizeMove(d.edge, sx, sy));
+    d.pending = step;
+    void step.finally(() => {
+      d.inFlight = false;
+      if (drag.current === d && d.dirty) flush(d);
+    });
+  };
+
+  return (
+    <>
+      {edges.map((edge) => (
+        <div
+          key={edge}
+          class={`sk-edge is-${edge}${collapsed ? " is-collapsed" : ""}`}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            onStart();
+            const ready = Sticky.resizeStart();
+            drag.current = {
+              pointer: e.pointerId,
+              edge,
+              x: e.screenX,
+              y: e.screenY,
+              dx: 0,
+              dy: 0,
+              lastDx: 0,
+              lastDy: 0,
+              inFlight: false,
+              dirty: false,
+              ready,
+              pending: ready,
+            };
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d || d.pointer !== e.pointerId) return;
+            const dx = Math.round(e.screenX - d.x);
+            const dy = Math.round(e.screenY - d.y);
+            if (dx === d.dx && dy === d.dy) return;
+            d.dx = dx;
+            d.dy = dy;
+            d.dirty = true;
+            if (!d.inFlight) flush(d);
+          }}
+          onPointerUp={() => {
+            const d = drag.current;
+            drag.current = undefined;
+            onDone();
+            if (d?.pending) {
+              void d.pending.finally(() => void Sticky.resizeEnd(true));
+            }
+          }}
+          onPointerCancel={() => {
+            const d = drag.current;
+            drag.current = undefined;
+            onDone();
+            if (d?.pending) {
+              void d.pending.finally(() => void Sticky.resizeEnd(false));
+            }
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
+void Promise.all([Launcher.info(), Launcher.config()]).then(([info, config]) => {
+  applyAppearance(config, info);
+  document.documentElement.style.background = "transparent";
+  events.configChanged.on((c) => applyAppearance(c, info));
+});
+render(<App />, document.getElementById("app")!);

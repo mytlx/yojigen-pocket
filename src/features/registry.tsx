@@ -25,6 +25,7 @@ export const features: Record<string, FeatureSpec> = {
   calc: { height: 440, load: () => import("./calc").then((m) => m.CalcTool) },
   clipboard: { height: 500, load: () => import("./clipboard").then((m) => m.ClipboardTool) },
   snippets: { height: 500, load: () => import("./snippets").then((m) => m.SnippetsTool) },
+  sticky: { height: 500, load: () => import("./sticky").then((m) => m.StickyManagerTool) },
   find: { height: 540, load: () => import("./find").then((m) => m.FindTool) },
   filetype: { height: 540, load: () => import("./filetype").then((m) => m.FileTypeTool) },
   wintools: { height: 500, load: () => import("./wintools").then((m) => m.WinToolsPage) },

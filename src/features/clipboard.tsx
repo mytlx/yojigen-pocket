@@ -36,7 +36,7 @@ import {
   ZoomOut,
   type LucideIcon,
 } from "lucide-preact";
-import { Clips, Launcher, PinShot, events, type ClipView } from "../mygo";
+import { Clips, Launcher, PinShot, Sticky, events, type ClipView } from "../mygo";
 import { menuOpen, showMenuAt, type MenuEntry } from "../shared/menu";
 import { Btn, Empty, Seg, useDebounced } from "./ui";
 import { appName, colorOf, dayLabel, groupClips, imageRows, linkOf, lookLabels, lookOf, metaOf, moveInGrid, parseTimeQuery, shortcutLabel, type Look } from "./clipboard/kinds";
@@ -919,6 +919,15 @@ function clipMenu(it: ClipView, ctx: FeatureCtx, h: Handlers): (MenuEntry | fals
     link && { label: "打开链接", icon: <Link2 size={14} />, onSelect: () => void Launcher.openExternal(link.href).catch((e: Error) => ctx.toast(e.message, true)) },
     it.kind === "text" && !it.masked && look !== "color" && { label: "翻译", icon: <Languages size={14} />, onSelect: () => ctx.open("translate", it.text ?? "") },
     it.kind === "text" && { label: "继续处理（作为输入）", icon: <Forward size={14} />, onSelect: () => ctx.chain(it.text ?? "") },
+    it.kind === "text" && !it.masked && {
+      label: "贴成便利贴",
+      icon: <StickyNote size={14} />,
+      onSelect: () =>
+        void Sticky.createFromClip(it.id).then(
+          () => ctx.toast("已贴成桌面便利贴"),
+          (e: Error) => ctx.toast(e.message, true),
+        ),
+    },
     it.kind === "image" && { label: "识别文字", icon: <ScanText size={14} />, onSelect: () => void Clips.imageFile(it.id).then((image) => image && ctx.open("ocr", "", { image })) },
     it.kind === "image" && {
       label: "另存为…",
@@ -1328,6 +1337,22 @@ function Peek(props: {
               {it.kind === "text" && (
                 <Btn small ghost icon title={it.masked ? "取消打码" : "设为打码"} on={it.masked} onClick={props.onToggleMask}>
                   {it.masked ? <Eye size={14} /> : <EyeOff size={14} />}
+                </Btn>
+              )}
+              {it.kind === "text" && !it.masked && (
+                <Btn
+                  small
+                  ghost
+                  icon
+                  title="贴成桌面便利贴（可随时编辑）"
+                  onClick={() =>
+                    void Sticky.createFromClip(it.id).then(
+                      () => ctx.toast("已贴成桌面便利贴"),
+                      (e: Error) => ctx.toast(e.message, true),
+                    )
+                  }
+                >
+                  <StickyNote size={14} />
                 </Btn>
               )}
               {(it.kind === "image" || (it.kind === "text" && !it.masked)) && (
