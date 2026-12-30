@@ -219,8 +219,10 @@ export function CatalogSection(props: SectionProps) {
   const configEntryOf = (it: CatalogItem): { label: string; run: () => void } | null => {
     const hybrid = HYBRID_MODULES[it.id];
     if (hybrid) {
+      if (hybrid.sourceTarget === "clipboard") {
+        return { label: "剪贴板浮窗、保留条数与隐私打码设置", run: () => navigate("clipboard") };
+      }
       const labels: Record<string, string> = {
-        clipboard: "剪贴板保留条数与忽略应用设置",
         files: "Everything 路径与搜索目录设置",
         calc: "计算器前缀与全局搜索设置",
       };

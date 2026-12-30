@@ -6,7 +6,7 @@ export interface SettingSearchEntry {
   arg?: string;
   /** 用于在目标页面定位并高亮对应行或分组标题的匹配文字。 */
   focusText?: string;
-  /** 可选精确选择器（例如 #source-panel-clipboard）。 */
+  /** 可选精确选择器（例如 #source-panel-files）。 */
   selector?: string;
   keywords: string[];
   platforms?: ("darwin" | "windows" | "linux")[];
@@ -257,32 +257,36 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     focusText: "结果排序与数量",
     keywords: ["maxresults", "halflife", "结果数量", "半衰期", "频率排序", "最多显示"],
   },
+  // --- 剪贴板历史 ---
   {
-    id: "sources:clipboard",
-    section: "sources",
-    sectionTitle: "搜索来源",
-    title: "剪贴板历史（保留条数 / 天数 / 记录图片）",
-    arg: "clipboard",
-    selector: "#source-panel-clipboard",
-    focusText: "剪贴板历史",
-    keywords: ["clipboard", "history", "maxitems", "maxdays", "剪贴板容量", "保留时间", "记录图片", "清空历史"],
-  },
-  {
-    id: "sources:clipboard-overlay",
-    section: "sources",
-    sectionTitle: "搜索来源",
+    id: "clipboard:overlay",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
     title: "剪贴板打开方式与操作（贴边抽屉 / 光标附近 / 单击双击）",
-    arg: "clipboard",
-    selector: "#source-panel-clipboard",
     focusText: "打开方式",
     keywords: ["drawer", "caret", "pastenow", "overlay", "贴边", "抽屉", "光标", "浮窗", "单击", "双击", "自动隐藏"],
   },
   {
-    id: "sources:clipboard-ignore",
-    section: "sources",
-    sectionTitle: "搜索来源",
+    id: "clipboard:storage",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
+    title: "剪贴板历史（保留条数 / 天数 / 记录图片 / 暂停）",
+    focusText: "最多保留",
+    keywords: ["clipboard", "history", "maxitems", "maxdays", "paused", "剪贴板容量", "保留时间", "记录图片", "暂停记录", "清空历史"],
+  },
+  {
+    id: "clipboard:mask",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
+    title: "敏感内容自动打码与脱敏类型",
+    focusText: "敏感内容自动打码",
+    keywords: ["mask", "sensitive", "打码", "脱敏", "敏感", "密钥", "验证码", "手机号", "银行卡", "身份证", "隐私"],
+  },
+  {
+    id: "clipboard:ignore",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
     title: "剪贴板不记录这些应用（密码软件过滤）",
-    arg: "clipboard",
     focusText: "不记录这些应用",
     keywords: ["ignoreapps", "1password", "bitwarden", "keepass", "忽略应用", "隐私", "密码管理器"],
   },

@@ -366,7 +366,7 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
       { label: paused ? "恢复记录" : "暂停记录", icon: paused ? <PlayCircle size={14} /> : <PauseCircle size={14} />, onSelect: togglePause },
       { label: "清空历史（保留收藏）", icon: <Trash2 size={14} />, danger: true, disabled: !(items ?? []).some((it) => !it.favorite), onSelect: () => setConfirmClear(true) },
       "-",
-      { label: "剪贴板设置", icon: <Settings2 size={14} />, onSelect: () => ctx.openSettings("sources:clipboard") },
+      { label: "剪贴板设置", icon: <Settings2 size={14} />, onSelect: () => ctx.openSettings("clipboard") },
     ]);
   };
   const byId = useMemo(() => new Map((items ?? []).map((it) => [it.id, it])), [items]);
@@ -708,7 +708,7 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
               <Trash2 size={14} />
             </Btn>
           )}
-          <Btn small ghost icon title="剪贴板设置" onClick={() => ctx.openSettings("sources:clipboard")}>
+          <Btn small ghost icon title="剪贴板设置" onClick={() => ctx.openSettings("clipboard")}>
             <Settings2 size={14} />
           </Btn>
         </div>
