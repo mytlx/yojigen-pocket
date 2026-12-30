@@ -521,7 +521,7 @@ export function TranslateTool({ input, args, ctx }: FeatureProps) {
           onChange={(e) => change({ provider: (e.target as HTMLSelectElement).value })}
         >
           <option value="">自动选择服务</option>
-          {services.map((s) => <option key={s.id} value={s.id}>{names[s.id]}{!s.ready ? "（未配置）" : !s.on ? "（已停用）" : ""}</option>)}
+          {services.map((s) => <option key={s.id} value={s.id}>{s.name || names[s.id] || s.id}{!s.ready ? "（未配置）" : !s.on ? "（已停用）" : ""}</option>)}
         </select>
         <HelpTip
           text={`单词优先查离线词典；${autoRun === "pause" ? "输入停顿后自动翻译，回车可立即触发" : autoRun === "paste" ? "粘贴自动翻译，手动输入按回车" : "按回车联网翻译"}。\nShift+回车换行。`}
@@ -593,7 +593,7 @@ export function TranslateTool({ input, args, ctx }: FeatureProps) {
             <section class={source !== q && !busy ? "is-stale" : ""}>
               <header class="fx-tr-head">
                 <span>翻译</span>
-                {(result || busy) && <span class="fx-meta">{names[result?.provider ?? using] ?? ""}</span>}
+                {(result || busy) && <span class="fx-meta">{services.find((s) => s.id === (result?.provider ?? using))?.name ?? names[result?.provider ?? using] ?? (result?.provider ?? using)}</span>}
                 <span class="fx-spacer" />
                 {output && (
                   <>
@@ -628,7 +628,7 @@ export function TranslateTool({ input, args, ctx }: FeatureProps) {
                 </div>
               )}
               {result?.failed?.map((f) => (
-                <p class="fx-tr-failed" key={f.provider}>{names[f.provider]} 没有成功，已换下一个：{f.error}</p>
+                <p class="fx-tr-failed" key={f.provider}>{services.find((s) => s.id === f.provider)?.name ?? names[f.provider] ?? f.provider} 没有成功，已换下一个：{f.error}</p>
               ))}
             </section>
           )}

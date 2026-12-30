@@ -330,6 +330,16 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["scripts", "commands", "bash", "python", "powershell", "node", "shell", "自定义命令"],
   },
 
+  // --- AI 模型 ---
+  {
+    id: "ai:models",
+    section: "ai",
+    sectionTitle: "AI 模型",
+    title: "AI 模型与 API 密钥管理（OpenAI 兼容 / Claude / Gemini）",
+    focusText: "AI 模型",
+    keywords: ["ai", "llm", "apikey", "api key", "openai", "claude", "gemini", "ollama", "deepseek", "qwen", "qwen3", "kimi", "vision", "thinking", "no_think", "模型", "密钥", "思考模式", "关闭思考", "视觉", "拉取模型"],
+  },
+
   // --- 翻译 ---
   {
     id: "translate:dict",
@@ -343,7 +353,7 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "translate:study",
     section: "translate",
     sectionTitle: "翻译",
-    title: "AI 精读用的大模型",
+    title: "AI 精读模型选择与排序",
     focusText: "AI 精读",
     keywords: ["study", "精读", "语法", "词源", "大模型", "讲解"],
   },
@@ -351,9 +361,9 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "translate:provider",
     section: "translate",
     sectionTitle: "翻译",
-    title: "翻译服务的优先级与 API 密钥（Claude / OpenAI / 有道 / 百度）",
+    title: "翻译服务优先级（AI 模型 / 有道 / 百度）",
     focusText: "翻译服务",
-    keywords: ["translate", "claude", "openai", "deepseek", "ollama", "kimi", "qwen", "qwen3", "thinking", "no_think", "关闭思考", "思考模式", "youdao", "baidu", "apikey", "qwen-mt", "大模型", "有道智云", "百度翻译", "密钥", "优先级", "顺序"],
+    keywords: ["translate", "youdao", "baidu", "有道智云", "百度翻译", "优先级", "顺序"],
   },
   {
     id: "translate:autospeak",
@@ -369,9 +379,9 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "ocr:engine",
     section: "ocr",
     sectionTitle: "文字识别",
-    title: "截图文字识别引擎（系统离线 / Claude / OpenAI）",
+    title: "截图文字识别引擎（系统离线 / AI 视觉模型）",
     focusText: "识别引擎",
-    keywords: ["ocr", "vision", "claude", "openai", "截图识字", "图片转文字", "离线识别", "大模型识别"],
+    keywords: ["ocr", "vision", "截图识字", "图片转文字", "离线识别", "大模型识别"],
   },
   {
     id: "ocr:lang",

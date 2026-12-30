@@ -14,6 +14,7 @@ import {
   ScrollText,
   Search,
   SlidersHorizontal,
+  Sparkles,
   SquareTerminal,
   TextQuote,
   Volume2,
@@ -23,6 +24,7 @@ import { onFileDrop } from "mygo-runtime";
 import { Extensions, Launcher, Settings, Updater, events, type AppInfo, type Config, type ConfigView } from "../mygo";
 import { applyAppearance, applyUserStyles } from "../shared/theme";
 import { About } from "./about";
+import { AIModelSettings } from "./ai";
 import { Appearance } from "./appearance";
 import { CatalogSection } from "./catalog";
 import { ExtensionsSection, queueZips, zipsOf } from "./extensions";
@@ -80,6 +82,7 @@ const groups = [
   {
     title: "服务与诊断",
     sections: [
+      { id: "ai", title: "AI 模型", icon: Sparkles, render: AIModelSettings },
       { id: "translate", title: "翻译", icon: Languages, render: TranslateSettings },
       { id: "ocr", title: "文字识别", icon: ScanText, render: OcrSettings },
       { id: "speech", title: "语音朗读", icon: Volume2, render: SpeechSettings },

@@ -1751,3 +1751,52 @@ button.st-kbd-link:hover {
 :root[data-theme="dark"] .st-risk-text {
   color: #ff8787;
 }
+
+/* AI 模型池与可复用选择器 */
+.st-ai-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 0.5px solid var(--line);
+  background: var(--wash-soft), transparent;
+}
+.st-ai-preset-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.st-ai-preset-btn {
+  margin-left: 0;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.st-ai-vision {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+}
+.st-ai-model-sub {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.st-picker-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 0.5px solid var(--line);
+  background: var(--wash-soft), transparent;
+}
+.st-picker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 0;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+}
