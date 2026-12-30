@@ -33,11 +33,21 @@ func TestBuiltinCapture(t *testing.T) {
 		setting, goos string
 		want          bool
 	}{
-		{"", "windows", true}, {"", "darwin", false},
-		{"system", "windows", false}, {"builtin", "darwin", true},
+		{"", "windows", true}, {"", "darwin", true},
+		{"system", "windows", false}, {"system", "darwin", false},
+		{"builtin", "darwin", true},
 	} {
 		if got := builtinCapture(c.setting, c.goos); got != c.want {
 			t.Errorf("%q %s：%v", c.setting, c.goos, got)
 		}
+	}
+}
+
+func TestModuleCategory(t *testing.T) {
+	if got := moduleCategory("ports"); got != "开发工具" {
+		t.Errorf("moduleCategory(ports) = %q, want 开发工具", got)
+	}
+	if got := moduleCategory("apps"); got != "内置模块" {
+		t.Errorf("moduleCategory(apps) = %q, want 内置模块", got)
 	}
 }

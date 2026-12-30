@@ -9,7 +9,7 @@ func TestTranslateServicesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := c.Translate
-	if s := cfg.Services; len(s) != 4 || s[0] != (TranslateService{"youdao", true}) || cfg.YoudaoAppKey != "app" || !cfg.DictFirst || cfg.Study.Provider != "auto" || cfg.Study.Own.Kind != "openai" || cfg.AutoRun != "pause" {
+	if s := cfg.Services; len(s) != 2 || s[0] != (TranslateService{"youdao", true}) || s[1] != (TranslateService{"baidu", true}) || cfg.YoudaoAppKey != "app" || !cfg.DictFirst || cfg.Study.Provider != "auto" || cfg.Study.Own.Kind != "openai" || cfg.AutoRun != "pause" {
 		t.Errorf("旧配置：%+v", cfg)
 	}
 	c, err = ParseConfig([]byte(`{"translate":{"provider":"claude","services":[{"id":"baidu","on":false},{"id":"nope","on":true},{"id":"openai","on":true},{"id":"baidu","on":true}]}}`))
@@ -17,8 +17,8 @@ func TestTranslateServicesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg = c.Translate
-	if s := cfg.Services; len(s) != 4 || s[0] != (TranslateService{"baidu", false}) || s[1].ID != "openai" || cfg.Provider != "baidu" {
-		t.Errorf("要去掉重复和不认识的、保留顺序：%+v", cfg)
+	if s := cfg.Services; len(s) != 3 || s[0] != (TranslateService{"baidu", false}) || s[1].ID != "openai" || s[2].ID != "youdao" || cfg.Provider != "baidu" {
+		t.Errorf("要去掉重复和不认识的、保留未迁移前的旧顺序并补上传统服务：%+v", cfg)
 	}
 }
 

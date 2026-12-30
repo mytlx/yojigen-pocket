@@ -145,13 +145,29 @@ func (c *Config) addWebPresets(after int) {
 
 // ClipboardConfig 是剪贴板历史设置。
 type ClipboardConfig struct {
-	MaxItems      int      `json:"maxItems"`
-	MaxDays       int      `json:"maxDays"`
-	Images        bool     `json:"images"`
-	IgnoreApps    []string `json:"ignoreApps"`           // 这些应用复制的内容不记录
-	Paused        bool     `json:"paused,omitempty"`     // 手动暂停记录
-	MaskSensitive bool     `json:"maskSensitive"`        // 命中敏感规则时默认打码显示
-	MaskRules     []string `json:"maskRules"`            // 启用的敏感规则 ID
+	MaxItems       int      `json:"maxItems"`
+	MaxDays        int      `json:"maxDays"`
+	Images         bool     `json:"images"`
+	IgnoreApps     []string `json:"ignoreApps"`           // 这些应用复制的内容不记录
+	Paused         bool     `json:"paused,omitempty"`     // 手动暂停记录
+	MaskSensitive  bool     `json:"maskSensitive"`        // 命中敏感规则时默认打码显示
+	MaskRules      []string `json:"maskRules"`            // 启用的敏感规则 ID
+	WindowMode     string   `json:"windowMode,omitempty"`  // panel（默认，主窗口）| drawer-right | drawer-left | caret
+	ClickAction    string   `json:"clickAction,omitempty"` // double（默认，单击选中双击粘贴）| single（单击直接粘贴）
+	HideAfterPaste bool     `json:"hideAfterPaste"`        // 粘贴后自动隐藏（默认 true）
+	DrawerWidth    int      `json:"drawerWidth,omitempty"` // 贴边抽屉宽度（280~640，默认 360）
+	CaretWidth     int      `json:"caretWidth,omitempty"`  // 光标浮窗宽度（280~720，默认 360）
+	CaretHeight    int      `json:"caretHeight,omitempty"` // 光标浮窗高度（300~900，默认 460）
+}
+
+// SnippetsConfig 是文本片段窗口与交互设置。
+type SnippetsConfig struct {
+	WindowMode     string `json:"windowMode,omitempty"`  // panel（默认，主窗口）| drawer-right | drawer-left | caret
+	ClickAction    string `json:"clickAction,omitempty"` // double（默认，单击选中双击粘贴）| single（单击直接粘贴）
+	HideAfterPaste bool   `json:"hideAfterPaste"`        // 粘贴后自动隐藏（默认 true）
+	DrawerWidth    int    `json:"drawerWidth,omitempty"` // 贴边抽屉宽度（280~640，默认 360）
+	CaretWidth     int    `json:"caretWidth,omitempty"`  // 光标浮窗宽度（280~720，默认 360）
+	CaretHeight    int    `json:"caretHeight,omitempty"` // 光标浮窗高度（300~900，默认 460）
 }
 
 // DefaultMaskRules 返回默认启用的全部敏感内容识别规则。
@@ -191,6 +207,7 @@ type UpdateConfig struct {
 type LLMConfig struct {
 	BaseURL string `json:"baseUrl,omitempty"`
 	Model   string `json:"model"`
+	NoThink bool   `json:"noThink,omitempty"` // OpenAI 兼容接口关闭思考模式（如 Ollama Qwen3）
 }
 
 // TranslateConfig 是翻译设置。
@@ -217,11 +234,44 @@ type TranslateService struct {
 	On bool   `json:"on"`
 }
 
-// StudyConfig 是 AI 精读的设置。可以和翻译共用接口，也可以单独填一套：翻译用一家，精读用另一家。
+// AIConfig 是统一的 AI 模型池配置，供翻译、AI 精读、文字识别等所有 AI 功能共用。
+type AIConfig struct {
+	Providers []AIProvider `json:"providers"`
+	Migrated  bool         `json:"migrated,omitempty"`
+}
+
+// AIProvider 是一个扁平的可调用 AI 模型条目。API 密钥保存在系统凭据管理器里，键名为 AIKeyName(ID)。
+type AIProvider struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // openai | claude | gemini
+	BaseURL string `json:"baseUrl,omitempty"`
+	Model   string `json:"model"`
+	Vision  bool   `json:"vision,omitempty"`
+	NoThink bool   `json:"noThink,omitempty"`
+}
+
+// AIKeyName 返回指定 AI 模型条目在系统凭据管理器中的键名。
+func AIKeyName(id string) string {
+	return "ai." + id
+}
+
+// Find 按 ID 查找 AI 模型条目。
+func (a AIConfig) Find(id string) (AIProvider, bool) {
+	for _, p := range a.Providers {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return AIProvider{}, false
+}
+
+// StudyConfig 是 AI 精读的设置。Providers 为空时自动按 AI 模型池顺序挑选可用对话模型。
 type StudyConfig struct {
-	Provider string   `json:"provider"`        // auto | claude | openai：共用翻译的接口和密钥；own：用 Own
-	Model    string   `json:"model,omitempty"` // 共用 claude 或 openai 时可以换一个模型，留空和翻译一样
-	Own      StudyAPI `json:"own"`
+	Providers []string `json:"providers,omitempty"` // 指定的 AI 模型 ID 列表（按优先级）
+	Provider  string   `json:"provider,omitempty"`  // 旧配置字段，仅用于首次迁移
+	Model     string   `json:"model,omitempty"`     // 旧配置字段，仅用于首次迁移
+	Own       StudyAPI `json:"own"`                 // 旧配置字段，仅用于首次迁移
 }
 
 // StudyAPI 是 AI 精读单独的接口，密钥也单独存（translate.study）。
@@ -230,23 +280,37 @@ type StudyAPI struct {
 	LLMConfig
 }
 
-// translateServices 是支持的翻译服务，也是默认的顺序。
-var translateServices = []string{"claude", "openai", "youdao", "baidu"}
+// traditionalTranslateServices 是传统非 AI 翻译服务。
+var traditionalTranslateServices = []string{"youdao", "baidu"}
 
-// ServiceOrder 返回整理好的优先级：去掉不认识的和重复的，补上缺的。
-// 旧配置没有这一项，原来选的那个排第一。
-func (t TranslateConfig) ServiceOrder() []TranslateService {
+// ServiceOrder 返回整理好的翻译服务优先级：保留有效的 AI 模型池条目与传统服务（有道、百度），
+// 去掉重复与已不存在的项，并确保传统服务始终存在于列表末尾。
+func (t TranslateConfig) ServiceOrder(ai AIConfig) []TranslateService {
 	list := t.Services
 	if len(list) == 0 && t.Provider != "" {
 		list = []TranslateService{{ID: t.Provider, On: true}}
 	}
-	out := make([]TranslateService, 0, len(translateServices))
-	for _, s := range list {
-		if slices.Contains(translateServices, s.ID) && !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == s.ID }) {
-			out = append(out, s)
+	valid := func(id string) bool {
+		if slices.Contains(traditionalTranslateServices, id) {
+			return true
 		}
+		if _, ok := ai.Find(id); ok {
+			return true
+		}
+		// 迁移前暂保留旧的 claude / openai 顺序，交给 migrateAIConfig 映射。
+		if !ai.Migrated && (id == "claude" || id == "openai") {
+			return true
+		}
+		return false
 	}
-	for _, id := range translateServices {
+	out := make([]TranslateService, 0, len(list)+len(traditionalTranslateServices))
+	for _, s := range list {
+		if !valid(s.ID) || slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == s.ID }) {
+			continue
+		}
+		out = append(out, s)
+	}
+	for _, id := range traditionalTranslateServices {
 		if !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == id }) {
 			out = append(out, TranslateService{ID: id, On: true})
 		}
@@ -291,12 +355,35 @@ func DefaultEdgeVoices() map[string]string {
 
 // OCRConfig 是截图识别设置。
 type OCRConfig struct {
-	Engine   string `json:"engine"`   // system | claude | openai（大模型接口复用翻译里的设置）
-	Language string `json:"language"` // 系统识别的语言：zh（中文+英文）| en | ja | ko
+	Engines  []string `json:"engines,omitempty"` // 按优先级排列的识别引擎：system 或 AI 模型 ID
+	Engine   string   `json:"engine,omitempty"`  // 旧配置字段，仅用于首次迁移
+	Language string   `json:"language"`          // 系统识别的语言：zh（中文+英文）| en | ja | ko
 	// Capture 是截图的方式：builtin（自己的框选界面）| system（系统自带的）；空的时候 Windows 用自己的，macOS 用系统的。
 	Capture string `json:"capture,omitempty"`
 	// CaptureInstant 松开鼠标就完成，不用再按回车确认。
 	CaptureInstant bool `json:"captureInstant,omitempty"`
+}
+
+// EffectiveEngines 返回整理后的识别引擎优先级（去重、过滤失效 ID）；为空时默认 ["system"]。
+func (o OCRConfig) EffectiveEngines(ai AIConfig) []string {
+	var out []string
+	for _, id := range o.Engines {
+		id = strings.TrimSpace(id)
+		if id == "" || slices.Contains(out, id) {
+			continue
+		}
+		if id == "system" {
+			out = append(out, id)
+			continue
+		}
+		if _, ok := ai.Find(id); ok {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"system"}
+	}
+	return out
 }
 
 // SelectionConfig 是「带入选中的文字」设置。
@@ -318,6 +405,9 @@ type ReaderConfig struct {
 	StealthLines   int     `json:"stealthLines"`   // 摸鱼窗口显示的行数
 	AutoPageSecs   int     `json:"autoPageSecs"`   // 自动翻页间隔，0 为关闭
 }
+
+// DefaultPinThickness 是窗口置顶边框的默认粗细（100% 缩放时的像素）。
+const DefaultPinThickness = 2
 
 // PinConfig 是窗口置顶（Windows）的设置：按快捷键把前台窗口固定在最上面，四周画一圈边框提示。
 type PinConfig struct {
@@ -355,6 +445,9 @@ type Config struct {
 	Hotkey            string `json:"hotkey"`
 	// HotkeysOff 为真时一个全局快捷键都不注册（唤出、直达、老板键……），从托盘图标打开。
 	HotkeysOff bool `json:"hotkeysOff,omitempty"`
+	// WinKeyHook 为真时（仅 Windows）启用低级键盘钩子 WH_KEYBOARD_LL，用于接管 Win+V 等系统占用热键、
+	// 直接录制 Win 组合键，以及在按键测试中回显 Win / PrtSc。默认关闭，可热开关。
+	WinKeyHook bool `json:"winKeyHook,omitempty"`
 	// BlockApps 是旧版全量屏蔽列表；读取时自动迁移进 BlockRules 并清空。
 	BlockApps []string `json:"blockApps,omitempty"`
 	// BlockRules 是按程序细粒度屏蔽/保留快捷键的规则。
@@ -365,6 +458,7 @@ type Config struct {
 	AutoFillSeconds int               `json:"autoFillSeconds"` // 唤出时自动填入 N 秒内复制的文本，0 为关闭
 	MaxResults      int               `json:"maxResults"`
 	HalfLifeDays    float64           `json:"halfLifeDays"` // 使用记录的半衰期
+	HomeSort        string            `json:"homeSort"`     // 首页排序：frecency（默认，常用：频次+近期加权）| recent（最近使用）
 	Editor          string            `json:"editor"`       // 打开脚本用的编辑器命令，留空用系统默认
 	Appearance      Appearance        `json:"appearance"`
 	Modules         map[string]Module `json:"modules"`
@@ -376,6 +470,7 @@ type Config struct {
 	// Keywords 是用户自己定的关键词：命令 ID → 关键词列表，代替这一项自带的。没有的项用自带的。
 	Keywords        map[string][]string `json:"keywords,omitempty"`
 	Clipboard       ClipboardConfig     `json:"clipboard"`
+	Snippets        SnippetsConfig      `json:"snippets"`
 	Files           FilesConfig         `json:"files"`
 	Interpreters    map[string]string   `json:"interpreters"` // 扩展名 → 解释器
 	URIAllowlist    []string            `json:"uriAllowlist"` // 允许通过 URI 直接执行的命令 ID
@@ -385,6 +480,7 @@ type Config struct {
 	DisabledPlugins []string            `json:"disabledPlugins"` // 停用的扩展：不加载、不占快捷键、窗口和后端进程都关掉
 	DetachOnHotkey  map[string]bool     `json:"detachOnHotkey"`  // 这些命令按直达热键时直接以独立窗口打开
 	HotkeyInput     map[string]string   `json:"hotkeyInput"`     // 这些命令按直达热键时带入的内容：selection（默认）| clipboard | both | none
+	AI              AIConfig            `json:"ai"`
 	Translate       TranslateConfig     `json:"translate"`
 	Speech          SpeechConfig        `json:"speech"`
 	OCR             OCRConfig           `json:"ocr"`
@@ -439,6 +535,7 @@ func DefaultConfig() *Config {
 		AutoFillSeconds: 0,
 		MaxResults:      50,
 		HalfLifeDays:    14,
+		HomeSort:        "frecency",
 		Appearance: Appearance{
 			Theme:       "system",
 			Accent:      "#2f6bff",
@@ -455,7 +552,8 @@ func DefaultConfig() *Config {
 		Modules:         DefaultModules(),
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
-		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules()},
+		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules(), WindowMode: "panel", ClickAction: "double", HideAfterPaste: true, DrawerWidth: 360, CaretWidth: 360, CaretHeight: 460},
+		Snippets:        SnippetsConfig{WindowMode: "panel", ClickAction: "double", HideAfterPaste: true, DrawerWidth: 360, CaretWidth: 360, CaretHeight: 460},
 		Files:           FilesConfig{Roots: []string{"~/Desktop", "~/Documents", "~/Downloads"}, FindPreview: true, FindMeta: true, FindScope: "home"},
 		Interpreters:    map[string]string{},
 		URIAllowlist:    []string{},
@@ -464,6 +562,7 @@ func DefaultConfig() *Config {
 		DisabledPlugins: []string{},
 		DetachOnHotkey:  map[string]bool{},
 		HotkeyInput:     map[string]string{},
+		AI:              AIConfig{Providers: []AIProvider{}},
 		Speech: SpeechConfig{
 			Word: "youdao", Sentence: "edge", Accent: "us",
 			Edge:   EdgeTTS{Mode: "auto", Command: "edge-tts", Voices: DefaultEdgeVoices()},
@@ -484,7 +583,7 @@ func DefaultConfig() *Config {
 			BossKey: "Alt+Shift+M", FontSize: 17, LineHeight: 1.85, Theme: "auto",
 			StealthOpacity: 18, StealthLines: 2,
 		},
-		Pin: PinConfig{Hotkey: "Ctrl+Win+T", Border: true, Thickness: 6, Opacity: 100, Rounded: true, Sound: true, Exclude: []string{}},
+		Pin: PinConfig{Hotkey: "Ctrl+Win+T", Border: true, Thickness: DefaultPinThickness, Opacity: 100, Rounded: true, Sound: true, Exclude: []string{}},
 	}
 	c.addWebPresets(0)
 	return c
@@ -519,6 +618,9 @@ func (c *Config) Normalize() {
 	}
 	if c.HalfLifeDays <= 0 {
 		c.HalfLifeDays = d.HalfLifeDays
+	}
+	if c.HomeSort != "recent" {
+		c.HomeSort = "frecency"
 	}
 	a := &c.Appearance
 	if a.Theme != "light" && a.Theme != "dark" {
@@ -559,6 +661,50 @@ func (c *Config) Normalize() {
 	if c.Clipboard.MaskRules == nil {
 		c.Clipboard.MaskRules = []string{}
 	}
+	switch c.Clipboard.WindowMode {
+	case "panel", "drawer-right", "drawer-left", "caret":
+	default:
+		c.Clipboard.WindowMode = "panel"
+	}
+	switch c.Clipboard.ClickAction {
+	case "double", "single":
+	default:
+		c.Clipboard.ClickAction = "double"
+	}
+	if c.Clipboard.DrawerWidth <= 0 {
+		c.Clipboard.DrawerWidth = d.Clipboard.DrawerWidth
+	}
+	c.Clipboard.DrawerWidth = clamp(c.Clipboard.DrawerWidth, 280, 640)
+	if c.Clipboard.CaretWidth <= 0 {
+		c.Clipboard.CaretWidth = d.Clipboard.CaretWidth
+	}
+	c.Clipboard.CaretWidth = clamp(c.Clipboard.CaretWidth, 280, 720)
+	if c.Clipboard.CaretHeight <= 0 {
+		c.Clipboard.CaretHeight = d.Clipboard.CaretHeight
+	}
+	c.Clipboard.CaretHeight = clamp(c.Clipboard.CaretHeight, 300, 900)
+	switch c.Snippets.WindowMode {
+	case "panel", "drawer-right", "drawer-left", "caret":
+	default:
+		c.Snippets.WindowMode = "panel"
+	}
+	switch c.Snippets.ClickAction {
+	case "double", "single":
+	default:
+		c.Snippets.ClickAction = "double"
+	}
+	if c.Snippets.DrawerWidth <= 0 {
+		c.Snippets.DrawerWidth = d.Snippets.DrawerWidth
+	}
+	c.Snippets.DrawerWidth = clamp(c.Snippets.DrawerWidth, 280, 640)
+	if c.Snippets.CaretWidth <= 0 {
+		c.Snippets.CaretWidth = d.Snippets.CaretWidth
+	}
+	c.Snippets.CaretWidth = clamp(c.Snippets.CaretWidth, 280, 720)
+	if c.Snippets.CaretHeight <= 0 {
+		c.Snippets.CaretHeight = d.Snippets.CaretHeight
+	}
+	c.Snippets.CaretHeight = clamp(c.Snippets.CaretHeight, 300, 900)
 	if c.Modules == nil {
 		c.Modules = map[string]Module{}
 	}
@@ -566,6 +712,10 @@ func (c *Config) Normalize() {
 		if _, ok := c.Modules[id]; !ok {
 			c.Modules[id] = m
 		}
+	}
+	if k, ok := c.Modules["knowledge"]; ok && k.Global {
+		k.Global = false
+		c.Modules["knowledge"] = k
 	}
 	if c.Hotkeys == nil {
 		c.Hotkeys = map[string]string{}
@@ -693,9 +843,53 @@ func (c *Config) Normalize() {
 			delete(c.HotkeyInput, id)
 		}
 	}
+	// 先整理 AI 模型池，再整理依赖它的翻译、精读和 OCR 顺序。
+	if c.AI.Providers == nil {
+		c.AI.Providers = []AIProvider{}
+	} else {
+		seenAI := map[string]bool{}
+		cleaned := make([]AIProvider, 0, len(c.AI.Providers))
+		for _, p := range c.AI.Providers {
+			p.ID = strings.TrimSpace(p.ID)
+			if p.ID == "" || seenAI[p.ID] {
+				continue
+			}
+			seenAI[p.ID] = true
+			p.Name = strings.TrimSpace(p.Name)
+			p.BaseURL = strings.TrimSpace(p.BaseURL)
+			p.Model = strings.TrimSpace(p.Model)
+			switch p.Kind {
+			case "openai", "claude", "gemini":
+			default:
+				p.Kind = "openai"
+			}
+			if p.Name == "" {
+				if p.Model != "" {
+					p.Name = p.Model
+				} else {
+					p.Name = p.ID
+				}
+			}
+			cleaned = append(cleaned, p)
+		}
+		c.AI.Providers = cleaned
+	}
 	t := &c.Translate
-	t.Services = t.ServiceOrder()
+	t.Services = t.ServiceOrder(c.AI)
 	t.Provider = t.Services[0].ID
+	if len(t.Study.Providers) > 0 {
+		var sp []string
+		for _, id := range t.Study.Providers {
+			id = strings.TrimSpace(id)
+			if id == "" || slices.Contains(sp, id) {
+				continue
+			}
+			if _, ok := c.AI.Find(id); ok {
+				sp = append(sp, id)
+			}
+		}
+		t.Study.Providers = sp
+	}
 	switch t.Study.Provider {
 	case "claude", "openai", "own":
 	default:
@@ -725,6 +919,9 @@ func (c *Config) Normalize() {
 	case "system", "claude", "openai":
 	default:
 		c.OCR.Engine = "system"
+	}
+	if len(c.OCR.Engines) > 0 {
+		c.OCR.Engines = c.OCR.EffectiveEngines(c.AI)
 	}
 	switch c.OCR.Language {
 	case "zh", "en", "ja", "ko":
@@ -773,7 +970,7 @@ func (c *Config) Normalize() {
 // Normalize 把置顶设置里写坏的值拉回合理范围。
 func (p *PinConfig) Normalize() {
 	if p.Thickness <= 0 {
-		p.Thickness = 6
+		p.Thickness = DefaultPinThickness
 	}
 	p.Thickness = clamp(p.Thickness, 1, 40)
 	if p.Opacity <= 0 {
@@ -822,6 +1019,7 @@ func ParseConfig(data []byte) (*Config, error) {
 		Web        json.RawMessage            `json:"web"`
 		WebPresets *int                       `json:"webPresets"`
 		Clipboard  map[string]json.RawMessage `json:"clipboard"`
+		Snippets   map[string]json.RawMessage `json:"snippets"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, describeJSONError(data, err)
@@ -839,6 +1037,12 @@ func ParseConfig(data []byte) (*Config, error) {
 	}
 	if _, has := raw.Clipboard["maskRules"]; !has {
 		c.Clipboard.MaskRules = DefaultMaskRules()
+	}
+	if _, has := raw.Clipboard["hideAfterPaste"]; !has {
+		c.Clipboard.HideAfterPaste = true
+	}
+	if _, has := raw.Snippets["hideAfterPaste"]; !has {
+		c.Snippets.HideAfterPaste = true
 	}
 	switch {
 	case raw.Web == nil:

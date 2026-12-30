@@ -161,13 +161,13 @@ type TranslateEvent struct {
 
 // Translate 翻译文字；大模型的译文边生成边推送。没有指定服务时按设置里的优先级依次试。
 func (t *Translator) Translate(ctx context.Context, req translate.Request, out *mygo.Channel[TranslateEvent]) error {
-	cfg := t.a.config.Get().Translate
-	res, err := translate.Translate(ctx, cfg, t.a.secret, req, translate.Hooks{
+	all := t.a.config.Get()
+	res, err := translate.Translate(ctx, all.AI, all.Translate, t.a.secret, req, translate.Hooks{
 		Start: func(p string) { _ = out.Send(TranslateEvent{Kind: "start", Text: p}) },
 		Delta: func(s string) { _ = out.Send(TranslateEvent{Kind: "delta", Text: s}) },
 	})
 	for _, f := range res.Failed {
-		logWarn("translate", "%s 没有成功，换了下一个：%s", translate.Names[f.Provider], f.Error)
+		logWarn("translate", "%s 没有成功，换了下一个：%s", translate.ProviderName(all.AI, f.Provider), f.Error)
 	}
 	if err != nil {
 		return err
@@ -180,13 +180,30 @@ func (t *Translator) Translate(ctx context.Context, req translate.Request, out *
 
 // Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。
 func (t *Translator) Study(ctx context.Context, req translate.StudyRequest, out *mygo.Channel[string]) (string, error) {
-	return translate.Study(ctx, t.a.config.Get().Translate, t.a.secret, req, func(s string) { _ = out.Send(s) })
+	all := t.a.config.Get()
+	return translate.Study(ctx, all.AI, all.Translate, t.a.secret, req, func(s string) { _ = out.Send(s) })
 }
+
+// StartStudy 在后台启动一个可接力订阅的 AI 精读任务，返回任务 ID（分离窗口时不会中断）。
+func (t *Translator) StartStudy(req translate.StudyRequest) string {
+	all := t.a.config.Get()
+	return t.a.studies.start(all.AI, all.Translate, t.a.secret, req)
+}
+
+// FollowStudy 订阅一个后台 AI 精读任务：先推送当前已有快照，再继续推送后续增量直到完成。
+func (t *Translator) FollowStudy(ctx context.Context, id string, out *mygo.Channel[StudyStreamEvent]) error {
+	return t.a.studies.follow(ctx, id, func(ev StudyStreamEvent) error { return out.Send(ev) })
+}
+
+// CancelStudy 显式停止一个后台 AI 精读任务。
+func (t *Translator) CancelStudy(id string) { t.a.studies.cancel(id) }
 
 // ServiceState 是一个翻译服务的状态。填好了又开着的才参与自动选择。
 type ServiceState struct {
 	ID    string `json:"id"`
-	On    bool   `json:"on"`    // 开关开着
+	Name  string `json:"name"`
+	Kind  string `json:"kind"` // openai | claude | gemini | youdao | baidu
+	On    bool   `json:"on"`   // 开关开着
 	Ready bool   `json:"ready"` // 密钥和必填项填好了
 }
 
@@ -200,12 +217,23 @@ type ServiceStatus struct {
 
 // ServiceStatus 返回每个翻译服务开没开、填没填好，以及能不能用 AI 精读。
 func (t *Translator) ServiceStatus() ServiceStatus {
-	cfg := t.a.config.Get().Translate
+	all := t.a.config.Get()
+	cfg := all.Translate
 	out := ServiceStatus{}
-	for _, s := range cfg.ServiceOrder() {
-		out.Services = append(out.Services, ServiceState{ID: s.ID, On: s.On, Ready: translate.Configured(cfg, t.a.secret, s.ID)})
+	for _, s := range cfg.ServiceOrder(all.AI) {
+		kind := s.ID
+		if p, ok := all.AI.Find(s.ID); ok {
+			kind = p.Kind
+		}
+		out.Services = append(out.Services, ServiceState{
+			ID:    s.ID,
+			Name:  translate.ProviderName(all.AI, s.ID),
+			Kind:  kind,
+			On:    s.On,
+			Ready: translate.Configured(all.AI, cfg, t.a.secret, s.ID),
+		})
 	}
-	if models, err := translate.StudyModels(cfg, t.a.secret); err != nil {
+	if models, err := translate.StudyModels(all.AI, cfg, t.a.secret); err != nil {
 		out.StudyNote = err.Error()
 	} else {
 		out.Study, out.StudyModel = true, models[0].Model
@@ -247,10 +275,11 @@ func (t *Translator) SetKey(name, value string) error {
 func (t *Translator) Test(ctx context.Context, provider string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
+	all := t.a.config.Get()
 	if provider == "study" {
-		return translate.Study(ctx, t.a.config.Get().Translate, t.a.secret, translate.StudyRequest{Text: "hello", To: "zh", Concise: true}, func(string) {})
+		return translate.Study(ctx, all.AI, all.Translate, t.a.secret, translate.StudyRequest{Text: "hello", To: "zh", Concise: true}, func(string) {})
 	}
-	res, err := translate.Translate(ctx, t.a.config.Get().Translate, t.a.secret, translate.Request{Text: "Hello, world", To: "zh", Provider: provider}, translate.Hooks{})
+	res, err := translate.Translate(ctx, all.AI, all.Translate, t.a.secret, translate.Request{Text: "Hello, world", To: "zh", Provider: provider}, translate.Hooks{})
 	if err != nil {
 		return "", err
 	}

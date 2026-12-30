@@ -42,10 +42,13 @@ func main() {
 	mygo.Bind(&Settings{a: a})
 	mygo.Bind(&Windows{a: a})
 	mygo.Bind(&Translator{a: a})
+	mygo.Bind(&AI{a: a})
 	mygo.Bind(&Dictionary{a: a})
 	mygo.Bind(&Hosts{a: a})
 	mygo.Bind(&OCR{a: a})
 	mygo.Bind(&Screenshot{a: a})
+	mygo.Bind(&PinShot{a: a})
+	mygo.Bind(&Sticky{a: a})
 	mygo.Bind(&Library{a: a})
 	mygo.Bind(&DevTools{a: a})
 	mygo.Bind(&FileTypes{a: a})
@@ -53,6 +56,7 @@ func main() {
 	mygo.Bind(&Finder{a: a})
 	mygo.Bind(&Calc{a: a})
 	mygo.Bind(&Clips{a: a})
+	mygo.Bind(&Snippets{a: a})
 	mygo.Bind(&WinTools{a: a})
 	mygo.Bind(&Speech{a: a})
 	mygo.Bind(&Auto{a: a})
@@ -110,6 +114,7 @@ func main() {
 		if a.pluginHost != nil {
 			a.pluginHost.stopAll() // 扩展的后端进程不能留在后台
 		}
+		platform.StopKeyHook()
 		platform.UnpinAll() // 置顶了的窗口放回去，不然退出后它们一直待在最上面
 	})
 	mygo.App.WhenReady(a.ready)

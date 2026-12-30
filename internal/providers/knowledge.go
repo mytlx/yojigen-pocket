@@ -12,6 +12,7 @@ type Knowledge struct {
 	Snippets  *Snippets
 	Clipboard *Clipboard
 	Plugins   *Plugins
+	Stickies  func(req *core.Request) []core.Item
 }
 
 // Info 实现 core.Provider。
@@ -51,6 +52,16 @@ func (k *Knowledge) Search(ctx context.Context, req *core.Request) []core.Item {
 			}
 			// 保持合理排序，不让无时间排序的片段把收藏剪贴板和最近笔记挤下去。
 			items[i].Score *= 0.92
+		}
+		out = append(out, items...)
+	}
+	if k.Stickies != nil {
+		items := k.Stickies(req)
+		for i := range items {
+			if items[i].SourceLabel == "" {
+				items[i].SourceLabel = "便利贴"
+			}
+			items[i].Score *= 0.94
 		}
 		out = append(out, items...)
 	}

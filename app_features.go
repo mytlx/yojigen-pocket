@@ -28,7 +28,6 @@ import (
 	"github.com/egoist/mygo"
 
 	"yojigen-pocket/internal/core"
-	"yojigen-pocket/internal/llm"
 	"yojigen-pocket/internal/ocr"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
@@ -91,7 +90,7 @@ func (r DetachRequest) key() string {
 
 // detach 把功能页分离成独立窗口。同一个功能已经有窗口时，切过去并换上新的输入。
 // featureWidths 是需要更宽窗口的功能页分离出来时的宽度。
-var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
+var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "snippets": 820, "sticky": 760, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
 
 // 独立窗口最小的宽和高。拖主窗口边缘时也只能缩到这么小。
 const detachedMinWidth, detachedMinHeight = 420, 300
@@ -126,7 +125,7 @@ func (a *App) endResize() {
 }
 
 // modulePages 是有独立页面的内置模块：模块 ID → 功能页的 ID。
-var modulePages = map[string]string{"calc": "features:calc", "clipboard": "features:clipboard", "files": "features:find"}
+var modulePages = map[string]string{"calc": "features:calc", "clipboard": "features:clipboard", "snippets": "features:snippets", "files": "features:find"}
 
 // openModule 带着模块的前缀打开搜索框（没有独立页面的模块）。
 func (a *App) openModule(name string) {
@@ -242,6 +241,9 @@ func (a *App) detach(req DetachRequest) (int, error) {
 		a.detachedMu.Lock()
 		delete(a.detached, id)
 		a.detachedMu.Unlock()
+		if req.Feature == "inputtest" && !a.hasDetachedFeature("inputtest") {
+			a.setKeyTestHook(false)
+		}
 		a.windowsChanged()
 	})
 	win.OnShow(a.windowsChanged)
@@ -253,7 +255,10 @@ func (a *App) detach(req DetachRequest) (int, error) {
 		case <-time.After(3 * time.Second):
 		}
 	}
-	a.hidePanel()
+	// 单独弹出剪贴板/文本片段独立窗口时，若主窗口正停留在翻译等工具页，不要把它顶没。
+	if !((req.Feature == "clipboard" || req.Feature == "snippets") && a.panelInTool.Load()) {
+		a.hidePanel()
+	}
 	a.updatePolicy()
 	return id, nil
 }
@@ -410,16 +415,6 @@ func cleanupOld(dir string, keep int) {
 	}
 }
 
-func (a *App) llmConfig(provider string) llm.Config {
-	t := a.config.Get().Translate
-	switch provider {
-	case llm.OpenAI:
-		return llm.Config{Provider: llm.OpenAI, BaseURL: t.OpenAI.BaseURL, Model: t.OpenAI.Model, APIKey: a.secret(translate.KeyOpenAI)}
-	default:
-		return llm.Config{Provider: llm.Claude, BaseURL: t.Claude.BaseURL, Model: t.Claude.Model, APIKey: a.secret(translate.KeyClaude)}
-	}
-}
-
 // secretStore 存放密钥。端到端测试的构建换成内存里的，不碰用户真实的钥匙串。
 type secretStore interface {
 	Get(name string) ([]byte, error)
@@ -438,11 +433,47 @@ func (a *App) secret(name string) string {
 }
 
 func (a *App) recognize(ctx context.Context, path string) (ocr.Result, error) {
-	cfg := a.config.Get().OCR
-	return ocr.Recognize(ctx, path, ocr.Options{
-		Engine: cfg.Engine, Language: cfg.Language, Model: a.llmConfig(cfg.Engine),
-		TempDir: filepath.Join(a.paths.Cache, "ocr"),
-	})
+	cfg := a.config.Get()
+	engines := cfg.OCR.EffectiveEngines(cfg.AI)
+	var lastErr error
+	for i, id := range engines {
+		var opts ocr.Options
+		if id == "system" {
+			opts = ocr.Options{
+				Engine:   "system",
+				Language: cfg.OCR.Language,
+				TempDir:  filepath.Join(a.paths.Cache, "ocr"),
+			}
+		} else if p, ok := cfg.AI.Find(id); ok {
+			opts = ocr.Options{
+				Engine:   p.Kind,
+				Language: cfg.OCR.Language,
+				Model:    a.aiLLMConfig(p),
+				TempDir:  filepath.Join(a.paths.Cache, "ocr"),
+			}
+		} else {
+			continue
+		}
+		res, err := ocr.Recognize(ctx, path, opts)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return ocr.Result{}, ctx.Err()
+		}
+		if i < len(engines)-1 {
+			name := "系统离线"
+			if id != "system" {
+				name = translate.ProviderName(cfg.AI, id)
+			}
+			logWarn("ocr", "%s 识别失败，切换下一个引擎：%v", name, err)
+		}
+	}
+	if lastErr != nil {
+		return ocr.Result{}, lastErr
+	}
+	return ocr.Result{}, errors.New("没有可用的文字识别引擎")
 }
 
 var errScreenPermission = errors.New("没有「屏幕录制」权限，截不到其他应用的窗口。请在「系统设置 → 隐私与安全性 → 屏幕录制」里允许 Yojigen Pocket，然后重启本应用")
@@ -465,9 +496,63 @@ func (a *App) featureCommands() []*providers.FeatureCommand {
 		{ID: "ocr-translate", Feature: "ocr", Title: "截图识别并翻译", Icon: "svg:languages", Category: "效率工具", Desc: "识别后带着文字打开翻译",
 			Keywords: []string{"ocrt", "jtfy", "截图翻译"},
 			Run:      a.captureCommand(shotTranslate)},
-		{ID: "screenshot", Feature: "ocr", Title: "截图到剪贴板", Icon: "svg:crop", Category: "效率工具", Desc: "框选屏幕区域，复制图片，也可以保存、识别文字或翻译",
+		{ID: "screenshot", Feature: "ocr", Title: "截图到剪贴板", Icon: "svg:crop", Category: "效率工具", Desc: "框选屏幕区域，支持标注、马赛克、贴图、复制、保存与识别文字",
 			Keywords: []string{"jp", "jieping", "snip", "capture", "截屏", "屏幕截图"},
 			Run:      a.captureCommand(shotCopy)},
+		{ID: "screenshot-pin", Feature: "ocr", Title: "截图并贴图", Icon: "svg:pin", Category: "效率工具", Desc: "框选屏幕区域并直接钉在屏幕上悬浮置顶（Snipaste 贴图）",
+			Keywords: []string{"tie", "tietu", "snipaste", "pinshot", "贴图", "截图贴图", "屏幕贴图"},
+			Run:      a.captureCommand(shotPin)},
+		{ID: "pin-clipboard", Feature: "ocr", Title: "贴图剪贴板", Icon: "svg:pin", Category: "效率工具", Desc: "将剪贴板里的图片或文字立刻悬浮贴在屏幕上",
+			Keywords: []string{"tie", "tietu", "pinclip", "f3", "剪贴板贴图", "贴图"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				if err := a.pinFromClipboard(); err != nil {
+					a.host.Notify("无法贴图", err.Error())
+				}
+				return nil
+			}},
+		{ID: "pin-toggle", Feature: "ocr", Title: "隐藏/显示全部贴图", Icon: "svg:eye-off", Category: "效率工具", Desc: "一键收起或恢复屏幕上所有的悬浮贴图",
+			Keywords: []string{"pinhide", "贴图隐藏", "贴图显示"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.pinShots.toggleAllVisible()
+				return nil
+			}},
+		{ID: "pin-clear", Feature: "ocr", Title: "关闭全部贴图", Icon: "svg:trash", Category: "效率工具", Desc: "关闭屏幕上全部悬浮贴图窗口",
+			Keywords: []string{"pinclear", "清空贴图", "关闭贴图"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.pinShots.closeAll()
+				return nil
+			}},
+		{ID: "sticky-new", Feature: "sticky", Title: "新建便利贴", Icon: "svg:sticky", Category: "效率工具", Desc: "在桌面新建一张可编辑便签，支持自定义底色、收起与穿透",
+			Keywords: []string{"blt", "bianlitie", "newsticky", "新建便利贴", "新建便签"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				_, err := a.stickies.create("", "")
+				return err
+			}},
+		{ID: "sticky-clipboard", Feature: "sticky", Title: "剪贴板贴成便利贴", Icon: "svg:sticky", Category: "效率工具", Desc: "把当前剪贴板的文字贴成桌面可编辑便利贴",
+			Keywords: []string{"bltc", "贴文字", "剪贴板便利贴"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				_, err := a.stickies.create(strings.TrimSpace(mygo.Clipboard.ReadText()), "")
+				return err
+			}},
+		{ID: "sticky-toggle", Feature: "sticky", Title: "隐藏/显示全部便利贴", Icon: "svg:eye-off", Category: "效率工具", Desc: "一键收起或恢复桌面上全部便利贴",
+			Keywords: []string{"blth", "隐藏便利贴", "显示便利贴"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.stickies.toggleAllVisible()
+				return nil
+			}},
+		{ID: "sticky-reset-ct", Feature: "sticky", Title: "取消全部便利贴穿透", Icon: "svg:sticky", Category: "效率工具", Desc: "让所有处于鼠标穿透态的便利贴恢复可点击编辑",
+			Keywords: []string{"bltct", "取消穿透", "取消便利贴穿透"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.stickies.resetClickThrough()
+				return nil
+			}},
 		{ID: "reader-stealth", Feature: "reader", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
 			Keywords: []string{"mymo", "stealth", "小窗"},
 			Run: func(_ context.Context, r *core.Run) error {
@@ -505,6 +590,49 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) { a.setHotkeysOff(it.Checked) }},
 		{Label: "暂停剪贴板记录", Type: mygo.MenuItemCheckbox, Checked: a.config.Get().Clipboard.Paused,
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) { _ = a.setClipboardPaused(it.Checked) }},
+	}
+	if runtime.GOOS == "windows" {
+		items = append(items, &mygo.MenuItem{
+			Label:   "低级键盘钩子（支持 Win+V）",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: a.config.Get().WinKeyHook,
+			Click:   func(it *mygo.MenuItem, _ *mygo.Window) { a.setWinKeyHook(it.Checked) },
+		})
+	}
+	if a.stickies != nil {
+		n := a.stickies.openCount()
+		label := "桌面便利贴"
+		if n > 0 {
+			label = fmt.Sprintf("桌面便利贴（%d）", n)
+		}
+		stickySub := []*mygo.MenuItem{
+			{Label: "新建便利贴", Click: func(*mygo.MenuItem, *mygo.Window) { _, _ = a.stickies.create("", "") }},
+		}
+		if n > 0 {
+			stickySub = append(stickySub, &mygo.MenuItem{Label: "隐藏/显示全部便利贴", Click: func(*mygo.MenuItem, *mygo.Window) { a.stickies.toggleAllVisible() }})
+		}
+		if a.stickies.hasClickThrough() {
+			stickySub = append(stickySub, &mygo.MenuItem{Label: "取消全部鼠标穿透", Click: func(*mygo.MenuItem, *mygo.Window) { a.stickies.resetClickThrough() }})
+		}
+		stickySub = append(stickySub,
+			mygo.Separator(),
+			&mygo.MenuItem{Label: "管理全部便利贴…", Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.openItem("features:sticky", false) }},
+		)
+		items = append(items, &mygo.MenuItem{Label: label, Submenu: stickySub})
+	}
+	if a.pinShots != nil && a.pinShots.count() > 0 {
+		n := a.pinShots.count()
+		pinSub := []*mygo.MenuItem{
+			{Label: "隐藏/显示全部贴图", Click: func(*mygo.MenuItem, *mygo.Window) { a.pinShots.toggleAllVisible() }},
+		}
+		if a.pinShots.hasClickThrough() {
+			pinSub = append(pinSub, &mygo.MenuItem{Label: "取消全部鼠标穿透", Click: func(*mygo.MenuItem, *mygo.Window) { a.pinShots.resetClickThrough() }})
+		}
+		pinSub = append(pinSub,
+			mygo.Separator(),
+			&mygo.MenuItem{Label: "关闭全部贴图", Click: func(*mygo.MenuItem, *mygo.Window) { a.pinShots.closeAll() }},
+		)
+		items = append(items, &mygo.MenuItem{Label: fmt.Sprintf("屏幕贴图（%d）", n), Submenu: pinSub})
 	}
 	if len(list) > 0 {
 		var sub []*mygo.MenuItem
@@ -765,6 +893,18 @@ type CatalogItem struct {
 // 道具库的分类顺序。
 var catalogOrder = []string{"效率工具", "开发工具", "游戏", "内置模块", "扩展", "脚本命令", "系统指令", "网页搜索", "文本片段", "Pocket"}
 
+// moduleCatalogCategory 将需要直接暴露在道具库工具分类里的内置模块归到对应分类。
+var moduleCatalogCategory = map[string]string{
+	"ports": "开发工具",
+}
+
+func moduleCategory(id string) string {
+	if cat, ok := moduleCatalogCategory[id]; ok {
+		return cat
+	}
+	return "内置模块"
+}
+
 func (a *App) catalogItems() []CatalogItem {
 	cfg := a.config.Get()
 	hotkeys := a.commands.Hotkeys()
@@ -812,7 +952,7 @@ func (a *App) catalogItems() []CatalogItem {
 		meta := moduleMeta[id]
 		_, hasPage := modulePages[id]
 		item := CatalogItem{
-			ID: "module:" + id, Title: meta.title, Subtitle: moduleDescriptions[id], Icon: meta.icon, Category: "内置模块",
+			ID: "module:" + id, Title: meta.title, Subtitle: moduleDescriptions[id], Icon: meta.icon, Category: moduleCategory(id),
 			Prefix: m.Prefix, Kind: "module", Enabled: m.Enabled,
 			// 有页面的能开独立窗口；有页面或有前缀的能绑快捷键（按下就是打开它）。
 			Hotkey: hotkeys["module:"+id], CanDetach: hasPage, CanHotkey: hasPage || m.Prefix != "",
@@ -867,6 +1007,20 @@ func (a *App) catalogItems() []CatalogItem {
 	return out
 }
 
+// recordUsage 记录一次非搜索入口打开并通知首页刷新排序。
+func (a *App) recordUsage(id string) {
+	if a.engine != nil && a.engine.RecordUsage(id) {
+		ResultsChanged.Broadcast(struct{}{})
+	}
+}
+
+func pluginItemID(pluginID, toolID string) string {
+	if toolID == "" || toolID == pluginID {
+		return "plugins:" + pluginID
+	}
+	return "plugins:" + pluginID + "/" + toolID
+}
+
 // openItem 以默认动作打开一项：功能页在主窗口里打开（或直接分离），其他命令直接执行。
 func (a *App) openItem(id string, detached bool) error {
 	if a.itemOff(a.config.Get(), id) {
@@ -875,6 +1029,7 @@ func (a *App) openItem(id string, detached bool) error {
 	if name, ok := strings.CutPrefix(id, "module:"); ok {
 		page, hasPage := modulePages[name]
 		if !hasPage {
+			a.recordUsage("scope:" + name)
 			a.openModule(name)
 			return nil
 		}
@@ -886,10 +1041,22 @@ func (a *App) openItem(id string, detached bool) error {
 	}
 	if len(it.Actions) > 0 && it.Actions[0].Type == core.ActionView && it.Actions[0].View != nil {
 		v := it.Actions[0].View
+		if !detached && (it.ID == "features:clipboard" || it.ID == "features:snippets") {
+			feat := strings.TrimPrefix(it.ID, "features:")
+			if a.overlayWindowMode(feat) != "panel" {
+				a.recordUsage(it.ID)
+				a.toggleOverlay(feat)
+				return nil
+			}
+		}
 		if detached {
 			_, err := a.detach(detachRequestFor(v))
+			if err == nil {
+				a.recordUsage(it.ID)
+			}
 			return err
 		}
+		a.recordUsage(it.ID)
 		a.showPanelWithView(v)
 		return nil
 	}

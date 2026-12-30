@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { RotateCcw } from "lucide-preact";
-import { Settings } from "../mygo";
+import { Settings, events } from "../mygo";
 import { keyLabel } from "./keys";
 import { Btn, Seg } from "./ui";
 import type { FeatureProps } from "./types";
@@ -67,7 +67,7 @@ const cap = (code: string, mac: boolean) => {
   return keyLabel(code, mac);
 };
 
-function KeyboardTest({ mac, armed }: { mac: boolean; armed: boolean }) {
+function KeyboardTest({ mac, win, armed }: { mac: boolean; win: boolean; armed: boolean }) {
   const board = useMemo(() => layout(mac), [mac]);
   const [down, setDown] = useState<Set<string>>(new Set());
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -75,50 +75,70 @@ function KeyboardTest({ mac, armed }: { mac: boolean; armed: boolean }) {
   const [maxDown, setMaxDown] = useState(0);
   const [chatter, setChatter] = useState<Record<string, number>>({});
   const [unknown, setUnknown] = useState<Record<string, number>>({});
+  const [winKeyHook, setWinKeyHook] = useState(false);
   const times = useRef<Record<string, number>>({});
   const held = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    if (!win) return;
+    void Settings.get().then((v) => setWinKeyHook(!!v.config.winKeyHook));
+    return events.configChanged.on((v) => setWinKeyHook(!!v.config.winKeyHook));
+  }, [win]);
+
+  useEffect(() => {
     if (!armed) return;
     const known = new Set(board.keys.map((k) => k.code));
+    const handleDown = (code: string, key: string, keyCode: number) => {
+      if (!code) return;
+      const now = performance.now();
+      // 松开后不到 30 毫秒又按下：人按不了这么快，多半是按键抖动（连击）。
+      const up = times.current[code];
+      if (up && now - up < 30) setChatter((c) => ({ ...c, [code]: (c[code] ?? 0) + 1 }));
+      held.current.add(code);
+      setDown(new Set(held.current));
+      setMaxDown((m) => Math.max(m, held.current.size));
+      setCounts((c) => ({ ...c, [code]: (c[code] ?? 0) + 1 }));
+      setLast({ key, code, keyCode });
+      if (!known.has(code)) setUnknown((u) => ({ ...u, [code]: (u[code] ?? 0) + 1 }));
+    };
+    const handleUp = (code: string) => {
+      if (!code) return;
+      times.current[code] = performance.now();
+      held.current.delete(code);
+      // 苹果系统上按着 ⌘ 时别的键收不到松开事件：⌘ 松开时把还“按着”的都放掉。
+      if (mac && code.startsWith("Meta")) held.current.clear();
+      setDown(new Set(held.current));
+    };
     const onDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat || !e.code) return;
-      const now = performance.now();
-      // 松开后不到 30 毫秒又按下：人按不了这么快，多半是按键抖动（连击）。
-      const up = times.current[e.code];
-      if (up && now - up < 30) setChatter((c) => ({ ...c, [e.code]: (c[e.code] ?? 0) + 1 }));
-      held.current.add(e.code);
-      setDown(new Set(held.current));
-      setMaxDown((m) => Math.max(m, held.current.size));
-      setCounts((c) => ({ ...c, [e.code]: (c[e.code] ?? 0) + 1 }));
-      setLast({ key: e.key, code: e.code, keyCode: e.keyCode });
-      if (!known.has(e.code)) setUnknown((u) => ({ ...u, [e.code]: (u[e.code] ?? 0) + 1 }));
+      handleDown(e.code, e.key, e.keyCode);
     };
     const onUp = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      times.current[e.code] = performance.now();
-      held.current.delete(e.code);
-      // 苹果系统上按着 ⌘ 时别的键收不到松开事件：⌘ 松开时把还“按着”的都放掉。
-      if (e.code.startsWith("Meta")) held.current.clear();
-      setDown(new Set(held.current));
+      handleUp(e.code);
     };
     const clear = () => {
       held.current.clear();
       setDown(new Set());
     };
+    const offHook = events.inputtestKey.on((ev) => {
+      if (ev.down) handleDown(ev.code, ev.key, ev.keyCode);
+      else handleUp(ev.code);
+    });
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", onUp, true);
     window.addEventListener("blur", clear);
     return () => {
+      offHook();
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", clear);
       clear();
     };
-  }, [armed, board]);
+  }, [armed, board, mac]);
 
   const reset = () => {
     setCounts({});
@@ -164,7 +184,15 @@ function KeyboardTest({ mac, armed }: { mac: boolean; armed: boolean }) {
       <div class="fx-meta fx-test-notes">
         {suspects.length > 0 && <span class="fx-error-text">疑似连击（松开后 30 毫秒内又触发）：{suspects.map(([c, n]) => `${keyLabel(c, mac)} ×${n}`).join("、")}　</span>}
         {extra.length > 0 && <span>图上没有的键：{extra.map(([c, n]) => `${c} ×${n}`).join("、")}　</span>}
-        <span>{armed ? "按过的键会变色并记下次数。Win / ⌘ 加别的键、PrtSc 等系统自己要用的组合，页面收不到。" : "测试已暂停，点右上角“开始测试”继续。"}</span>
+        <span>
+          {armed
+            ? win
+              ? winKeyHook
+                ? "按过的键会变色并记下次数。已开启低级键盘钩子，可直接回显 Win 键与 PrtSc（Win+L / Ctrl+Alt+Del 除外）。"
+                : "按过的键会变色并记下次数。如需回显 Win / PrtSc，请在「设置 → 快捷键」或托盘开启「低级键盘钩子」。"
+              : "按过的键会变色并记下次数。⌘ 加别的键、PrtSc 等系统自己要用的组合，页面收不到。"
+            : "测试已暂停，点右上角“开始测试”继续。"}
+        </span>
       </div>
     </>
   );
@@ -309,12 +337,17 @@ export function InputTest({ args, ctx }: FeatureProps) {
   const [tab, setTab] = useState<"keyboard" | "mouse">(args.tab === "mouse" ? "mouse" : "keyboard");
   const [armed, setArmed] = useState(true);
   const mac = ctx.platform === "darwin";
+  const win = ctx.platform === "windows";
   const capturing = armed && tab === "keyboard";
   // 测键盘时全局快捷键先停掉：不然按 Alt+空格 会把主窗口收起来。
   useEffect(() => {
     if (!capturing) return;
     void Settings.suspendHotkeys(true);
-    return () => void Settings.suspendHotkeys(false);
+    void Settings.setKeyTestHook(true);
+    return () => {
+      void Settings.setKeyTestHook(false);
+      void Settings.suspendHotkeys(false);
+    };
   }, [capturing]);
 
   return (
@@ -331,7 +364,7 @@ export function InputTest({ args, ctx }: FeatureProps) {
           </>
         )}
       </div>
-      {tab === "keyboard" ? <KeyboardTest mac={mac} armed={armed} /> : <MouseTest />}
+      {tab === "keyboard" ? <KeyboardTest mac={mac} win={win} armed={armed} /> : <MouseTest />}
     </div>
   );
 }

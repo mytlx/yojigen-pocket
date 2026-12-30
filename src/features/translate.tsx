@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Channel } from "mygo-runtime";
 import { ArrowLeft, ArrowLeftRight, BookOpenText, Forward, Settings2, Square } from "lucide-preact";
-import { Dictionary, Launcher, Translator, events, type DictResult, type Language, type Result, type ServiceStatus, type TranslateConfig, type TranslateEvent } from "../mygo";
+import { Dictionary, Launcher, Translator, events, type DictResult, type Language, type Result, type ServiceStatus, type StudyStreamEvent, type TranslateConfig, type TranslateEvent } from "../mygo";
 import { Btn, CopyBtn, useDebounced, useFocus } from "./ui";
 import type { FeatureProps } from "./types";
 import { DictView, SpeakBtn, maybeWord, type Speaker } from "./dictview";
@@ -9,6 +9,7 @@ import { Splitter } from "./json/splitter";
 import "./json/splitter.css";
 import { WordPopover, type Pick } from "./wordpop";
 import { dictCovers, guessLang, langsFor, pickWord, sentenceAt, swapLangs, wantsOnline, type Area } from "./translateflow";
+import { HelpTip } from "../shared/helptip";
 import { renderMarkdown } from "../shared/markdown";
 import { prepareSpeech, speak, stopSpeaking } from "../shared/speech";
 
@@ -51,11 +52,11 @@ interface Snapshot {
  *
  * 在任何地方选中一个词，旁边弹出浮窗查它（wordpop.tsx），不影响当前的查询。
  */
-export function TranslateTool({ input, ctx }: FeatureProps) {
+export function TranslateTool({ input, args, ctx }: FeatureProps) {
   const [text, setText] = useState(input);
   const [langs, setLangs] = useState<Language[]>([]);
-  const [from, setFrom] = useState("auto");
-  const [to, setTo] = useState("auto");
+  const [from, setFrom] = useState(args?.from || "auto");
+  const [to, setTo] = useState(args?.to || "auto");
   const [provider, setProvider] = useState(""); // 空：按优先级自动选
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [dictReady, setDictReady] = useState<boolean | null>(null);
@@ -79,6 +80,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
   const opts = useRef({ autoSpeak: false, dictFirst: true, autoRun: "pause" });
   const channel = useRef<{ close(): void } | null>(null);
   const studyChannel = useRef<{ close(): void } | null>(null);
+  const studyIdRef = useRef("");
   const seq = useRef(0);
   const studySeq = useRef(0);
   const lookupSeq = useRef(0);
@@ -135,14 +137,18 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
     setSource("");
   };
   /** 停下来，已经讲了的留着。 */
-  const stopStudy = () => {
+  const stopStudy = (cancelBackend = true) => {
     studySeq.current++;
     studyChannel.current?.close();
     studyChannel.current = null;
+    if (cancelBackend && studyIdRef.current) {
+      void Translator.cancelStudy(studyIdRef.current);
+    }
     setStudy((s) => (s?.text ? { ...s, busy: false } : null));
   };
-  const clearStudy = () => {
-    stopStudy();
+  const clearStudy = (cancelBackend = true) => {
+    stopStudy(cancelBackend);
+    studyIdRef.current = "";
     setStudy(null);
   };
 
@@ -177,27 +183,71 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
       .finally(() => my === seq.current && setBusy(false));
   };
 
-  const runStudy = () => {
-    if (!q) return;
+  const attachStudy = (id: string, sourceText: string) => {
     studyChannel.current?.close();
+    studyIdRef.current = id;
     const my = ++studySeq.current;
     let buffer = "";
     let frame = 0;
-    setStudy({ source: q, text: "", busy: true });
-    const ch = new Channel<string>((part) => {
-      buffer += part;
-      // 生成得快时一帧里会来好几段，合在一起再画。
-      if (!frame) {
-        frame = requestAnimationFrame(() => {
+    const flush = (extra?: Partial<StudyState>) => {
+      if (my !== studySeq.current) return;
+      setStudy((s) => ({ source: s?.source ?? sourceText, text: buffer, busy: s?.busy ?? true, model: s?.model, error: s?.error, ...extra }));
+    };
+    setStudy({ source: sourceText, text: "", busy: true });
+    const ch = new Channel<StudyStreamEvent>((ev) => {
+      if (my !== studySeq.current) return;
+      if (ev.kind === "snapshot") {
+        buffer = ev.text ?? "";
+        flush({ text: buffer, model: ev.model, busy: !ev.done, error: ev.error || undefined });
+        return;
+      }
+      if (ev.kind === "delta") {
+        buffer += ev.text ?? "";
+        // 生成得快时一帧里会来好几段，合在一起再画。
+        if (!frame) {
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            flush({ text: buffer });
+          });
+        }
+        return;
+      }
+      if (ev.kind === "done") {
+        if (frame) {
+          cancelAnimationFrame(frame);
           frame = 0;
-          if (my === studySeq.current) setStudy((s) => s && { ...s, text: buffer });
-        });
+        }
+        buffer = ev.text ?? buffer;
+        flush({ text: buffer, model: ev.model, busy: false, error: ev.error || undefined });
       }
     });
     studyChannel.current = ch;
-    Translator.study({ text: q, from, to }, ch)
-      .then((model) => my === studySeq.current && setStudy((s) => s && { ...s, text: buffer, model, busy: false }))
-      .catch((e: Error) => my === studySeq.current && setStudy((s) => s && { ...s, text: buffer, error: e.message, busy: false }));
+    Translator.followStudy(id, ch).catch((e: Error) => {
+      if (my !== studySeq.current) return;
+      flush({ text: buffer, error: e.message, busy: false });
+    });
+  };
+
+  const runStudy = () => {
+    if (!q) return;
+    if (studyIdRef.current) {
+      void Translator.cancelStudy(studyIdRef.current);
+      studyIdRef.current = "";
+    }
+    studyChannel.current?.close();
+    const my = ++studySeq.current;
+    setStudy({ source: q, text: "", busy: true });
+    Translator.startStudy({ text: q, from, to })
+      .then((id) => {
+        if (my !== studySeq.current) {
+          void Translator.cancelStudy(id);
+          return;
+        }
+        attachStudy(id, q);
+      })
+      .catch((e: Error) => {
+        if (my === studySeq.current) setStudy({ source: q, text: "", error: e.message, busy: false });
+      });
     setTimeout(() => studyBox.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60);
   };
 
@@ -216,12 +266,12 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
   };
 
   /** 换成另一段原文：先查词典；查不到（或设置里要求）才联网。 */
-  const load = async (value: string, o?: { from: string; to: string }) => {
+  const load = async (value: string, o?: { from: string; to: string }, keepStudy = false) => {
     typedText.current = "";
     setPick(null);
     setText(value);
     clearOnline();
-    clearStudy();
+    if (!keepStudy) clearStudy();
     const r = await lookup(value);
     if (r === undefined) return;
     if (wantsOnline(value, r, { from: o?.from ?? now.current.from, to: o?.to ?? now.current.to, dictFirst: opts.current.dictFirst })) run(value, o);
@@ -386,10 +436,15 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
     void Translator.languages().then(setLangs);
     void Launcher.config().then((v) => {
       const t = v.config.translate;
-      setFrom(t.from);
-      setTo(t.to);
+      const initFrom = args?.from || t.from;
+      const initTo = args?.to || t.to;
+      setFrom(initFrom);
+      setTo(initTo);
       apply(t);
-      if (input.trim()) void load(input, { from: t.from, to: t.to });
+      if (args?.studyId) {
+        attachStudy(args.studyId, input.trim());
+      }
+      if (input.trim()) void load(input, { from: initFrom, to: initTo }, !!args?.studyId);
     });
     refresh();
     const offs = [
@@ -420,7 +475,15 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
     }
   }, [input]);
 
-  useEffect(() => ctx.remember(text), [text]);
+  useEffect(
+    () =>
+      ctx.remember(text, () => ({
+        from,
+        to,
+        ...(studyIdRef.current ? { studyId: studyIdRef.current } : {}),
+      })),
+    [text, from, to],
+  );
   useEffect(() => {
     if (split === defaultSplit) localStorage.removeItem(splitKey);
     else localStorage.setItem(splitKey, String(split));
@@ -458,8 +521,11 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
           onChange={(e) => change({ provider: (e.target as HTMLSelectElement).value })}
         >
           <option value="">自动选择服务</option>
-          {services.map((s) => <option key={s.id} value={s.id}>{names[s.id]}{!s.ready ? "（未配置）" : !s.on ? "（已停用）" : ""}</option>)}
+          {services.map((s) => <option key={s.id} value={s.id}>{s.name || names[s.id] || s.id}{!s.ready ? "（未配置）" : !s.on ? "（已停用）" : ""}</option>)}
         </select>
+        <HelpTip
+          text={`单词优先查离线词典；${autoRun === "pause" ? "输入停顿后自动翻译，回车可立即触发" : autoRun === "paste" ? "粘贴自动翻译，手动输入按回车" : "按回车联网翻译"}。\nShift+回车换行。`}
+        />
         <Btn small ghost icon title="翻译设置" onClick={() => ctx.openSettings("translate")}>
           <Settings2 size={15} />
         </Btn>
@@ -475,7 +541,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
           <textarea
             ref={area}
             class="ui-area fx-translate-src"
-            placeholder={`输入单词或句子。单词直接查离线词典；${autoRun === "pause" ? "句子停下来就翻译，也可以按回车" : autoRun === "paste" ? "粘贴的句子自动翻译，输入的按回车" : "按回车联网翻译"}（Shift+回车换行）`}
+            placeholder="输入或粘贴要翻译的内容…"
             value={text}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}
@@ -527,7 +593,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
             <section class={source !== q && !busy ? "is-stale" : ""}>
               <header class="fx-tr-head">
                 <span>翻译</span>
-                {(result || busy) && <span class="fx-meta">{names[result?.provider ?? using] ?? ""}</span>}
+                {(result || busy) && <span class="fx-meta">{services.find((s) => s.id === (result?.provider ?? using))?.name ?? names[result?.provider ?? using] ?? (result?.provider ?? using)}</span>}
                 <span class="fx-spacer" />
                 {output && (
                   <>
@@ -562,7 +628,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
                 </div>
               )}
               {result?.failed?.map((f) => (
-                <p class="fx-tr-failed" key={f.provider}>{names[f.provider]} 没有成功，已换下一个：{f.error}</p>
+                <p class="fx-tr-failed" key={f.provider}>{services.find((s) => s.id === f.provider)?.name ?? names[f.provider] ?? f.provider} 没有成功，已换下一个：{f.error}</p>
               ))}
             </section>
           )}
@@ -573,7 +639,7 @@ export function TranslateTool({ input, ctx }: FeatureProps) {
                 <span class="fx-meta">{study.model ?? (study.busy ? "生成中…" : "")}</span>
                 <span class="fx-spacer" />
                 {study.busy ? (
-                  <Btn small ghost onClick={stopStudy}><Square size={12} /> 停止</Btn>
+                  <Btn small ghost onClick={() => stopStudy()}><Square size={12} /> 停止</Btn>
                 ) : (
                   <CopyBtn text={study.text} copy={ctx.copy} />
                 )}

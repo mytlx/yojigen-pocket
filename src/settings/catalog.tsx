@@ -38,6 +38,7 @@ const DEDICATED_CATEGORIES = new Set(["内置模块", "脚本命令", "网页搜
 const HYBRID_MODULES: Record<string, { moduleID: string; sourceTarget: string }> = {
   "features:calc": { moduleID: "module:calc", sourceTarget: "calc" },
   "features:clipboard": { moduleID: "module:clipboard", sourceTarget: "clipboard" },
+  "features:snippets": { moduleID: "module:snippets", sourceTarget: "snippets" },
   "features:find": { moduleID: "module:files", sourceTarget: "files" },
 };
 
@@ -219,8 +220,13 @@ export function CatalogSection(props: SectionProps) {
   const configEntryOf = (it: CatalogItem): { label: string; run: () => void } | null => {
     const hybrid = HYBRID_MODULES[it.id];
     if (hybrid) {
+      if (hybrid.sourceTarget === "clipboard") {
+        return { label: "剪贴板浮窗、保留条数与隐私打码设置", run: () => navigate("clipboard") };
+      }
+      if (hybrid.sourceTarget === "snippets") {
+        return { label: "文本片段浮窗、分组与模板管理", run: () => navigate("snippets") };
+      }
       const labels: Record<string, string> = {
-        clipboard: "剪贴板保留条数与忽略应用设置",
         files: "Everything 路径与搜索目录设置",
         calc: "计算器前缀与全局搜索设置",
       };
@@ -231,6 +237,9 @@ export function CatalogSection(props: SectionProps) {
     }
     if (it.id === "features:ocr") {
       return { label: "文字识别引擎与密钥设置", run: () => navigate("ocr") };
+    }
+    if (it.id === "module:ports") {
+      return { label: "端口管理前缀与全局搜索设置", run: () => openSourcesTarget("ports") };
     }
     if (it.id === "features:reader") {
       return { label: "摸鱼阅读老板键与全局翻页设置", run: () => navigate("hotkeys", "reader-boss") };
@@ -658,6 +667,12 @@ export function CatalogSection(props: SectionProps) {
               <div class="ct-grid">
                 {list.map((it) => {
                   const cfgEntry = configEntryOf(it);
+                  const hybrid = HYBRID_MODULES[it.id];
+                  const pairedMod = hybrid ? itemByID.get(hybrid.moduleID) : undefined;
+                  const prefixWords =
+                    it.kind === "module"
+                      ? (it.prefix ?? "").split(/[\s,，]+/).filter(Boolean)
+                      : (pairedMod?.prefix ?? "").split(/[\s,，]+/).filter(Boolean);
                   return (
                     <article
                       key={it.id}
@@ -680,6 +695,24 @@ export function CatalogSection(props: SectionProps) {
                       </div>
                       <div class="ct-tags">
                         {it.pluginOff && <span class="ct-tag is-off">扩展已停用</span>}
+                        {prefixWords.map((k) => {
+                          const clash = pairedMod ? conflictOf(pairedMod, k) : conflictOf(it, k);
+                          return (
+                            <span
+                              class={`ct-tag is-prefix${clash ? " is-conflict" : ""}`}
+                              key={`p:${k}`}
+                              title={clash || "专属搜索前缀（在「搜索来源」中调整）"}
+                              onClick={(e) => {
+                                if (hybrid) {
+                                  e.stopPropagation();
+                                  openSourcesTarget(hybrid.sourceTarget);
+                                }
+                              }}
+                            >
+                              {clash && <TriangleAlert size={10} />}前缀 {k}
+                            </span>
+                          );
+                        })}
                         {(it.keywords ?? []).slice(0, 5).map((k) => {
                           const clash = conflictOf(it, k);
                           return (
@@ -728,7 +761,7 @@ export function CatalogSection(props: SectionProps) {
                               setEditing(null);
                             }}
                           >
-                            <Tag size={13} /> 关键词
+                            <Tag size={13} /> {it.kind === "module" ? "前缀" : "关键词"}
                           </button>
                         )}
                         {cfgEntry && (

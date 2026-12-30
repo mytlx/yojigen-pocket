@@ -384,20 +384,51 @@ func isAsync(p Provider, scope string) bool {
 
 // entrances 生成作用域型数据源的入口项。
 func (e *Engine) entrances(cfg *store.Config, req *Request) []Item {
+	trimmed := strings.TrimSpace(req.Text)
 	var out []Item
 	for _, p := range e.providers {
 		en, ok := p.(Entrance)
 		if !ok {
 			continue
 		}
-		if m, ok := cfg.Modules[p.Info().ID]; !ok || !m.Enabled {
+		info := p.Info()
+		m, ok := cfg.Modules[info.ID]
+		if !ok || !m.Enabled {
 			continue
 		}
-		if it, ok := EntranceItem(p, en.Entrance()); ok {
-			if r := match.Prepare(it.Title).Match(req.Query); r.OK && r.Score > 0 {
-				it.Score, it.Highlights = r.Score, r.Positions
-				out = append(out, it)
+		it, ok := EntranceItem(p, en.Entrance())
+		if !ok {
+			continue
+		}
+		prefixes := m.Prefixes()
+		exact := false
+		if trimmed != "" {
+			for _, pfx := range prefixes {
+				if strings.EqualFold(trimmed, pfx) {
+					exact = true
+					break
+				}
 			}
+		}
+		if exact {
+			it.Exact, it.Score = true, 1
+			out = append(out, it)
+			continue
+		}
+		titleTarget := match.Prepare(it.Title)
+		var extra []*match.Target
+		if info.Title != "" && info.Title != it.Title {
+			extra = append(extra, match.Prepare(info.Title))
+		}
+		for _, pfx := range prefixes {
+			extra = append(extra, match.Prepare(pfx))
+		}
+		if r := match.Best(req.Query, titleTarget, extra...); r.OK && r.Score > 0 {
+			it.Score = r.Score
+			if tr := titleTarget.Match(req.Query); tr.OK && tr.Score > 0 {
+				it.Highlights = tr.Positions
+			}
+			out = append(out, it)
 		}
 	}
 	return out
@@ -489,49 +520,90 @@ func (e *Engine) rank(cfg *store.Config, req *Request, items []Item) []Item {
 	return result
 }
 
-const homeSize = 16
+const (
+	homeSize     = 26 // 常用区供货上限（覆盖 1200px 最大宽度下的 2 行 × 13 列），前端按当前宽度截取 2 行
+	homePinLimit = 64 // 固定区独立名额上限（前端默认折叠为 1 行，可展开全部）
+)
 
-// home 生成首页：置顶在前，其后是最常用的。
+// home 生成首页：常用在前，固定在后且拥有独立名额；具体展示几列几行由前端按窗口宽度决定。
 func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
-	var out []Item
-	add := func(en store.Entry, pinned, used bool) {
-		if seen[en.ID] || len(out) >= homeSize || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
+	seenDedup := map[string]bool{}
+	var pins []Item
+	for _, en := range e.usage.Pins() {
+		if len(pins) >= homePinLimit || seen[en.ID] || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
+			continue
+		}
+		it, ok := e.resolve(en.ID)
+		if !ok {
+			continue
+		}
+		if it.Dedup != "" && seenDedup[it.Dedup] {
+			continue
+		}
+		seen[en.ID] = true
+		if it.Dedup != "" {
+			seenDedup[it.Dedup] = true
+		}
+		it.Pinned = true
+		pins = append(pins, e.decorate(cfg, it))
+	}
+
+	recentMode := cfg.HomeSort == "recent"
+	var frequent []Item
+	addFrequent := func(en store.Entry, used bool) {
+		if seen[en.ID] || len(frequent) >= homeSize || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
 			return
 		}
 		it, ok := e.resolve(en.ID)
 		if !ok {
 			return
 		}
+		if it.Dedup != "" && seenDedup[it.Dedup] {
+			return
+		}
 		seen[en.ID] = true
-		it.Pinned = pinned
+		if it.Dedup != "" {
+			seenDedup[it.Dedup] = true
+		}
+		it.Pinned = false
 		it = e.decorate(cfg, it)
 		if used {
-			it.Actions = withForget(it.Actions, en.ID)
+			it.Actions = withForget(it.Actions, en.ID, recentMode)
 		}
-		out = append(out, it)
+		frequent = append(frequent, it)
 	}
-	for _, en := range e.usage.Pins() {
-		add(en, true, false)
+	var ranked []store.Entry
+	if recentMode {
+		ranked = e.usage.Recent(homeSize + len(pins) + 16)
+	} else {
+		ranked = e.usage.Top(homeSize+len(pins)+16, cfg.HalfLifeDays)
 	}
-	for _, en := range e.usage.Top(homeSize*2, cfg.HalfLifeDays) {
-		add(en, false, true)
+	for _, en := range ranked {
+		addFrequent(en, true)
 	}
 	// 第一次使用时给一组常用入口，不至于空荡荡。
-	if len(out) < 8 {
-		for _, id := range []string{"scope:clipboard", "self:settings", "self:new-command", "self:open-home", "scope:snippets"} {
-			add(store.Entry{ID: id}, false, false)
+	if len(frequent)+len(pins) < 8 {
+		for _, id := range []string{"features:clipboard", "self:settings", "self:new-command", "self:open-home", "features:snippets"} {
+			if len(frequent)+len(pins) >= 8 {
+				break
+			}
+			addFrequent(store.Entry{ID: id}, false)
 		}
 	}
-	return out
+	return append(frequent, pins...)
 }
 
-// withForget 给首页上「常用」的那几项加一个「从常用中移除」，放在「固定到首页」后面：
+// withForget 给首页上「常用 / 最近使用」的那几项加一个移除动作，放在「固定到首页」后面：
 // 删掉它的使用记录，首页上就不再出现，搜索时也不再因为用得多而排前面。再用到它会重新记。
-func withForget(actions []Action, id string) []Action {
-	forget := Action{Type: ActionFunc, Title: "从常用中移除", KeepOpen: true, Fn: func(_ context.Context, r *Run) error {
+func withForget(actions []Action, id string, recent bool) []Action {
+	title, toast := "从常用中移除", "已从常用中移除"
+	if recent {
+		title, toast = "从最近使用中移除", "已从最近使用中移除"
+	}
+	forget := Action{Type: ActionFunc, Title: title, KeepOpen: true, Fn: func(_ context.Context, r *Run) error {
 		r.Engine.usage.Forget(id)
-		r.Toast("已从常用中移除")
+		r.Toast(toast)
 		r.Refresh()
 		return nil
 	}}
@@ -697,7 +769,7 @@ func (e *Engine) Execute(ctx context.Context, req ExecRequest, emit func(ExecEve
 		emit(ExecEvent{Kind: "confirm", Text: act.Confirm})
 		return nil
 	}
-	if !it.Ephem && req.Action == 0 {
+	if !it.Ephem && (req.Action == 0 || act.Type == ActionView || act.Title == "在独立窗口打开") {
 		e.usage.Record(req.Query, store.Entry{ID: it.ID, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
 	}
 	r := &Run{Item: it, Action: act, Query: req.Query, Args: req.Args, Host: e.host, Engine: e, emit: emit, keepOpen: act.KeepOpen}
@@ -706,6 +778,20 @@ func (e *Engine) Execute(ctx context.Context, req ExecRequest, emit func(ExecEve
 		r.Hide()
 	}
 	return err
+}
+
+// RecordUsage 按 ID 记录一次非搜索入口（道具库、扩展页、快捷键、功能内跳转等）的打开，
+// 不带搜索词，只更新使用次数与最后使用时间，避免影响搜索关键词权重。
+func (e *Engine) RecordUsage(id string) bool {
+	if id == "" || e.usage == nil {
+		return false
+	}
+	it, ok := e.Resolve(id)
+	if !ok || it.Ephem {
+		return false
+	}
+	e.usage.Record("", store.Entry{ID: it.ID, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
+	return true
 }
 
 // ExecuteByID 以默认动作执行一个命令（直达热键、URI 等入口）。

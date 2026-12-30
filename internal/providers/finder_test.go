@@ -104,3 +104,38 @@ func TestFindIndexMatchesPath(t *testing.T) {
 		t.Errorf("路径片段加文件名：%q", got)
 	}
 }
+
+func TestFindIncludeAndExcludeDirs(t *testing.T) {
+	f := &Files{}
+	f.index = []string{
+		"/work/proj-a/src/app.ts",
+		"/work/proj-a/node_modules/pkg/index.ts",
+		"/work/proj-a/dist/app.ts",
+		"/work/proj-b/src/main.ts",
+		"/work/proj-c/src/other.ts",
+	}
+	f.indexed = time.Now()
+
+	// 多指定目录 + 按文件夹名与绝对路径双重排除
+	got := f.findIndex(FindRequest{
+		Query:       "*.ts",
+		Dirs:        []string{"/work/proj-a", "/work/proj-b"},
+		ExcludeDirs: []string{"node_modules", "/work/proj-a/dist"},
+		Limit:       20,
+	}, &store.Config{})
+
+	want := []string{"/work/proj-a/src/app.ts", "/work/proj-b/src/main.ts"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("include+exclude = %v, want %v", got, want)
+	}
+
+	// 仅指定目录、搜索词为空时列出非排除目录内容
+	got = f.findIndex(FindRequest{
+		Dirs:        []string{"/work/proj-a"},
+		ExcludeDirs: []string{"node_modules"},
+		Limit:       20,
+	}, &store.Config{})
+	if len(got) != 2 || got[0] != "/work/proj-a/src/app.ts" || got[1] != "/work/proj-a/dist/app.ts" {
+		t.Fatalf("dirs only with exclude = %v", got)
+	}
+}

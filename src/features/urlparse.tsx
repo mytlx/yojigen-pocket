@@ -44,7 +44,7 @@ export function UrlTool({ input, ctx }: FeatureProps) {
       <input
         ref={field}
         class="ui-input is-mono fx-input-lg"
-        placeholder="粘贴网址，例如 https://example.com/search?q=口袋&page=2#top"
+        placeholder="粘贴要解析的网址…"
         value={text}
         spellcheck={false}
         onInput={(e) => setText((e.target as HTMLInputElement).value)}

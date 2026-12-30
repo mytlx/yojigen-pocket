@@ -2,12 +2,15 @@
 
 package providers
 
+import "yojigen-pocket/internal/platform"
+
 func start(uri string) []string { return []string{"cmd", "/c", "start", "", uri} }
 
 func systemCommands() []*sysCommand {
 	return []*sysCommand{
 		{id: "lock", title: "锁屏", icon: "svg:lock", keywords: []string{"lock", "suoping"}, argv: []string{"rundll32.exe", "user32.dll,LockWorkStation"}},
 		{id: "sleep", title: "睡眠", icon: "svg:moon", keywords: []string{"sleep", "shuimian"}, argv: []string{"rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"}},
+		{id: "display-sleep", title: "关闭显示器", icon: "svg:monitor-off", keywords: []string{"display", "screen off", "息屏", "xiping", "xp"}, direct: platform.DisplaySleep},
 		{id: "restart", title: "重新启动", icon: "svg:rotate", keywords: []string{"restart", "reboot"}, confirm: "确定要重新启动电脑吗？", argv: []string{"shutdown", "/r", "/t", "0"}},
 		{id: "shutdown", title: "关机", icon: "svg:power", keywords: []string{"shutdown", "guanji"}, confirm: "确定要关机吗？", argv: []string{"shutdown", "/s", "/t", "0"}},
 		{id: "logout", title: "注销", icon: "svg:logout", keywords: []string{"logout", "signout", "退出登录"}, confirm: "确定要注销吗？", argv: []string{"shutdown", "/l"}},

@@ -1,31 +1,69 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Settings, events } from "../mygo";
+import { HelpTip } from "../shared/helptip";
 import { formatAccelerator } from "../shared/theme";
 
 /** 设置页的基础控件。所有分区都用这几个，风格才统一。 */
-export function Section({ title, description, actions, children }: { title?: string; description?: string; actions?: ComponentChildren; children: ComponentChildren }) {
+export function Section({
+  title,
+  description,
+  help,
+  actions,
+  before,
+  children,
+}: {
+  title?: string;
+  description?: string;
+  help?: string;
+  actions?: ComponentChildren;
+  before?: ComponentChildren;
+  children?: ComponentChildren;
+}) {
   return (
     <section class="st-section">
-      {(title || actions) && (
+      {(title || description || help || actions) && (
         <div class="st-section-head">
           <div>
-            {title && <h2>{title}</h2>}
+            {title ? (
+              <h2>
+                {title}
+                <HelpTip text={help} size={13} />
+              </h2>
+            ) : (
+              help && <HelpTip text={help} size={13} />
+            )}
             {description && <p>{description}</p>}
           </div>
           {actions && <div class="st-section-actions">{actions}</div>}
         </div>
       )}
-      <div class="st-card">{children}</div>
+      {before}
+      {children && <div class="st-card">{children}</div>}
     </section>
   );
 }
 
-export function Row({ label, description, children, error }: { label: ComponentChildren; description?: ComponentChildren; children?: ComponentChildren; error?: ComponentChildren }) {
+export function Row({
+  label,
+  description,
+  help,
+  children,
+  error,
+}: {
+  label: ComponentChildren;
+  description?: ComponentChildren;
+  help?: string;
+  children?: ComponentChildren;
+  error?: ComponentChildren;
+}) {
   return (
     <div class="st-row">
       <div class="st-row-text">
-        <div class="st-row-label">{label}</div>
+        <div class="st-row-label">
+          {label}
+          <HelpTip text={help} />
+        </div>
         {description && <div class="st-row-desc">{description}</div>}
         {error && <div class="st-row-error">{error}</div>}
       </div>
@@ -64,11 +102,11 @@ export function Toggle({
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+export function Segmented<T extends string>({ value, options, onChange, disabled }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean }) {
   return (
-    <div class="st-segmented" role="radiogroup">
+    <div class={`st-segmented${disabled ? " is-disabled" : ""}`} role="radiogroup" aria-disabled={disabled || undefined}>
       {options.map((o) => (
-        <button key={o.value} role="radio" aria-checked={o.value === value} class={o.value === value ? "is-on" : ""} onClick={() => onChange(o.value)}>
+        <button key={o.value} role="radio" aria-checked={o.value === value} disabled={disabled} class={o.value === value ? "is-on" : ""} onClick={() => !disabled && onChange(o.value)}>
           {o.label}
         </button>
       ))}
@@ -76,15 +114,16 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   );
 }
 
-export function Slider({ value, min, max, step = 1, unit = "", onChange }: { value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void }) {
+export function Slider({ value, min, max, step = 1, unit = "", onChange, disabled }: { value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; disabled?: boolean }) {
   return (
-    <div class="st-slider">
+    <div class={`st-slider${disabled ? " is-disabled" : ""}`}>
       <input
         type="range"
         min={min}
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
         style={{ "--pct": `${((value - min) / (max - min)) * 100}%` }}
         onInput={(e) => onChange(Number((e.target as HTMLInputElement).value))}
       />
@@ -133,7 +172,7 @@ export function Button({ children, onClick, primary, danger, title, disabled }: 
 }
 
 const CODE_KEYS: Record<string, string> = {
-  Space: "Space", Enter: "Enter", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", Insert: "Insert", Escape: "Escape",
+  Space: "Space", Enter: "Enter", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", Insert: "Insert", Escape: "Escape", PrintScreen: "PrintScreen",
   ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
   Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`",
 };
@@ -151,8 +190,8 @@ function toAccelerator(e: KeyboardEvent, mac: boolean): string | null {
   if (e.ctrlKey) parts.push("Ctrl");
   if (e.altKey) parts.push("Alt");
   if (e.shiftKey) parts.push("Shift");
-  // 全局热键至少要有一个修饰键（功能键除外），否则打字时会被抢走。
-  if (parts.length === 0 && !/^F\d+$/.test(key)) return null;
+  // 全局热键至少要有一个修饰键（功能键和 PrintScreen 除外），否则打字时会被抢走。
+  if (parts.length === 0 && !/^F\d+$/.test(key) && key !== "PrintScreen") return null;
   parts.push(key);
   return parts.join("+");
 }
@@ -185,7 +224,7 @@ export function parseAccelerator(text: string, mac: boolean): string | null {
     else return null;
   }
   if (!key) return null;
-  if (mods.length === 0 && !/^F\d+$/.test(key)) return null;
+  if (mods.length === 0 && !/^F\d+$/.test(key) && key !== "PrintScreen") return null;
   const order = ["Cmd", "Win", "CmdOrCtrl", "Ctrl", "Alt", "Shift"];
   mods.sort((x, y) => order.indexOf(x) - order.indexOf(y));
   return [...mods, key].join("+");
@@ -234,6 +273,7 @@ export function Hotkey({
   useEffect(() => {
     if (!recording) return;
     void Settings.suspendHotkeys(true);
+    void Settings.setHotkeyRecording(true);
     let recorded = false;
     const finish = (accel: string) => {
       if (recorded) return;
@@ -260,6 +300,7 @@ export function Hotkey({
       offCaptured();
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKey, true);
+      void Settings.setHotkeyRecording(false);
       void Settings.suspendHotkeys(false);
       onRecordEndRef.current?.();
     };

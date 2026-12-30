@@ -103,7 +103,7 @@ export function OcrTool({ args, ctx }: FeatureProps) {
   if (!image) {
     return (
       <div class="fx-page">
-        <Empty icon={<Icon icon="svg:scan-text" size={52} />} title="识别图片里的文字" desc="截一块屏幕、用剪贴板里的图片，或把图片拖进来。默认用系统自带的离线识别，可以在设置里换成大模型。">
+        <Empty icon={<Icon icon="svg:scan-text" size={52} />} title="识别图片文字" desc="截图、粘贴或拖入图片即可识别">
           {actions}
           {error && !(permission && error.includes("屏幕录制")) && <div class="fx-error-line">{error}</div>}
           {permission}

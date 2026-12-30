@@ -71,11 +71,31 @@ export function installTooltips(doc: Document = document) {
       hide();
       if (!el) return;
       target = el;
-      // 刚看过一个提示、紧接着移到旁边的按钮上：不用再等。
-      const delay = Date.now() - lastShown < 400 ? 60 : 320;
+      // 问号帮助图标和紧接着移到旁边的提示都快速响应。
+      const fast = el.classList.contains("ui-help");
+      const delay = fast ? 100 : Date.now() - lastShown < 400 ? 60 : 320;
       timer = setTimeout(() => {
         if (target === el) place(el, el.getAttribute("data-tip") ?? "");
       }, delay);
+    },
+    true,
+  );
+  doc.addEventListener(
+    "focusin",
+    (e) => {
+      const el = pick(e.target);
+      if (!el || !el.classList.contains("ui-help")) return;
+      hide();
+      target = el;
+      place(el, el.getAttribute("data-tip") ?? "");
+    },
+    true,
+  );
+  doc.addEventListener(
+    "focusout",
+    (e) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (el && el === target) hide();
     },
     true,
   );

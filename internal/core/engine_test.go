@@ -2,10 +2,12 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"yojigen-pocket/internal/match"
@@ -552,5 +554,253 @@ func TestHomePinnedItemDeletedOrSourceOff(t *testing.T) {
 	}
 	if got := titles(e, t, QueryRequest{Scope: "snip", Text: ""}); len(got) != 0 {
 		t.Fatalf("来源停用后范围搜索也不该有结果：%v", got)
+	}
+}
+
+type entranceProvider struct {
+	id         string
+	title      string
+	scopeTitle string
+}
+
+func (p *entranceProvider) Info() Info { return Info{ID: p.id, Title: p.title} }
+func (p *entranceProvider) Search(context.Context, *Request) []Item {
+	return nil
+}
+func (p *entranceProvider) Entrance() Scope {
+	return Scope{ID: p.id, Title: p.scopeTitle}
+}
+
+func TestEntranceMatchesPrefixesAndTitle(t *testing.T) {
+	ports := &entranceProvider{id: "ports", title: "端口管理", scopeTitle: "监听端口"}
+	e, _, cfg := newEngine(t, ports)
+	if err := cfg.Update(func(c *store.Config) {
+		c.Modules["ports"] = store.Module{Enabled: true, Global: false, Weight: 1, Prefix: "port dk"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	query := func(text string) *Item {
+		var last Batch
+		if err := e.Query(context.Background(), QueryRequest{Text: text}, func(b Batch) error {
+			last = b
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return findItem(last, "scope:ports")
+	}
+
+	for _, q := range []string{"port", "dk"} {
+		it := query(q)
+		if it == nil || !it.Exact {
+			t.Fatalf("%q 应精确命中 scope:ports，得到 %+v", q, it)
+		}
+	}
+	if it := query("por"); it == nil || len(it.Highlights) != 0 {
+		t.Fatalf("\"por\" 应命中 scope:ports 且不高亮标题，得到 %+v", it)
+	}
+	if it := query("端口管理"); it == nil {
+		t.Fatalf("\"端口管理\" 应命中 scope:ports")
+	}
+	if it := query("端口"); it == nil || len(it.Highlights) == 0 {
+		t.Fatalf("\"端口\" 应命中 scope:ports 并高亮标题，得到 %+v", it)
+	}
+}
+
+func TestHomeFrequentBeforePinnedAndIndependentQuota(t *testing.T) {
+	var names []string
+	for i := range 40 {
+		names = append(names, fmt.Sprintf("app%02d", i))
+	}
+	apps := &fakeProvider{id: "apps", items: names}
+	e, _, _ := newEngine(t, apps)
+	// 先搜一遍让 fakeProvider 的条目进入引擎注册表（fakeProvider 未实现 Resolver）。
+	titles(e, t, QueryRequest{Text: "app"})
+
+	// 先记录 38 个常用项，无固定项时应最多展示 homeSize（26）个。
+	for i := range 38 {
+		id := "apps:" + names[i]
+		e.usage.Record("x", store.Entry{ID: id, Title: names[i], Source: "apps"})
+	}
+	b := homeBatch(e, t)
+	if len(b.Items) != homeSize {
+		t.Fatalf("无固定项时首页应展示 %d 个常用项，实际 %d", homeSize, len(b.Items))
+	}
+	for _, it := range b.Items {
+		if it.Pinned {
+			t.Fatalf("不应有固定项：%+v", it)
+		}
+	}
+
+	// 再固定 10 个项（均在常用记录里，应去重只出现在固定区）：
+	// 常用区仍保留 homeSize 个排在前面，固定区独立名额展示全部 10 个，共 homeSize+10 个。
+	for i := range 10 {
+		id := "apps:" + names[i+28]
+		e.usage.TogglePin(store.Entry{ID: id, Title: names[i+28], Source: "apps"})
+	}
+	b = homeBatch(e, t)
+	if len(b.Items) != homeSize+10 {
+		t.Fatalf("有 10 个固定项时应展示 %d 个常用 + 10 个固定 = %d 项，实际 %d", homeSize, homeSize+10, len(b.Items))
+	}
+	seen := map[string]bool{}
+	for i, it := range b.Items {
+		if seen[it.ID] {
+			t.Fatalf("首页存在重复项：%s", it.ID)
+		}
+		seen[it.ID] = true
+		wantPinned := i >= homeSize
+		if it.Pinned != wantPinned {
+			t.Fatalf("第 %d 项 (%s) Pinned=%v，期望 %v", i, it.ID, it.Pinned, wantPinned)
+		}
+	}
+}
+
+func TestHomeSortModeSwitch(t *testing.T) {
+	apps := &fakeProvider{id: "apps", items: []string{"Alpha", "Beta"}}
+	e, _, cfg := newEngine(t, apps)
+	ctx := context.Background()
+
+	// 先让两项进入注册表，再把 Alpha 多次执行使其频次明显高于 Beta
+	titles(e, t, QueryRequest{Text: "a"})
+	titles(e, t, QueryRequest{Text: "b"})
+	for range 12 {
+		if err := e.Execute(ctx, ExecRequest{Item: "apps:Alpha", Query: "a"}, func(ExecEvent) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 等待超过 Windows 默认时钟粒度，确保 Beta 的 Last 时间严格晚于 Alpha
+	time.Sleep(25 * time.Millisecond)
+	// 最后执行一次 Beta，使其 Last 更新
+	if err := e.Execute(ctx, ExecRequest{Item: "apps:Beta", Query: "b"}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 默认 frecency：Alpha 频次远高于 Beta 且刚用不久，仍应排在 Beta 前面，动作文案为「从常用中移除」
+	b1 := homeBatch(e, t)
+	if len(b1.Items) < 2 || b1.Items[0].ID != "apps:Alpha" || b1.Items[1].ID != "apps:Beta" {
+		t.Fatalf("frecency 模式排序不符合预期：%+v", b1.Items)
+	}
+	if !slices.ContainsFunc(b1.Items[0].Actions, func(a Action) bool { return a.Title == "从常用中移除" }) {
+		t.Fatalf("frecency 模式应显示「从常用中移除」：%+v", b1.Items[0].Actions)
+	}
+
+	// 切换为 recent：最后使用的 Beta 应排第 1，动作文案为「从最近使用中移除」
+	if err := cfg.Update(func(c *store.Config) { c.HomeSort = "recent" }); err != nil {
+		t.Fatal(err)
+	}
+	b2 := homeBatch(e, t)
+	if len(b2.Items) < 2 || b2.Items[0].ID != "apps:Beta" || b2.Items[1].ID != "apps:Alpha" {
+		t.Fatalf("recent 模式排序不符合预期：%+v", b2.Items)
+	}
+	if !slices.ContainsFunc(b2.Items[0].Actions, func(a Action) bool { return a.Title == "从最近使用中移除" }) {
+		t.Fatalf("recent 模式应显示「从最近使用中移除」：%+v", b2.Items[0].Actions)
+	}
+}
+
+type fakeDedupProvider struct {
+	id    string
+	items map[string]Item
+}
+
+func (f *fakeDedupProvider) Info() Info                      { return Info{ID: f.id, Title: f.id} }
+func (f *fakeDedupProvider) Search(context.Context, *Request) []Item { return nil }
+func (f *fakeDedupProvider) Resolve(id string) (Item, bool) {
+	it, ok := f.items[id]
+	return it, ok
+}
+
+func TestHomeDedupAcrossScopeAndFeature(t *testing.T) {
+	p := &fakeDedupProvider{
+		id: "mix",
+		items: map[string]Item{
+			"mix:scope":   {ID: "mix:scope", Title: "文本片段", Source: "mix", Dedup: "scope:snippets"},
+			"mix:feature": {ID: "mix:feature", Title: "文本片段", Source: "mix", Dedup: "scope:snippets"},
+			"mix:other":   {ID: "mix:other", Title: "其他", Source: "mix"},
+		},
+	}
+	e, _, _ := newEngine(t, p)
+	e.usage.Record("s", store.Entry{ID: "mix:scope", Title: "文本片段", Source: "mix"})
+	e.usage.Record("f", store.Entry{ID: "mix:feature", Title: "文本片段", Source: "mix"})
+	e.usage.Record("o", store.Entry{ID: "mix:other", Title: "其他", Source: "mix"})
+
+	b := homeBatch(e, t)
+	count := 0
+	for _, it := range b.Items {
+		if it.Title == "文本片段" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("同 Dedup 的首页项应只保留 1 条，实际 %d：%+v", count, b.Items)
+	}
+}
+
+func TestRecordUsageAndSecondaryOpenAction(t *testing.T) {
+	openView := &resolverProvider{item: Item{
+		ID:     "x:demo",
+		Title:  "演示工具",
+		Source: "x",
+		Actions: []Action{
+			{Type: ActionCopy, Title: "默认动作", Text: "x"},
+			{Type: ActionFunc, Title: "在独立窗口打开", Fn: func(context.Context, *Run) error { return nil }},
+			{Type: ActionCopy, Title: "复制路径", Text: "/tmp/a"},
+			{Type: ActionView, Title: "在主窗口里打开", View: &View{Type: "feature", Feature: "demo", Title: "演示工具"}},
+		},
+	}}
+	ephem := &resolverProvider{item: Item{
+		ID:      "ephem:1",
+		Title:   "临时项",
+		Source:  "ephem",
+		Ephem:   true,
+		Actions: []Action{{Type: ActionCopy, Text: "tmp"}},
+	}}
+	e, _, _ := newEngine(t, openView, ephem)
+	ctx := context.Background()
+
+	// 不存在的 ID 或临时项不应记录。
+	if e.RecordUsage("") || e.RecordUsage("missing:item") || e.RecordUsage("ephem:1") {
+		t.Fatal("空 ID、不存在项或 Ephem 项不应记录使用")
+	}
+	if !e.RecordUsage("x:demo") {
+		t.Fatal("有效项应记录成功")
+	}
+	if got := homeBatch(e, t); findItem(got, "x:demo") == nil {
+		t.Fatalf("RecordUsage 后首页应出现 x:demo：%v", got.Items)
+	}
+	countOf := func(id string) int {
+		for _, en := range e.usage.Recent(10) {
+			if en.ID == id {
+				return en.Count
+			}
+		}
+		return 0
+	}
+	if c := countOf("x:demo"); c != 1 {
+		t.Fatalf("记录次数应为 1，实际 %d", c)
+	}
+
+	// 二级动作「复制路径」不记使用。
+	if err := e.Execute(ctx, ExecRequest{Item: "x:demo", Action: 2}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if c := countOf("x:demo"); c != 1 {
+		t.Fatalf("普通二级动作不应记录使用，实际 %d", c)
+	}
+
+	// 二级动作「在独立窗口打开」应记使用。
+	if err := e.Execute(ctx, ExecRequest{Item: "x:demo", Action: 1}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if c := countOf("x:demo"); c != 2 {
+		t.Fatalf("「在独立窗口打开」应记录使用，实际 %d", c)
+	}
+
+	// 二级 ActionView 动作应记使用。
+	if err := e.Execute(ctx, ExecRequest{Item: "x:demo", Action: 3}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if c := countOf("x:demo"); c != 3 {
+		t.Fatalf("二级 ActionView 应记录使用，实际 %d", c)
 	}
 }

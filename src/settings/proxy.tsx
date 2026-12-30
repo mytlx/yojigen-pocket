@@ -65,7 +65,7 @@ export function ProxySettings({ config, update }: SectionProps) {
   return (
     <>
       <Section title="网络代理" description={proxySummary(proxy)}>
-        <Row label="代理模式" description="切换或保存后立即生效，无需重启">
+        <Row label="代理模式" description="修改后立即生效，无需重启">
           <Segmented
             value={proxy.mode || "system"}
             options={[
@@ -95,7 +95,7 @@ export function ProxySettings({ config, update }: SectionProps) {
                 <input
                   class="st-input"
                   value={proxy.host ?? ""}
-                  placeholder="127.0.0.1（也可直接粘贴完整地址）"
+                  placeholder="127.0.0.1"
                   spellcheck={false}
                   autocomplete="off"
                   onInput={(e) => {
@@ -157,7 +157,7 @@ export function ProxySettings({ config, update }: SectionProps) {
         )}
         <Row
           label="连通性测试"
-          description={result ? <span class={result.ok ? "st-proxy-ok" : "st-row-error"}>{result.text}</span> : "向 Cloudflare 轻量探针发起请求，检测当前代理是否可用"}
+          description={result ? <span class={result.ok ? "st-proxy-ok" : "st-row-error"}>{result.text}</span> : "通过 Cloudflare 探针检测当前代理是否可用"}
         >
           <Button onClick={() => void runTest()} disabled={testing}>
             {testing ? "测试中…" : "测试连接"}
@@ -165,9 +165,12 @@ export function ProxySettings({ config, update }: SectionProps) {
         </Row>
       </Section>
 
-      <Section title="作用范围">
-        <Row label="走代理的模块" description="翻译、大模型对话与精读、语音朗读（Edge / OpenAI）、词典下载、主程序更新、扩展商店与扩展联网请求。" />
-        <Row label="始终直连" description="本机回环地址（localhost / 127.0.0.1 / ::1）、本地语音引擎（Kokoro）与局域网点对点直传。" />
+      <Section
+        title="作用范围"
+        help="走代理：翻译、大模型对话与精读、语音朗读（Edge / OpenAI）、词典下载、主程序更新、扩展商店与扩展联网请求。\n始终直连：localhost / 127.0.0.1 / ::1、本地语音引擎（Kokoro）与局域网直传。"
+      >
+        <Row label="走代理" description="翻译、AI、更新、扩展联网等" />
+        <Row label="始终直连" description="本机回环、Kokoro 与局域网直传" />
       </Section>
     </>
   );

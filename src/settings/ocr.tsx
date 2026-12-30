@@ -1,50 +1,135 @@
 import { useEffect, useState } from "preact/hooks";
-import { CheckCircle2 } from "lucide-preact";
-import { OCR, Settings, Translator } from "../mygo";
+import { CheckCircle2, ChevronDown, ChevronUp, Eye, Trash2 } from "lucide-preact";
+import { AI, OCR, Settings, events, type AIProvider } from "../mygo";
+import { aiKindLabel, aiReadyLabel } from "./ai";
 import type { SectionProps } from "./app";
-import { KEY, SecretField } from "./translate";
-import { Button, Row, Section, Segmented, Text, Toggle } from "./ui";
+import { Button, Row, Section, Segmented, Toggle } from "./ui";
 
-/**
- * 文字识别：截图与剪贴板图片文字识别（OCR）独立设置。
- * 选择 Claude / OpenAI 兼容识别时直接在当页展示接口与密钥配置（与翻译共用底层系统凭据），
- * 即使翻译平时用百度或有道也能直接配好大模型识别。
- */
-export function OcrSettings({ info, config, update }: SectionProps) {
-  const [keys, setKeys] = useState<Record<string, boolean>>({});
+/** 文字识别：统一从 AI 模型池或系统离线引擎中选择并排序。 */
+export function OcrSettings({ info, config, update, navigate }: SectionProps) {
+  const aiProviders = config.ai?.providers ?? [];
+  const aiByID = new Map<string, AIProvider>(aiProviders.map((p) => [p.id, p]));
+  const [aiKeys, setAIKeys] = useState<Record<string, boolean>>({});
   const [screenOK, setScreenOK] = useState(true);
-  const refreshKeys = () => void Translator.keyStatus().then(setKeys);
+  const [picking, setPicking] = useState(false);
 
+  const refreshKeys = () => void AI.keyStatus().then(setAIKeys);
   useEffect(() => {
     refreshKeys();
     void OCR.permission().then(setScreenOK);
+    return events.configChanged.on(refreshKeys);
   }, []);
 
-  const engine = config.ocr.engine as "system" | "claude" | "openai";
-  const builtin = config.ocr.capture ? config.ocr.capture === "builtin" : info.platform === "windows";
-  const t = config.translate;
-  const setTranslate = (fn: (x: typeof t) => void) => update((c) => fn(c.translate));
+  const rawEngines = config.ocr.engines?.length ? config.ocr.engines : ["system"];
+  const engines = rawEngines.filter((id) => id === "system" || aiByID.has(id));
+  const activeEngines = engines.length ? engines : ["system"];
+  const hasSystem = activeEngines.includes("system");
+  const builtin = config.ocr.capture !== "system";
+
+  const setEngines = (next: string[]) => {
+    update((c) => {
+      c.ocr.engines = next.length ? next : ["system"];
+    });
+  };
+  const move = (i: number, by: number) => {
+    const next = [...activeEngines];
+    const [item] = next.splice(i, 1);
+    next.splice(i + by, 0, item!);
+    setEngines(next);
+  };
+  const addEngine = (id: string) => {
+    if (!activeEngines.includes(id)) setEngines([...activeEngines, id]);
+    setPicking(false);
+  };
+  const removeEngine = (id: string) => {
+    if (activeEngines.length <= 1) return;
+    setEngines(activeEngines.filter((x) => x !== id));
+  };
+
+  // 选择器中标记了「视觉」的模型排在前面。
+  const unusedAI = [...aiProviders]
+    .filter((p) => !activeEngines.includes(p.id))
+    .sort((a, b) => Number(!!b.vision) - Number(!!a.vision));
+  const canAddSystem = !hasSystem;
 
   return (
     <>
       <Section
         title="截图识别文字"
-        description="框选屏幕、粘贴剪贴板图片或拖入图片进行文字识别。系统离线识别免费快速；大模型识别对复杂排版、小字和艺术字更准。"
+        description="系统离线识别免费快速；大模型对复杂排版与小字更准"
       >
-        <Row label="识别引擎">
-          <Segmented
-            value={engine}
-            options={[
-              { value: "system", label: "系统离线" },
-              { value: "claude", label: "Claude" },
-              { value: "openai", label: "OpenAI 兼容" },
-            ]}
-            onChange={(v) => update((c) => (c.ocr.engine = v))}
-          />
+        <Row
+          label="识别引擎"
+          description="按从上到下顺序识别，前一个失败时自动切换下一个"
+        >
+          <span class="st-inline">
+            <Button onClick={() => navigate("ai")}>管理 AI 模型</Button>
+            <Button
+              primary={!picking}
+              disabled={!canAddSystem && unusedAI.length === 0}
+              onClick={() => setPicking(!picking)}
+            >
+              {picking ? "收起" : "添加引擎"}
+            </Button>
+          </span>
         </Row>
 
-        {engine === "system" && (
-          <Row label="识别的语言" description="系统离线识别用。中文模式同时认英文和数字">
+        {picking && (canAddSystem || unusedAI.length > 0) && (
+          <div class="st-picker-inset">
+            <span class="st-row-desc">选择要加入的引擎：</span>
+            {canAddSystem && (
+              <button type="button" class="st-picker-item" onClick={() => addEngine("system")}>
+                <span>系统离线</span>
+              </button>
+            )}
+            {unusedAI.map((p) => (
+              <button key={p.id} type="button" class="st-picker-item" onClick={() => addEngine(p.id)}>
+                <span>{p.name}</span>
+                {p.vision && (
+                  <span class="st-tag st-ai-vision">
+                    <Eye size={10} /> 视觉
+                  </span>
+                )}
+                <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeEngines.map((id, i) => {
+          const isSystem = id === "system";
+          const p = isSystem ? undefined : aiByID.get(id);
+          const st = p ? aiReadyLabel(p, aiKeys) : { text: "已就绪", ready: true };
+          return (
+            <div class="st-svc" key={id}>
+              <div class="st-svc-head">
+                <span class="st-svc-order">
+                  <button type="button" title="提高优先级" disabled={i === 0} onClick={() => move(i, -1)}><ChevronUp size={14} /></button>
+                  <button type="button" title="降低优先级" disabled={i === activeEngines.length - 1} onClick={() => move(i, 1)}><ChevronDown size={14} /></button>
+                </span>
+                <div class="st-svc-name">
+                  <strong>{isSystem ? "系统离线" : p!.name}</strong>
+                  {p && <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>}
+                  {p?.vision && (
+                    <span class="st-tag st-ai-vision">
+                      <Eye size={10} /> 视觉
+                    </span>
+                  )}
+                  <span class={`st-svc-state${st.ready ? " is-ready" : ""}`}>{st.text}</span>
+                  <span class={`st-row-desc${p ? " st-ai-model-sub" : ""}`}>
+                    {isSystem ? "本机离线识别，免费且无需联网" : p!.model}
+                  </span>
+                </div>
+                <Button disabled={activeEngines.length <= 1} title={activeEngines.length <= 1 ? "至少保留一个引擎" : "移除该引擎"} onClick={() => removeEngine(id)}>
+                  <Trash2 size={13} />
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+
+        {hasSystem && (
+          <Row label="识别的语言" description="仅用于系统离线识别，中文模式含英文和数字">
             <Segmented
               value={config.ocr.language as "zh" | "en" | "ja" | "ko"}
               options={[
@@ -62,10 +147,10 @@ export function OcrSettings({ info, config, update }: SectionProps) {
           label="截图方式"
           description={
             builtin
-              ? "自带的：画面先定住，自动认出窗口，选好还能微调，有放大镜和颜色，也能直接复制、保存、翻译"
+              ? "Snipaste 风格：标注、取色、贴图、OCR 与翻译"
               : info.platform === "windows"
-                ? "系统的：打开 Windows 的截图工具，截完自动拿回来识别"
-                : "系统的：macOS 自带的框选，按空格选整个窗口，松开鼠标就完成"
+                ? "调用 Windows 自带截图工具"
+                : "调用 macOS 自带框选截图"
           }
         >
           <Segmented
@@ -78,7 +163,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
           />
         </Row>
         {builtin && (
-          <Row label="松开鼠标就完成" description="框好马上识别，不显示工具条，也不用按回车">
+          <Row label="松开鼠标就完成" description="框选后直接识别，不显示工具条">
             <Toggle checked={!!config.ocr.captureInstant} onChange={(v) => update((c) => (c.ocr.captureInstant = v))} />
           </Row>
         )}
@@ -86,7 +171,8 @@ export function OcrSettings({ info, config, update }: SectionProps) {
         {info.platform === "darwin" && (
           <Row
             label="屏幕录制权限"
-            description={screenOK ? "已授权" : "截图识别需要它。授权后要重启本应用才生效；识别剪贴板里的图片不需要"}
+            description={screenOK ? "已授权" : "未授权，授权后需重启"}
+            help="截图识别需要屏幕录制权限；识别剪贴板图片不需要。"
           >
             {screenOK ? (
               <CheckCircle2 size={18} class="st-ok" />
@@ -99,65 +185,13 @@ export function OcrSettings({ info, config, update }: SectionProps) {
           </Row>
         )}
 
-        {info.platform === "windows" && engine === "system" && (
+        {info.platform === "windows" && hasSystem && (
           <Row
-            label="离线语言包说明"
-            description="Windows 用系统自带的截图工具框选；离线识别需要在系统「时间和语言 → 语言」里为中文装上「光学字符识别」"
+            label="离线语言包"
+            description="Windows 离线识别需在系统语言设置中安装「光学字符识别」"
           />
         )}
       </Section>
-
-      {engine === "claude" && (
-        <Section
-          title="Claude 视觉接口"
-          description="与「翻译」共用同一份 Claude 接口配置与钥匙串密钥，任一处修改两边同步生效。"
-        >
-          <Row label="API 密钥" description="在 console.anthropic.com 创建">
-            <SecretField name={KEY.claude} saved={!!keys[KEY.claude]} onSaved={refreshKeys} placeholder="sk-ant-…" />
-          </Row>
-          <Row label="模型" description="需支持图片输入（如 claude-opus-5-5 或 claude-haiku-5-5）">
-            <Text value={t.claude.model} width={240} mono onChange={(v) => setTranslate((x) => (x.claude.model = v.trim()))} />
-          </Row>
-          <Row label="接口地址" description="留空使用官方地址；用代理或转发服务时填写">
-            <Text
-              value={t.claude.baseUrl ?? ""}
-              width={240}
-              mono
-              placeholder="https://api.anthropic.com"
-              onChange={(v) => setTranslate((x) => (x.claude.baseUrl = v.trim()))}
-            />
-          </Row>
-        </Section>
-      )}
-
-      {engine === "openai" && (
-        <Section
-          title="OpenAI 兼容视觉接口"
-          description="需选择支持视觉（Vision）的模型（如 gpt-4o、qwen-vl-max 等）；与「翻译」共用同一份 OpenAI 兼容接口配置与密钥。"
-        >
-          <Row label="接口地址" description="兼容 OpenAI 的多模态接口地址（含本地 Ollama 等）">
-            <Text
-              value={t.openai.baseUrl ?? ""}
-              width={280}
-              mono
-              placeholder="https://api.openai.com/v1"
-              onChange={(v) => setTranslate((x) => (x.openai.baseUrl = v.trim()))}
-            />
-          </Row>
-          <Row label="模型" description="填支持看图的模型名称，例如 gpt-4o 或 qwen-vl-plus">
-            <Text
-              value={t.openai.model}
-              width={240}
-              mono
-              placeholder="例如 gpt-4o"
-              onChange={(v) => setTranslate((x) => (x.openai.model = v.trim()))}
-            />
-          </Row>
-          <Row label="API 密钥" description="本地 Ollama 可以随便填一个">
-            <SecretField name={KEY.openai} saved={!!keys[KEY.openai]} onSaved={refreshKeys} placeholder="sk-…" />
-          </Row>
-        </Section>
-      )}
     </>
   );
 }

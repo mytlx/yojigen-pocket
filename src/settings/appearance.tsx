@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Settings } from "../mygo";
 import type { SectionProps } from "./app";
 import { Button, Row, Section, Segmented, Slider, Toggle } from "./ui";
-import { Check, Pipette } from "lucide-preact";
+import { Check, Pipette, TriangleAlert } from "lucide-preact";
 import { rainbowAccents } from "../shared/theme";
 
 const accents = ["#2f6bff", "#6d5cff", "#e5484d", "#f76b15", "#16a34a", "#0ea5a4", "#d6409f", "#475569"];
@@ -34,7 +34,7 @@ export function Appearance({ view, info, config, update }: SectionProps) {
             onChange={(v) => set((x) => (x.theme = v))}
           />
         </Row>
-        <Row label="强调色" description="选中行、高亮文字和按钮的颜色。最后三个是彩虹主题：静止的「彩虹」、会缓缓流动的「流光」、把整个窗口底色铺成彩虹的「幻彩」">
+        <Row label="强调色" description="选中行、高亮文字和按钮颜色">
           <div class="st-swatches">
             {accents.map((color) => (
               <button
@@ -78,10 +78,20 @@ export function Appearance({ view, info, config, update }: SectionProps) {
         </Row>
       </Section>
 
-      <Section title="玻璃" description={glass ? "材质由系统绘制：macOS 26 是液态玻璃，更早的 macOS 是毛玻璃，Windows 11 是亚克力。" : "这台电脑的系统不支持窗口材质（需要 Windows 11 22H2 或更新版本），界面使用不透明的底色。"}>
+      <Section
+        title="玻璃"
+        description={glass ? "系统窗口材质（亚克力 / 毛玻璃 / 液态玻璃）" : undefined}
+      >
+        {!glass && (
+          <div class="st-notice" role="status">
+            <TriangleAlert size={15} strokeWidth={2} />
+            <span>当前系统不支持窗口材质（需 Windows 11 22H2 及以上），已自动使用不透明底色</span>
+          </div>
+        )}
         <Row label="材质">
           <Segmented
-            value={a.material as "glass" | "clear" | "hud" | "none"}
+            value={glass ? (a.material as "glass" | "clear" | "hud" | "none") : "none"}
+            disabled={!glass}
             options={[
               { value: "glass", label: "玻璃" },
               { value: "clear", label: "通透" },
@@ -92,9 +102,9 @@ export function Appearance({ view, info, config, update }: SectionProps) {
           />
         </Row>
         <Row label="底色浓度" description="越高文字越清晰，越低越通透">
-          <Slider value={a.tint} min={0} max={100} unit="%" onChange={(v) => set((x) => (x.tint = v))} />
+          <Slider value={a.tint} min={0} max={100} unit="%" disabled={!glass} onChange={(v) => set((x) => (x.tint = v))} />
         </Row>
-        <Row label="看看效果" description="把主窗口打开，边调边看">
+        <Row label="看看效果" description="打开主窗口边调边看">
           <Button
             onClick={() => {
               void Settings.previewPanel(!previewing);
@@ -127,25 +137,25 @@ export function Appearance({ view, info, config, update }: SectionProps) {
         <Row label="字号">
           <Slider value={a.fontSize} min={12} max={18} unit=" px" onChange={(v) => set((x) => (x.fontSize = v))} />
         </Row>
-        <Row label="显示来源标记" description="结果行右侧的「应用」「文件」等文字">
+        <Row label="显示来源标记" description="结果行右侧显示「应用」「文件」等标签">
           <Toggle label="显示来源标记" checked={a.showSource} onChange={(v) => set((x) => (x.showSource = v))} />
         </Row>
-        <Row label="显示预览" description="选中文件、剪贴板内容时，在右侧显示预览">
+        <Row label="显示预览" description="选中文件或剪贴板条目时在右侧预览">
           <Toggle label="显示预览" checked={a.showPreview} onChange={(v) => set((x) => (x.showPreview = v))} />
         </Row>
-        <Row label="显示文件属性" description="选中文件时，在右侧显示类型、大小、时间等属性。选中文件后也可以在窗口底部随手开关">
+        <Row label="显示文件属性" description="选中文件时在右侧显示大小、时间等属性">
           <Toggle label="显示文件属性" checked={a.showMeta} onChange={(v) => set((x) => (x.showMeta = v))} />
         </Row>
       </Section>
 
-      <Section title="深度定制" description="保存后立刻生效，不需要重启。">
-        <Row label="theme.css" description="只改配色、字体、圆角等变量">
+      <Section title="深度定制" description="保存后立即生效，无需重启">
+        <Row label="theme.css" description="变量与配色">
           <Button onClick={() => void Settings.editUserFile("theme.css")}>编辑</Button>
         </Row>
-        <Row label="user.css" description="覆盖任意样式">
+        <Row label="user.css" description="自定义样式">
           <Button onClick={() => void Settings.editUserFile("user.css")}>编辑</Button>
         </Row>
-        <Row label="user.js" description="界面钩子：改写输入、调整排序、添加快捷键">
+        <Row label="user.js" description="界面钩子" help="可改写输入、调整排序或添加快捷键。">
           <Button onClick={() => void Settings.editUserFile("user.js")}>编辑</Button>
         </Row>
       </Section>

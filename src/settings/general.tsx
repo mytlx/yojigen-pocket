@@ -26,13 +26,11 @@ export function General({ view, info, config, update, flash, navigate }: Section
       <Section>
         <Row
           label="唤出快捷键"
+          help="在任何地方按下它，打开或隐藏主窗口"
           description={
-            <>
-              在任何地方按下它，打开或隐藏主窗口。
-              <button type="button" class="st-pill-link" onClick={() => navigate("hotkeys")}>
-                管理全部直达快捷键 →
-              </button>
-            </>
+            <button type="button" class="st-pill-link" style={{ marginLeft: 0 }} onClick={() => navigate("hotkeys")}>
+              管理全部直达快捷键 →
+            </button>
           }
           error={view.hotkeyErrors?.main}
         >
@@ -64,12 +62,12 @@ export function General({ view, info, config, update, flash, navigate }: Section
             }}
           />
         </Row>
-        <Row label="失去焦点时隐藏" description="点到别的窗口，主窗口自动收起">
+        <Row label="失去焦点时隐藏" description="切到其他窗口时自动收起">
           <Toggle label="失去焦点时隐藏" checked={config.hideOnBlur} onChange={(v) => update((c) => (c.hideOnBlur = v))} />
         </Row>
       </Section>
 
-      <Section title="窗口位置" description="按住搜索框的空白处、标题栏或底栏，可以把窗口拖到任何地方。">
+      <Section title="窗口位置" description="拖动搜索框空白处或底栏可移动位置">
         <Row label="主窗口出现的位置">
           <Segmented
             value={config.panelPosition}
@@ -80,7 +78,7 @@ export function General({ view, info, config, update, flash, navigate }: Section
             onChange={(v) => update((c) => (c.panelPosition = v))}
           />
         </Row>
-        <Row label="回到屏幕中间" description="忘掉拖动过的位置">
+        <Row label="回到屏幕中间" description="重置记忆的窗口位置">
           <Button
             onClick={() => {
               void Settings.resetPanelPosition();
@@ -92,13 +90,34 @@ export function General({ view, info, config, update, flash, navigate }: Section
         </Row>
       </Section>
 
-      <Section title="带入内容" description="带进来的文字、图片会变成搜索框里的一个块：直接回车照常搜索，在块后面输入功能名（翻译、md5、识别……）就用那个功能处理它，按退格键把块变回文字继续编辑。">
+      <Section title="首页">
+        <Row
+          label="排序方式"
+          description="常用按频次与近期加权；最近使用按打开时间倒序"
+        >
+          <Segmented
+            value={config.homeSort === "recent" ? "recent" : "frecency"}
+            options={[
+              { value: "frecency", label: "常用" },
+              { value: "recent", label: "最近使用" },
+            ]}
+            onChange={(v) => update((c) => (c.homeSort = v))}
+          />
+        </Row>
+      </Section>
+
+      <Section
+        title="带入内容"
+        description="将选中或刚复制的内容带入搜索框直接处理"
+        help="带入内容会变成搜索框里的一个块：直接回车照常搜索，在后面输入功能名（如 翻译、md5）即可处理，按退格键变回文字。"
+      >
         <Row
           label="带入选中的文字"
-          description={
+          description="唤出或按直达快捷键时自动读取选中文字"
+          help={
             mac
-              ? "唤出主窗口、或按功能的快捷键时，把当前选中的文字带进来。「只读取」通过辅助功能读，不碰剪贴板，但部分应用读不到；「读取 + 模拟复制」在读不到时替你按一次 ⌘C，读完把剪贴板恢复原样"
-              : "唤出主窗口、或按功能的快捷键时，把当前选中的文字带进来。「只读取」通过 UI 自动化接口读，不按键也不碰剪贴板，但部分应用读不到；「读取 + 模拟复制」在读不到时替你按一次复制键，读完把剪贴板恢复原样。终端里从不按键，免得 Ctrl+C 中断正在运行的程序"
+              ? "「只读取」通过辅助功能读取，不碰剪贴板，部分应用读不到；「读取 + 模拟复制」读不到时替你按一次 ⌘C，读完恢复剪贴板。"
+              : "「只读取」通过 UI 自动化接口读取，不按键不碰剪贴板，部分应用读不到；「读取 + 模拟复制」读不到时替你按一次复制键，读完恢复剪贴板。终端内从不模拟复制。"
           }
           error={
             mac && !trusted && config.selection.mode !== "off" ? (
@@ -113,19 +132,19 @@ export function General({ view, info, config, update, flash, navigate }: Section
         >
           <Segmented value={config.selection.mode} options={selectionModes} onChange={(v) => update((c) => (c.selection.mode = v))} />
         </Row>
-        <Row label="带入刚复制的内容" description="唤出时把这段时间内复制的文字、图片或文件带进来，每次复制只带一次；0 为关闭">
+        <Row label="带入刚复制的内容" description="唤出时带入这段时间内新复制的内容（0 为关闭）">
           <Slider value={config.autoFillSeconds} min={0} max={30} unit=" 秒" onChange={(v) => update((c) => (c.autoFillSeconds = v))} />
         </Row>
       </Section>
 
       <Section title="输入">
-        <Row label="保留上次输入" description="隐藏后这段时间内再次唤出，输入框内容还在">
+        <Row label="保留上次输入" description="隐藏后在这段时间内再次唤出保留输入">
           <Slider value={config.rememberSeconds} min={0} max={60} unit=" 秒" onChange={(v) => update((c) => (c.rememberSeconds = v))} />
         </Row>
       </Section>
 
       <Section title="编辑器">
-        <Row label="默认外部编辑器" description="编辑脚本命令、自定义主题样式与配置文件时使用。可以从找到的编辑器里选、浏览选一个程序，也可以写命令（例如 code -n）；留空用系统默认">
+        <Row label="默认外部编辑器" description="编辑脚本、主题与配置文件时使用，留空用系统默认" help="可下拉选择、浏览程序或填命令（如 code -n）。">
           <EditorPath config={config} update={update} />
         </Row>
       </Section>

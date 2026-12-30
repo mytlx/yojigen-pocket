@@ -130,6 +130,8 @@
   border-radius: 7px;
   background: var(--card-solid);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), inset 0 0 0 0.5px var(--line);
+  pointer-events: none;
+  will-change: transform, width;
   transition: transform var(--dur) var(--spring), width var(--dur) var(--spring);
 }
 .ui-seg button {
@@ -235,12 +237,12 @@
 .ui-tip {
   position: fixed;
   z-index: 2147483000;
-  max-width: 280px;
-  padding: 4px 8px;
-  border-radius: 6px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: 7px;
   background: var(--tip-bg, #24262b);
   color: var(--tip-text, #fff);
-  font: 500 11.5px/1.45 var(--font-ui);
+  font: 450 12px/1.5 var(--font-ui);
   letter-spacing: 0.01em;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -259,6 +261,28 @@
 :root[data-theme="dark"] .ui-tip {
   background: var(--tip-bg, #e9eaee);
   color: var(--tip-text, #17181b);
+}
+
+/* 信息提示图标（shared/helptip.tsx）：收起长说明，悬停或聚焦立即弹出气泡。 */
+.ui-help {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: -2px 0 -2px 3px;
+  vertical-align: -0.18em;
+  border-radius: 50%;
+  color: var(--text-3);
+  cursor: default;
+  outline: none;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.ui-help:hover,
+.ui-help:focus-visible {
+  color: var(--text);
+  background: var(--hover);
 }
 
 /* Ctrl + 滚轮调字号时，编辑区右上角闪一下当前的比例（shared/zoom.ts）。 */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   ArrowLeft,
+  ClipboardList,
   Globe,
   Info as InfoIcon,
   Keyboard,
@@ -14,6 +15,7 @@ import {
   ScrollText,
   Search,
   SlidersHorizontal,
+  Sparkles,
   SquareTerminal,
   TextQuote,
   Volume2,
@@ -23,8 +25,10 @@ import { onFileDrop } from "mygo-runtime";
 import { Extensions, Launcher, Settings, Updater, events, type AppInfo, type Config, type ConfigView } from "../mygo";
 import { applyAppearance, applyUserStyles } from "../shared/theme";
 import { About } from "./about";
+import { AIModelSettings } from "./ai";
 import { Appearance } from "./appearance";
 import { CatalogSection } from "./catalog";
+import { ClipboardSettings } from "./clipboard";
 import { ExtensionsSection, queueZips, zipsOf } from "./extensions";
 import { General } from "./general";
 import { Hotkeys } from "./hotkeys";
@@ -51,7 +55,7 @@ export interface SectionProps {
   navigate: (section: string, arg?: string) => void;
 }
 
-/** 侧栏 4 组 14 项扁平直达目录：每一项只管一件事，仅「扩展」内部保留「已安装 | 商店」Tab。 */
+/** 侧栏 4 组扁平直达目录：每一项只管一件事，仅「扩展」内部保留「已安装 | 商店」Tab。 */
 const groups = [
   {
     title: "",
@@ -72,14 +76,16 @@ const groups = [
     title: "搜索与自定义",
     sections: [
       { id: "sources", title: "搜索来源", icon: ListFilter, render: Sources },
-      { id: "web", title: "网页搜索", icon: Globe, render: WebSearch },
+      { id: "clipboard", title: "剪贴板历史", icon: ClipboardList, render: ClipboardSettings },
       { id: "snippets", title: "文本片段", icon: TextQuote, render: Snippets },
+      { id: "web", title: "网页搜索", icon: Globe, render: WebSearch },
       { id: "scripts", title: "脚本命令", icon: SquareTerminal, render: Scripts },
     ],
   },
   {
     title: "服务与诊断",
     sections: [
+      { id: "ai", title: "AI 模型", icon: Sparkles, render: AIModelSettings },
       { id: "translate", title: "翻译", icon: Languages, render: TranslateSettings },
       { id: "ocr", title: "文字识别", icon: ScanText, render: OcrSettings },
       { id: "speech", title: "语音朗读", icon: Volume2, render: SpeechSettings },
@@ -99,11 +105,14 @@ const sections = groups.flatMap((g) => g.sections);
  * - translate:ocr / translate:speech → 独立的文字识别 / 语音朗读分区
  * - about:logs → 独立的日志分区
  * - catalog:sources → 独立的搜索来源分区
+ * - sources:clipboard → 独立的剪贴板历史分区
  */
 function resolveTarget(section: string, arg: string): [string, string] {
   switch (section) {
     case "modules":
-      return ["sources", arg];
+      return arg === "clipboard" ? ["clipboard", ""] : ["sources", arg];
+    case "sources":
+      return arg === "clipboard" ? ["clipboard", ""] : ["sources", arg];
     case "commands":
       return arg && arg !== "new" ? ["hotkeys", arg] : ["scripts", arg];
     case "custom":
@@ -119,6 +128,7 @@ function resolveTarget(section: string, arg: string): [string, string] {
       return ["about", arg === "about" ? "" : arg];
     case "catalog":
       if (arg === "sources") return ["sources", ""];
+      if (arg === "sources:clipboard") return ["clipboard", ""];
       if (arg.startsWith("sources:")) return ["sources", arg.slice("sources:".length)];
       return ["catalog", arg];
     default:

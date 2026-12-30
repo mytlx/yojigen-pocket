@@ -59,24 +59,36 @@ export function CopyBtn({ text, copy, label, small = true }: { text: string; cop
 export function Seg<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
+  const sync = () => {
+    const btn = box.current?.querySelector<HTMLElement>("button.is-on");
+    if (!btn || !thumb.current) return;
+    thumb.current.style.width = `${btn.offsetWidth}px`;
+    thumb.current.style.transform = `translate3d(${btn.offsetLeft}px, 0, 0)`;
+  };
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
   useLayoutEffect(() => {
-    const sync = () => {
-      const btn = box.current?.querySelector<HTMLElement>("button.is-on");
-      if (!btn || !thumb.current) return;
-      thumb.current.style.width = `${btn.offsetWidth}px`;
-      thumb.current.style.transform = `translateX(${btn.offsetLeft}px)`;
-    };
-    sync();
+    syncRef.current();
+  }, [value, options.length]);
+  useEffect(() => {
     if (!box.current || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(sync);
+    const ro = new ResizeObserver(() => syncRef.current());
     ro.observe(box.current);
     return () => ro.disconnect();
-  }, [value, options.length]);
+  }, []);
   return (
     <div class="ui-seg" role="radiogroup" ref={box}>
       <div class="ui-seg-thumb" ref={thumb} />
       {options.map((o) => (
-        <button type="button" key={o.value} role="radio" aria-checked={o.value === value} class={o.value === value ? "is-on" : ""} onClick={() => onChange(o.value)}>
+        <button
+          type="button"
+          key={o.value}
+          role="radio"
+          aria-checked={o.value === value}
+          class={o.value === value ? "is-on" : ""}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onChange(o.value)}
+        >
           {o.label}
         </button>
       ))}

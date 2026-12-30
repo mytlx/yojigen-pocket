@@ -35,7 +35,7 @@ test("卡片的样子和说明", () => {
   expect(appName("WeChat.exe")).toBe("WeChat");
 });
 
-test("分组：收藏在前，一周内每天一组，再早的每月一组", () => {
+test("分组：日常浏览严格按时间倒序（收藏不霸屏），仅看收藏平铺，搜索时收藏在前", () => {
   const now = new Date(2026, 11, 11, 15, 0); // 周五
   const at = (d: number, h = 10) => new Date(2026, 11, 11 - d, h).getTime();
   const items = [
@@ -50,13 +50,13 @@ test("分组：收藏在前，一周内每天一组，再早的每月一组", ()
   ];
   const g = groupClips(items, now, false);
   expect(g.map((x) => [x.title, x.items.map((i) => i.id).join(",")])).toEqual([
-    ["收藏", "f"],
     ["今天", "a,a2"],
     ["昨天", "b"],
     ["12月8日 周二", "c"],
-    ["11月", "d,e"],
+    ["11月", "d,f,e"],
     ["2025年11月", "g"],
   ]);
+  expect(groupClips([items[0]!], now, false, true).map((x) => [x.title, x.items.map((i) => i.id).join(",")])).toEqual([["", "f"]]);
   expect(groupClips(items, now, true).map((x) => x.title)).toEqual(["收藏", "其他"]);
   expect(groupClips(items.slice(1), now, true).map((x) => x.title)).toEqual([""]);
   expect(groupClips([], now, false)).toEqual([]);

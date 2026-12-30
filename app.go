@@ -65,6 +65,7 @@ type App struct {
 	trayItems      []*mygo.MenuItem
 	trayHotkeysOff atomic.Bool
 	trayClipPaused atomic.Bool
+	trayWinKeyHook atomic.Bool
 
 	features *providers.Features
 	system   *providers.System
@@ -101,6 +102,9 @@ type App struct {
 	dragMu     sync.Mutex
 	dragOrigin map[int]mygo.Point
 	shooter    *shooter
+	pinShots   *pinManager
+	stickies   *stickyManager
+	studies    *studyHub
 	// 正在拖主窗口的边缘调整大小：期间的位置不算用户挪动了主窗口。
 	resizing     atomic.Bool
 	resizeOrigin mygo.Rectangle // 由 dragMu 保护
@@ -124,7 +128,18 @@ type App struct {
 	pendingURL string
 	isReady    bool
 
-	blurPaused    atomic.Bool
+	blurPaused          atomic.Bool
+	overlayMu           sync.Mutex
+	overlaySlots        map[string]*overlaySlot
+	overlayActive       string
+	overlayTarget       overlayTarget
+	overlayPinned       atomic.Bool
+	overlayPasting      atomic.Bool
+	overlayResizing     atomic.Bool
+	overlayResizeOrigin mygo.Rectangle
+	overlayResizeWA     mygo.Rectangle
+	overlayResizeMode   string
+	overlayResizeFeat   string
 	quitting      atomic.Bool
 	lastHidden    atomic.Int64
 	panelInTool   atomic.Bool
@@ -148,12 +163,16 @@ func (a *App) ready() {
 		}
 	}
 	a.config = store.NewConfigStore(a.paths.Config)
+	a.migrateAIConfig()
 	a.configureLog()
 	logInfo("app", "启动 Yojigen Pocket %s（%s/%s）", a.version, runtime.GOOS, runtime.GOARCH)
 	logDebug("app", "用户目录：%s", a.paths.Home)
 	a.detached = map[int]*detachedWindow{}
 	a.dragOrigin = map[int]mygo.Point{}
 	a.shooter = newShooter(a)
+	a.pinShots = newPinManager(a)
+	a.stickies = newStickyManager(a)
+	a.studies = newStudyHub()
 	a.loadState()
 	a.library = reader.Open(filepath.Join(a.paths.Data, "reader"))
 	a.openDict()
@@ -169,15 +188,24 @@ func (a *App) ready() {
 	a.buildEngine(ctx)
 
 	cfg := a.config.Get()
+	a.trayHotkeysOff.Store(cfg.HotkeysOff)
+	a.trayClipPaused.Store(cfg.Clipboard.Paused)
+	a.trayWinKeyHook.Store(cfg.WinKeyHook)
+	platform.SetKeyHookCallbacks(
+		func(accel string) { HotkeyCaptured.Broadcast(accel) },
+		func(ev platform.KeyHookEvent) { InputTestKey.Broadcast(ev) },
+	)
 	a.applyProxy(cfg)
 	a.applyTheme(cfg)
 	a.createPanel(cfg)
 	a.initUpdater()
 	a.createTray()
 	a.pluginHost.restoreFloats()
+	a.stickies.restoreOpen()
 	a.startReminders()
 	a.ensureBlockWatch(cfg)
 	a.applyHotkeys(cfg)
+	a.applyPin(cfg)
 	a.watchHome(ctx)
 	mygo.Theme.OnUpdated(func() { ThemeChanged.Broadcast(mygo.Theme.IsDark()) })
 
@@ -279,6 +307,7 @@ func (a *App) buildEngine(ctx context.Context) {
 		Snippets:  a.snippets,
 		Clipboard: a.clipboard,
 		Plugins:   a.plugins,
+		Stickies:  a.stickies.search,
 	}
 	a.ports = &providers.Ports{}
 	a.pluginBackendSearch = &providers.PluginBackendSearch{
@@ -590,6 +619,9 @@ func (a *App) hidePanel() {
 	a.panel.Hide()
 	a.blurPaused.Store(false)
 	a.lastHidden.Store(time.Now().UnixMilli())
+	if !a.hasDetachedFeature("inputtest") {
+		a.setKeyTestHook(false)
+	}
 }
 
 // showPanel 显示主窗口。query 非空时填入输入框。
@@ -747,6 +779,7 @@ func (a *App) openSettings(section, arg string) {
 	win.OnClosed(func() {
 		a.settings = nil
 		a.suspendHotkeys(false) // 录到一半就关了窗口：把热键恢复回来
+		a.setHotkeyRecording(false)
 		a.updatePolicy()
 	})
 	a.updatePolicy()
@@ -830,7 +863,8 @@ func (a *App) configApplied() {
 	}
 	hotkeysChanged := a.trayHotkeysOff.Swap(cfg.HotkeysOff) != cfg.HotkeysOff
 	clipPausedChanged := a.trayClipPaused.Swap(cfg.Clipboard.Paused) != cfg.Clipboard.Paused
-	if hotkeysChanged || clipPausedChanged {
+	winKeyHookChanged := a.trayWinKeyHook.Swap(cfg.WinKeyHook) != cfg.WinKeyHook
+	if hotkeysChanged || clipPausedChanged || winKeyHookChanged {
 		a.refreshTray(a.windowList()) // 托盘菜单里的勾跟着变
 	}
 	if a.updater != nil {
@@ -941,6 +975,38 @@ func (a *App) setHotkeysOff(off bool) {
 	a.configApplied()
 }
 
+// setWinKeyHook 热开关 Windows 低级键盘钩子（WH_KEYBOARD_LL）。
+func (a *App) setWinKeyHook(on bool) {
+	if err := a.config.Update(func(c *store.Config) { c.WinKeyHook = on }); err != nil {
+		logError("hotkey", "保存设置失败：%v", err)
+		return
+	}
+	a.configApplied()
+}
+
+func (a *App) setHotkeyRecording(active bool) {
+	if err := platform.SetKeyHookRecording(active); err != nil {
+		logWarn("hotkey", "切换快捷键录制钩子失败：%v", err)
+	}
+}
+
+func (a *App) setKeyTestHook(active bool) {
+	if err := platform.SetKeyHookTest(active); err != nil {
+		logWarn("hotkey", "切换按键测试钩子失败：%v", err)
+	}
+}
+
+func (a *App) hasDetachedFeature(feature string) bool {
+	a.detachedMu.Lock()
+	defer a.detachedMu.Unlock()
+	for _, d := range a.detached {
+		if d.info.Feature == feature {
+			return true
+		}
+	}
+	return false
+}
+
 // applyHotkeys 重新注册全部全局热键。注册失败的记下来显示在设置里。
 // suspendHotkeys 暂停或恢复全部全局热键。
 func (a *App) suspendHotkeys(suspend bool) {
@@ -985,10 +1051,14 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 	}
 	if a.hotkeysSuspended {
 		unregisterAll()
+		if err := platform.ConfigureKeyHook(cfg.WinKeyHook && !cfg.HotkeysOff, nil); err != nil {
+			logWarn("hotkey", "更新低级键盘钩子失败：%v", err)
+		}
 		return
 	}
 	if cfg.HotkeysOff {
 		unregisterAll()
+		_ = platform.ConfigureKeyHook(false, nil)
 		a.hotkeyErrors = nil // 没注册，也就谈不上注册失败
 		logDebug("hotkey", "全部快捷键已禁用")
 		return
@@ -1039,7 +1109,8 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 		}
 	}
 
-	// 第二步：只注册新增或变更的热键；注册失败的主热键退回备选组合。
+	// 第二步：只注册新增或变更的热键；注册失败的主热键退回备选组合，开启低级键盘钩子时兜底接管 Win+V 等系统占用热键。
+	var hookBindings []platform.HookBinding
 	order := slices.Sorted(maps.Keys(want))
 	for _, id := range order {
 		w := want[id]
@@ -1048,13 +1119,23 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 		}
 		hotkeyID := id
 		fn := w.fn
-		if err := mygo.GlobalShortcut.Register(w.accel, func() {
+		wrapped := func() {
 			// 前台刚换成被屏蔽程序、还没来得及注销的那一下：二次校验不响应。
 			if ruleBlocksHotkey(a.matchedBlockRule(a.config.Get(), a.currentFrontApp()), hotkeyID) {
 				return
 			}
 			fn()
-		}); err != nil {
+		}
+		if err := mygo.GlobalShortcut.Register(w.accel, wrapped); err != nil {
+			if cfg.WinKeyHook && platform.KeyHookSupported() {
+				if errHook := platform.CanHookAccel(w.accel); errHook == nil {
+					hookBindings = append(hookBindings, platform.HookBinding{ID: id, Accel: w.accel, Fn: wrapped})
+					continue
+				} else {
+					errs[id] = errHook.Error()
+					continue
+				}
+			}
 			errs[id] = err.Error()
 			if id == "main" && mainHotkey == store.DefaultHotkey {
 				fbAccel := "Alt+Shift+Space"
@@ -1074,6 +1155,11 @@ func (a *App) applyHotkeys(cfg *store.Config) {
 			continue
 		}
 		a.regByID[id] = w.accel
+	}
+	if err := platform.ConfigureKeyHook(cfg.WinKeyHook, hookBindings); err != nil {
+		for _, b := range hookBindings {
+			errs[b.ID] = err.Error()
+		}
 	}
 
 	// 每次改设置都会重新同步一遍，只记新出现的问题，免得同一条警告反复刷。
@@ -1337,6 +1423,16 @@ func resolveHotkeyInput(mode string, readSelection, readClipboard func() string)
 	}
 }
 
+// featureSkipsDefaultSelection 报告某功能页在用户未显式配置热键带入方式时，是否应跳过默认划词读取/模拟复制。
+// 剪贴板历史本身不应反向模拟 Ctrl+C 碰剪贴板；其余不接收文本 input 的功能也没必要触发等待和模拟复制。
+func featureSkipsDefaultSelection(feature string) bool {
+	switch feature {
+	case "clipboard", "snippets", "sticky", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random":
+		return true
+	}
+	return false
+}
+
 func (a *App) runByHotkey(id string) {
 	go func() {
 		cfg := a.config.Get()
@@ -1349,6 +1445,7 @@ func (a *App) runByHotkey(id string) {
 		if name, isModule := strings.CutPrefix(id, "module:"); isModule {
 			page, hasPage := modulePages[name]
 			if !hasPage {
+				a.recordUsage("scope:" + name)
 				a.openModule(name)
 				return
 			}
@@ -1362,10 +1459,19 @@ func (a *App) runByHotkey(id string) {
 		}
 		it, ok := a.engine.Resolve(id)
 		isView := ok && len(it.Actions) > 0 && it.Actions[0].Type == core.ActionView && it.Actions[0].View != nil
+		if isView && (id == "features:clipboard" || id == "features:snippets") {
+			feat := strings.TrimPrefix(id, "features:")
+			if a.overlayWindowMode(feat) != "panel" {
+				a.recordUsage(it.ID)
+				a.toggleOverlay(feat)
+				return
+			}
+		}
 		// 功能页和脚本：按该快捷键的带入设置读取选中的文字或剪贴板文字。
 		// 功能页直接填进输入框；脚本可以用 {selection} 和 POCKET_SELECTION 拿到。
 		captured := ""
-		if ok && ((isView && it.Actions[0].View.Type == "feature") || it.Source == "scripts") {
+		skipDefaultSel := isView && it.Actions[0].View.Type == "feature" && inputMode == "" && featureSkipsDefaultSelection(it.Actions[0].View.Feature)
+		if ok && !skipDefaultSel && ((isView && it.Actions[0].View.Type == "feature") || it.Source == "scripts") {
 			// 带入的内容可能来自剪贴板；上下文里的“选中文字”只记真正选中的，
 			// 免得脚本的 {selection} / POCKET_SELECTION 拿到的其实是剪贴板。
 			selected := ""
@@ -1386,9 +1492,12 @@ func (a *App) runByHotkey(id string) {
 			if (detach || cfg.DetachOnHotkey[id]) && (v.Type == "feature" || v.URL != "") {
 				if _, err := a.detach(detachRequestFor(v)); err != nil {
 					a.host.Notify("打开失败", err.Error())
+					return
 				}
+				a.recordUsage(it.ID)
 				return
 			}
+			a.recordUsage(it.ID)
 			a.showPanelWithView(v)
 			return
 		}

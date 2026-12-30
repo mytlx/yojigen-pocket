@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Ban, Check, ChevronDown, ChevronRight, Search, X } from "lucide-preact";
+import { Ban, Check, ChevronDown, ChevronRight, Search, TriangleAlert, X } from "lucide-preact";
 import { Catalog, Settings, events, type AppBlockRule, type CommandTarget, type HotkeyRow, type RunningApp } from "../mygo";
 import { hotkeyInputOptions, normalizeHotkeyInputMode, supportsHotkeyInput } from "../shared/hotkey";
 import { Icon } from "../shared/icons";
@@ -12,7 +12,8 @@ export function HotkeysOffRow({ config, update }: Pick<SectionProps, "config" | 
   return (
     <Row
       label="禁用全部快捷键"
-      description="打开后不响应任何全局快捷键，包括唤出、直达快捷键和老板键。玩游戏、用别的软件的快捷键时用；要用 Pocket 就点托盘图标，托盘菜单里也能切换。"
+      description="暂停所有全局快捷键（含唤出与直达），托盘菜单也可切换"
+      help="玩游戏或避免按键冲突时开启；禁用期间可点击系统托盘图标打开 Pocket。"
     >
       <Toggle label="禁用全部快捷键" checked={!!config.hotkeysOff} onChange={(v) => update((c) => (c.hotkeysOff = v))} />
     </Row>
@@ -350,8 +351,12 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
     setFocusID(arg);
     setRecordID(arg);
     void Settings.hotkeys().then((r) => {
-      setRows(r ?? []);
-      if (!(r ?? []).some((x) => x.id === arg)) {
+      const listRows = r ?? [];
+      setRows(listRows);
+      if (listRows.some((x) => x.id === arg && x.kind === "auto")) {
+        setRecordID((cur) => (cur === arg ? "" : cur));
+      }
+      if (!listRows.some((x) => x.id === arg)) {
         void Settings.resolveCommands([arg]).then((t) => setPending((old) => (old.some((p) => p.id === arg) ? old : [...old, ...t])));
       }
     });
@@ -361,6 +366,12 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
     const t = setTimeout(() => list.current?.querySelector(`[data-id="${CSS.escape(focusID)}"]`)?.scrollIntoView({ block: "center" }), 60);
     return () => clearTimeout(t);
   }, [focusID, rows.length, pending.length]);
+  // 录完快捷键（或从别处跳转定位且无需录键）后短暂停留即自动淡出蓝色高亮框，避免一直挂在界面上。
+  useEffect(() => {
+    if (!focusID || recordID === focusID) return;
+    const t = setTimeout(() => setFocusID(""), 1200);
+    return () => clearTimeout(t);
+  }, [focusID, recordID]);
 
   useEffect(() => {
     if (!adding) return;
@@ -384,6 +395,7 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
       if (msg) flash(msg, true);
       else flash(accel ? "已保存" : "已去掉");
       if (!msg || !msg.includes("同一个快捷键")) setPending((old) => old.filter((p) => p.id !== id));
+      setRecordID((cur) => (cur === id ? "" : cur));
     } catch (e) {
       flash(e instanceof Error ? e.message : String(e), true);
     }
@@ -507,11 +519,33 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
     <>
       <Section title="唤出">
         <HotkeysOffRow config={config} update={update} />
+        {info.platform === "windows" && (
+          <Row
+            label={
+              <>
+                低级键盘钩子（Win 键增强）
+                <span class="st-risk-badge">
+                  <TriangleAlert size={11} strokeWidth={2.2} />
+                  反作弊慎用
+                </span>
+              </>
+            }
+            description={
+              <>
+                接管 Win+V 等系统热键，支持录制 Win 组合键；
+                <span class="st-risk-text">玩带内核反作弊的网游前请关闭</span>
+              </>
+            }
+            help="默认关闭，可在此处或托盘热切换；开启后按键测试也可回显 Win / PrtSc。"
+          >
+            <Toggle label="低级键盘钩子" checked={!!config.winKeyHook} onChange={(v) => update((c) => (c.winKeyHook = v))} />
+          </Row>
+        )}
         <Row
           label="唤出 Yojigen Pocket"
           description={
             <>
-              在任何地方按下它，打开或隐藏主窗口
+              在任何地方按下以打开或隐藏主窗口
               {config.hotkey && blockedHint("main")}
             </>
           }
@@ -521,14 +555,20 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         </Row>
       </Section>
 
+      <Section title="窗口内按键" description="仅在 Pocket 窗口内生效，不占全局快捷键">
+        <Row label="分离成独立窗口" description="在功能页内按下，拆分为独立窗口">
+          <Hotkey value={config.keys.detach} platform={info.platform} onChange={(v) => void set("window:detach", v)} />
+        </Row>
+      </Section>
+
       <Section
         title="直达快捷键"
-        description="给功能、内置模块、扩展工具、脚本、摸鱼阅读（老板键与全局翻页）绑全局快捷键，跳过搜索直接执行。未设置按键的项不会占着列表，点「添加」即可搜出绑定。"
-        actions={<Button primary={adding} onClick={() => setAdding(!adding)}>{adding ? "收起" : "添加"}</Button>}
+        description="绑定全局快捷键，跳过搜索直接执行功能或命令"
+        actions={<Button primary={!adding} onClick={() => setAdding(!adding)}>{adding ? "收起" : "添加"}</Button>}
       >
         {adding && (
           <div class="st-add">
-            <Text value={search} width={340} placeholder="搜索功能、模块、应用、命令或摸鱼翻页…" onChange={setSearch} />
+            <Text value={search} width={340} placeholder="搜索快捷键…" onChange={setSearch} />
             {found.map((t) => (
               <button
                 class="st-found"
@@ -566,12 +606,6 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         setExpandedApp={setExpandedApp}
         sectionRef={blockSectionRef}
       />
-
-      <Section title="窗口内按键" description="只在 Pocket 自己的窗口里有用，不占全局快捷键。">
-        <Row label="分离成独立窗口" description="在功能页里按下，把它拆成一个独立窗口（会出现在任务栏 / 程序坞里）">
-          <Hotkey value={config.keys.detach} platform={info.platform} onChange={(v) => void set("window:detach", v)} />
-        </Row>
-      </Section>
     </>
   );
 }

@@ -157,12 +157,19 @@ var pinOpts = struct {
 	sync.Mutex
 	style   PinStyle
 	exclude []string
-}{style: PinStyle{Border: true, Thickness: 6, Opacity: 100, Rounded: true, Sound: true}}
+}{style: PinStyle{Border: true, Thickness: 2, Opacity: 100, Rounded: true, Sound: true}}
 
 func pinStyle() PinStyle {
 	pinOpts.Lock()
 	defer pinOpts.Unlock()
 	return pinOpts.style
+}
+
+// PinOptions 返回当前生效的边框样式和排除的程序列表副本。
+func PinOptions() (PinStyle, []string) {
+	pinOpts.Lock()
+	defer pinOpts.Unlock()
+	return pinOpts.style, slices.Clone(pinOpts.exclude)
 }
 
 // SetPinOptions 换边框的样子和排除的程序，已经置顶的窗口的边框马上跟着变。

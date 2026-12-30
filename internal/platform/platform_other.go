@@ -15,6 +15,7 @@ import (
 func AccessibilityTrusted() bool   { return false }
 func OpenAccessibilitySettings()   {}
 func SendPaste() error             { return ErrUnsupported }
+func SendPasteHere() error         { return ErrUnsupported }
 func SendText(string) error        { return ErrUnsupported }
 func CaptureFront()                {}
 func RestoreFront()                {}

@@ -19,6 +19,10 @@ export default defineConfig({
         float: resolve(import.meta.dirname, "float.html"),
         // 截图时盖在屏幕上的框选界面
         capture: resolve(import.meta.dirname, "capture.html"),
+        // Snipaste 风格悬浮贴图窗口
+        pinshot: resolve(import.meta.dirname, "pinshot.html"),
+        // 桌面便利贴独立悬浮窗
+        sticky: resolve(import.meta.dirname, "sticky.html"),
       },
     },
   },

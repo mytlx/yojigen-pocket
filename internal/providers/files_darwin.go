@@ -51,15 +51,19 @@ func nativeFind(ctx context.Context, req FindRequest, _ *store.Config) ([]string
 			conds = append(conds, "("+strings.Join(alt, " || ")+")")
 		}
 	}
+	incDirs := req.includeDirs()
+	excludes := req.excludeRules()
 	if len(conds) == 0 {
-		if req.Dir == "" {
+		if len(incDirs) == 0 {
 			return nil, "spotlight", "", true
 		}
 		conds = append(conds, `kMDItemFSName == "*"`) // 只指定了文件夹：列出里面的东西
 	}
 	args := []string{}
-	if req.Dir != "" {
-		args = append(args, "-onlyin", req.Dir)
+	if len(incDirs) > 0 {
+		for _, d := range incDirs {
+			args = append(args, "-onlyin", d)
+		}
 	} else if req.Scope != "all" {
 		if home, err := os.UserHomeDir(); err == nil {
 			args = append(args, "-onlyin", home)
@@ -67,21 +71,28 @@ func nativeFind(ctx context.Context, req FindRequest, _ *store.Config) ([]string
 	}
 	args = append(args, strings.Join(conds, " && "))
 	limit := req.Limit
-	if len(frags) > 0 {
-		limit = min(req.Limit*20, 5000) // 后面还要按路径筛掉一些，多要一点
+	if len(frags) > 0 || len(excludes) > 0 {
+		limit = min(req.Limit*20, 5000) // 后面还要按路径片段或排除目录筛掉一些，多要一点
 	}
 	lines, err := readLines(ctx, limit, "mdfind", args...)
 	if err != nil {
 		return nil, "", "", false
 	}
-	if len(frags) > 0 {
+	if len(frags) > 0 || len(excludes) > 0 {
 		kept := lines[:0]
 		for _, l := range lines {
-			if !slices.ContainsFunc(frags, func(f string) bool { return !pathMatch(f, l) }) {
-				kept = append(kept, l)
+			if len(frags) > 0 && slices.ContainsFunc(frags, func(f string) bool { return !pathMatch(f, l) }) {
+				continue
+			}
+			if isExcludedPath(l, excludes) {
+				continue
+			}
+			kept = append(kept, l)
+			if len(kept) >= req.Limit {
+				break
 			}
 		}
-		lines = kept[:min(len(kept), req.Limit)]
+		lines = kept
 	}
 	_, note := findEngine(nil)
 	return lines, "spotlight", note, true

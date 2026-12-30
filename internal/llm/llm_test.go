@@ -118,3 +118,181 @@ func TestModelCapabilityHelpers(t *testing.T) {
 		t.Fatal("supportsFallbacks mismatch")
 	}
 }
+
+func TestNeedsAPIKey(t *testing.T) {
+	cases := []struct {
+		cfg  Config
+		want bool
+	}{
+		{Config{Provider: Claude, BaseURL: "http://127.0.0.1:8080"}, true},
+		{Config{Provider: OpenAI, BaseURL: "https://api.openai.com/v1"}, true},
+		{Config{Provider: OpenAI, BaseURL: "https://api.deepseek.com/v1"}, true},
+		{Config{Provider: OpenAI, BaseURL: "https://a/v1"}, true},
+		{Config{Provider: OpenAI, BaseURL: "http://localhost:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://127.0.0.1:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://192.168.1.50:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://10.0.0.8:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://fedora.local:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://ollama:11434/v1"}, false},
+	}
+	for _, c := range cases {
+		if got := NeedsAPIKey(c.cfg); got != c.want {
+			t.Errorf("NeedsAPIKey(%+v) = %v, want %v", c.cfg, got, c.want)
+		}
+	}
+}
+
+func TestStreamOpenAINoThinkAndEmptyThinkFilter(t *testing.T) {
+	var gotBody map[string]any
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunks := []string{
+			`data: {"choices":[{"delta":{"content":"<think>"}}]}`,
+			`data: {"choices":[{"delta":{"content":"\n\n</think>\n\n"}}]}`,
+			`data: {"choices":[{"delta":{"content":"你好"}}]}`,
+			`data: {"choices":[{"delta":{"content":"世界"}}]}`,
+			`data: [DONE]`,
+		}
+		for _, ch := range chunks {
+			fmt.Fprintln(w, ch)
+		}
+	}))
+	defer srv.Close()
+
+	var streamed strings.Builder
+	full, err := Stream(context.Background(), Config{
+		Provider: OpenAI,
+		BaseURL:  srv.URL + "/v1",
+		Model:    "qwen3:1.7b",
+		NoThink:  true,
+	}, Request{System: "你是助手", Text: "解释 hello"}, func(s string) {
+		streamed.WriteString(s)
+	})
+	if err != nil {
+		t.Fatalf("本地免密钥请求应成功：%v", err)
+	}
+	if gotAuth != "" {
+		t.Errorf("空密钥不应发送 Authorization 头，得到 %q", gotAuth)
+	}
+	if gotBody["reasoning_effort"] != "none" {
+		t.Errorf("NoThink 应发送 reasoning_effort=none，得到 %v", gotBody["reasoning_effort"])
+	}
+	msgs, _ := gotBody["messages"].([]any)
+	if len(msgs) == 0 {
+		t.Fatalf("缺少 messages：%v", gotBody)
+	}
+	sysMsg, _ := msgs[0].(map[string]any)
+	if sys, _ := sysMsg["content"].(string); !strings.Contains(sys, "/no_think") {
+		t.Errorf("qwen3 NoThink 应在 system 附加 /no_think，得到 %q", sys)
+	}
+	if full != "你好世界" || streamed.String() != "你好世界" {
+		t.Errorf("空 <think> 块应被过滤：full=%q streamed=%q", full, streamed.String())
+	}
+}
+
+func TestStreamGeminiSuccessNoThinkAndError(t *testing.T) {
+	var gotKey string
+	var gotPath string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("x-goog-api-key")
+		gotPath = r.URL.Path + "?" + r.URL.RawQuery
+		if gotKey == "bad" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"API key not valid"}}`))
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintln(w, `data: {"candidates":[{"content":{"parts":[{"text":"thinking...","thought":true}]}}]}`)
+		fmt.Fprintln(w, `data: {"candidates":[{"content":{"parts":[{"text":"你好"}]}}]}`)
+		fmt.Fprintln(w, `data: {"candidates":[{"content":{"parts":[{"text":"Gemini"}]}}]}`)
+	}))
+	defer srv.Close()
+
+	prev := HTTPClient
+	HTTPClient = srv.Client()
+	defer func() { HTTPClient = prev }()
+
+	var deltas []string
+	full, err := Stream(context.Background(), Config{
+		Provider: Gemini,
+		BaseURL:  srv.URL,
+		Model:    "gemini-2.5-flash",
+		APIKey:   "gem-ok",
+		NoThink:  true,
+	}, Request{
+		System:   "be brief",
+		Text:     "hi",
+		ImagePNG: []byte{0x89, 0x50, 0x4e, 0x47},
+	}, func(s string) {
+		deltas = append(deltas, s)
+	})
+	if err != nil {
+		t.Fatalf("Gemini stream failed: %v", err)
+	}
+	if full != "你好Gemini" || strings.Join(deltas, "|") != "你好|Gemini" {
+		t.Fatalf("unexpected gemini output: full=%q deltas=%v", full, deltas)
+	}
+	if gotPath != "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse" {
+		t.Fatalf("unexpected path: %s", gotPath)
+	}
+	genCfg, _ := gotBody["generationConfig"].(map[string]any)
+	thinkCfg, _ := genCfg["thinkingConfig"].(map[string]any)
+	if thinkCfg == nil || thinkCfg["thinkingBudget"] != float64(0) {
+		t.Fatalf("expected thinkingBudget=0, got %#v", gotBody["generationConfig"])
+	}
+
+	_, err = Stream(context.Background(), Config{
+		Provider: Gemini, BaseURL: srv.URL, Model: "gemini-2.5-flash", APIKey: "bad",
+	}, Request{Text: "hi"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "密钥无效") {
+		t.Fatalf("expected friendly 401 error, got %v", err)
+	}
+}
+
+func TestFetchModels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			if r.Header.Get("x-api-key") != "" {
+				if r.Header.Get("anthropic-version") != "2023-06-01" {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				_, _ = w.Write([]byte(`{"data":[{"id":"claude-opus-5-5"},{"id":"claude-haiku-5-5"}]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"qwen3:1.7b"},{"id":"bge-m3"},{"id":"qwen3:1.7b"}]}`))
+		case "/v1beta/models":
+			if r.Header.Get("x-goog-api-key") != "gem-k" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	prev := HTTPClient
+	HTTPClient = srv.Client()
+	defer func() { HTTPClient = prev }()
+
+	oa, err := FetchModels(context.Background(), Config{Provider: OpenAI, BaseURL: srv.URL + "/v1"})
+	if err != nil || strings.Join(oa, ",") != "bge-m3,qwen3:1.7b" {
+		t.Fatalf("OpenAI FetchModels got %v err=%v", oa, err)
+	}
+	cl, err := FetchModels(context.Background(), Config{Provider: Claude, BaseURL: srv.URL, APIKey: "sk-ant"})
+	if err != nil || strings.Join(cl, ",") != "claude-haiku-5-5,claude-opus-5-5" {
+		t.Fatalf("Claude FetchModels got %v err=%v", cl, err)
+	}
+	gm, err := FetchModels(context.Background(), Config{Provider: Gemini, BaseURL: srv.URL, APIKey: "gem-k"})
+	if err != nil || strings.Join(gm, ",") != "gemini-2.5-flash" {
+		t.Fatalf("Gemini FetchModels got %v err=%v", gm, err)
+	}
+}

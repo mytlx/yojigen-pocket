@@ -51,23 +51,40 @@ func windowClass(hwnd uintptr) string {
 	return syscall.UTF16ToString(buf[:n])
 }
 
+func modifiersDown() bool {
+	return keyDown(vkMenu) || keyDown(vkLMenu) || keyDown(vkRMenu) ||
+		keyDown(vkShift) || keyDown(vkLShift) || keyDown(vkRShift) ||
+		keyDown(vkControl) || keyDown(vkLControl) || keyDown(vkRControl) ||
+		keyDown(vkLWin) || keyDown(vkRWin)
+}
+
+func waitModifiersReleased(timeout time.Duration, down func() bool) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if !down() {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // SendCopy 向前台窗口模拟一次复制。
 //
 // 终端里不按任何键：没选中文字时 Ctrl+C 会中断正在运行的程序（返回 ErrCopySkipped）。
 // 自带终端面板的编辑器按 Ctrl+Insert：在编辑区一样是复制，落到终端里也不会中断程序。其他应用按 Ctrl+C。
-// 热键的修饰键（Alt、Win……）此时可能还按着，直接发会变成 Alt+Ctrl+C，所以先等它们松开。
+// 热键的修饰键（Alt、Win……）此时可能还按着，直接发会变成 Alt+Ctrl+C / Ctrl+Win+C（系统黑白滤镜），
+// 所以先等它们松开；超时仍未松开时直接放弃并返回 ErrCopySkipped。
 func SendCopy() error {
 	hwnd, _, _ := procGetForegroundWindow.Call()
 	key := chooseCopyKey(windowClass(hwnd), FrontApp().Name, recentFocusClass())
 	if key == copyNone {
 		return ErrCopySkipped
 	}
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if !keyDown(vkMenu) && !keyDown(vkShift) && !keyDown(vkControl) && !keyDown(vkLWin) && !keyDown(vkRWin) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	if !waitModifiersReleased(500*time.Millisecond, modifiersDown) {
+		return ErrCopySkipped
 	}
 	letter := keybdInput{wVk: vkC}
 	if key == copyCtrlInsert {

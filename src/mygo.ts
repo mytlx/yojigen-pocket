@@ -4,6 +4,21 @@ import { bind, event, type Channel } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AIConfig {
+  providers: AIProvider[];
+  migrated?: boolean;
+}
+
+export interface AIProvider {
+  id: string;
+  name: string;
+  kind: string;
+  baseUrl?: string;
+  model: string;
+  vision?: boolean;
+  noThink?: boolean;
+}
+
 export interface Action {
   type: ActionType;
   title?: string;
@@ -256,6 +271,12 @@ export interface ClipboardConfig {
   paused?: boolean;
   maskSensitive: boolean;
   maskRules: string[];
+  windowMode?: string;
+  clickAction?: string;
+  hideAfterPaste: boolean;
+  drawerWidth?: number;
+  caretWidth?: number;
+  caretHeight?: number;
 }
 
 export interface CommandInfo {
@@ -289,6 +310,7 @@ export interface Config {
   debugLogging: boolean;
   hotkey: string;
   hotkeysOff?: boolean;
+  winKeyHook?: boolean;
   blockApps?: string[];
   blockRules?: AppBlockRule[];
   proxy: ProxyConfig;
@@ -297,6 +319,7 @@ export interface Config {
   autoFillSeconds: number;
   maxResults: number;
   halfLifeDays: number;
+  homeSort: string;
   editor: string;
   appearance: Appearance;
   modules: Record<string, Module>;
@@ -306,6 +329,7 @@ export interface Config {
   disabled: string[];
   keywords?: Record<string, string[]>;
   clipboard: ClipboardConfig;
+  snippets: SnippetsConfig;
   files: FilesConfig;
   interpreters: Record<string, string>;
   uriAllowlist: string[];
@@ -315,6 +339,7 @@ export interface Config {
   disabledPlugins: string[];
   detachOnHotkey: Record<string, boolean>;
   hotkeyInput: Record<string, string>;
+  ai: AIConfig;
   translate: TranslateConfig;
   speech: SpeechConfig;
   ocr: OCRConfig;
@@ -525,6 +550,8 @@ export interface FindRequest {
   kind: string;
   scope: string;
   dir?: string;
+  dirs?: string[];
+  excludeDirs?: string[];
   limit: number;
 }
 
@@ -651,6 +678,13 @@ export interface Item {
   fallback?: boolean;
 }
 
+export interface KeyHookEvent {
+  code: string;
+  key: string;
+  keyCode: number;
+  down: boolean;
+}
+
 export interface Keys {
   detach: string;
 }
@@ -665,6 +699,7 @@ export interface KeywordConflict {
 export interface LLMConfig {
   baseUrl?: string;
   model: string;
+  noThink?: boolean;
 }
 
 export interface Language {
@@ -790,8 +825,29 @@ export interface ModuleInfo {
   internal?: boolean;
 }
 
+export interface Note {
+  id: string;
+  text: string;
+  color: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  collapsed?: boolean;
+  locked?: boolean;
+  clickThrough?: boolean;
+  alwaysOnTop: boolean;
+  allSpaces: boolean;
+  opacity: number;
+  fontSize: number;
+  open: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface OCRConfig {
-  engine: string;
+  engines?: string[];
+  engine?: string;
   language: string;
   capture?: string;
   captureInstant?: boolean;
@@ -801,6 +857,14 @@ export interface OcrResult {
   text: string;
   lines: string[];
   engine: string;
+}
+
+/** OverlayShowEvent 在快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。 */
+export interface OverlayShowEvent {
+  /** drawer-right | drawer-left | caret */
+  mode: string;
+  pinned: boolean;
+  seq: number;
 }
 
 /** PanelShownEvent 描述这次唤出。 */
@@ -873,6 +937,28 @@ export interface PinConfig {
   rounded: boolean;
   sound: boolean;
   exclude: string[];
+}
+
+/** PinShotInfo 是贴图窗口启动时读取的完整描述。 */
+export interface PinShotInfo {
+  id: string;
+  /** "image" | "text" */
+  kind: string;
+  url?: string;
+  text?: string;
+  width: number;
+  height: number;
+  scale: number;
+  opacity: number;
+  shadow: boolean;
+  allSpaces: boolean;
+  clickThrough: boolean;
+  platform: string;
+}
+
+/** PinShotPatch 通知贴图窗口后端修改了某个状态（例如从托盘取消鼠标穿透）。 */
+export interface PinShotPatch {
+  clickThrough?: boolean;
 }
 
 /** PinState 是页面打开时需要的全部内容。 */
@@ -1047,6 +1133,9 @@ export interface Sense {
 /** ServiceState 是一个翻译服务的状态。填好了又开着的才参与自动选择。 */
 export interface ServiceState {
   id: string;
+  name: string;
+  /** openai | claude | gemini | youdao | baidu */
+  kind: string;
   /** 开关开着 */
   on: boolean;
   /** 密钥和必填项填好了 */
@@ -1086,9 +1175,22 @@ export interface ShotInfo {
 }
 
 export interface Snippet {
+  id: string;
   name: string;
+  group?: string;
   body: string;
   path: string;
+  hasFields?: boolean;
+  hasCursor?: boolean;
+}
+
+export interface SnippetsConfig {
+  windowMode?: string;
+  clickAction?: string;
+  hideAfterPaste: boolean;
+  drawerWidth?: number;
+  caretWidth?: number;
+  caretHeight?: number;
 }
 
 export interface Source {
@@ -1212,10 +1314,12 @@ export interface StudyAPI {
   kind: string;
   baseUrl?: string;
   model: string;
+  noThink?: boolean;
 }
 
 export interface StudyConfig {
-  provider: string;
+  providers?: string[];
+  provider?: string;
   model?: string;
   own: StudyAPI;
 }
@@ -1226,6 +1330,16 @@ export interface StudyRequest {
   to: string;
   context?: string;
   concise?: boolean;
+}
+
+/** StudyStreamEvent 是后台 AI 精读任务的流式事件，分离窗口后可按 studyId 接力订阅。 */
+export interface StudyStreamEvent {
+  /** snapshot | delta | done */
+  kind: string;
+  text?: string;
+  model?: string;
+  done?: boolean;
+  error?: string;
 }
 
 export interface Suggest {
@@ -1400,6 +1514,8 @@ export const Launcher = {
   popupMenu: bind<[MenuEntry[], number, number], number>("Launcher.PopupMenu", (entries: MenuEntry[], x: number, y: number) => [entries, x, y]),
   /** Query 执行一次查询，结果分批推送。新查询会取消上一次。 */
   query: bind<[QueryRequest, Channel<Batch>], void>("Launcher.Query", (req: QueryRequest, out: Channel<Batch>) => [req, out]),
+  /** RecordUsage 记录一次前端内部跳转打开的功能页，使之计入首页排序。 */
+  recordUsage: bind<[string], void>("Launcher.RecordUsage", (id: string) => [id]),
   /** ReorderPins 按首页上拖好的顺序保存固定的几项。 */
   reorderPins: bind<[string[]], void>("Launcher.ReorderPins", (ids: string[]) => [ids]),
   /** Resize 让主窗口跟随页面内容的大小。 */
@@ -1509,6 +1625,10 @@ export const Settings = {
   setHotkey: bind<[string, string], string>("Settings.SetHotkey", (id: string, accel: string) => [id, accel]),
   /** SetHotkeyOptions 单独更新某项直达快捷键的「独立窗口打开」与「带入内容」选项，避免全量保存冲掉刚改的热键。 */
   setHotkeyOptions: bind<[string, boolean, string], void>("Settings.SetHotkeyOptions", (id: string, detach: boolean, inputMode: string) => [id, detach, inputMode]),
+  /** SetHotkeyRecording 通知后端当前是否正在录制快捷键（开启低级键盘钩子时可录制 Win 组合键和 PrtSc）。 */
+  setHotkeyRecording: bind<[boolean], void>("Settings.SetHotkeyRecording", (active: boolean) => [active]),
+  /** SetKeyTestHook 通知后端当前是否正在运行按键测试（开启低级键盘钩子时可回显 Win 键和 PrtSc）。 */
+  setKeyTestHook: bind<[boolean], void>("Settings.SetKeyTestHook", (active: boolean) => [active]),
   /** SetOpenAtLogin 设置开机启动。 */
   setOpenAtLogin: bind<[boolean], void>("Settings.SetOpenAtLogin", (open: boolean) => [open]),
   /** Snippets 返回全部文本片段。 */
@@ -1553,6 +1673,10 @@ export const Windows = {
 
 /** Translator 是翻译服务。 */
 export const Translator = {
+  /** CancelStudy 显式停止一个后台 AI 精读任务。 */
+  cancelStudy: bind<[string], void>("Translator.CancelStudy", (id: string) => [id]),
+  /** FollowStudy 订阅一个后台 AI 精读任务：先推送当前已有快照，再继续推送后续增量直到完成。 */
+  followStudy: bind<[string, Channel<StudyStreamEvent>], void>("Translator.FollowStudy", (id: string, out: Channel<StudyStreamEvent>) => [id, out]),
   /** KeyStatus 返回各个密钥是否已经填写（不返回密钥本身）。 */
   keyStatus: bind<[], Record<string, boolean>>("Translator.KeyStatus", () => []),
   /** Languages 返回可选的语言。 */
@@ -1563,6 +1687,8 @@ export const Translator = {
   setKey: bind<[string, string], void>("Translator.SetKey", (name: string, value: string) => [name, value]),
   /** Speak 用系统语音朗读（网页的语音合成不可用时的后备）。 */
   speak: bind<[string, string], void>("Translator.Speak", (text: string, lang: string) => [text, lang]),
+  /** StartStudy 在后台启动一个可接力订阅的 AI 精读任务，返回任务 ID（分离窗口时不会中断）。 */
+  startStudy: bind<[StudyRequest], string>("Translator.StartStudy", (req: StudyRequest) => [req]),
   /** StopSpeaking 停止朗读。 */
   stopSpeaking: bind<[], void>("Translator.StopSpeaking", () => []),
   /** Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。 */
@@ -1571,6 +1697,22 @@ export const Translator = {
   test: bind<[string], string>("Translator.Test", (provider: string) => [provider]),
   /** Translate 翻译文字；大模型的译文边生成边推送。没有指定服务时按设置里的优先级依次试。 */
   translate: bind<[Request, Channel<TranslateEvent>], void>("Translator.Translate", (req: Request, out: Channel<TranslateEvent>) => [req, out]),
+} as const;
+
+/** AI 是统一的 AI 模型池服务，管理各模型的系统凭据密钥、拉取可用模型列表和连通性测试。 */
+export const AI = {
+  /** CopyKey 在系统凭据管理器中把源模型条目的 API 密钥复制给新条目。 */
+  copyKey: bind<[string, string], void>("AI.CopyKey", (fromID: string, toID: string) => [fromID, toID]),
+  /** DeleteKey 删除指定 AI 模型条目在系统凭据管理器中的 API 密钥。 */
+  deleteKey: bind<[string], void>("AI.DeleteKey", (id: string) => [id]),
+  /** FetchModels 从指定 AI 模型条目对应的服务商接口拉取可用模型列表。 */
+  fetchModels: bind<[string], string[]>("AI.FetchModels", (id: string) => [id]),
+  /** KeyStatus 返回每个 AI 模型条目是否已保存 API 密钥（不返回密钥内容本身）。 */
+  keyStatus: bind<[], Record<string, boolean>>("AI.KeyStatus", () => []),
+  /** SetKey 保存或清除指定 AI 模型条目的 API 密钥（存储在系统凭据管理器里）。 */
+  setKey: bind<[string, string], void>("AI.SetKey", (id: string, value: string) => [id, value]),
+  /** Test 测试指定 AI 模型条目的连通性，返回耗时和简短响应。 */
+  test: bind<[string], string>("AI.Test", (id: string) => [id]),
 } as const;
 
 /** Dictionary 是离线词典。 */
@@ -1652,14 +1794,120 @@ export const Screenshot = {
   cancel: bind<[string], void>("Screenshot.Cancel", (token: string) => [token]),
   /** Claim 在用户开始框选时调用：其他显示器上选好的作废。 */
   claim: bind<[], void>("Screenshot.Claim", () => []),
-  /** Finish 用选好的区域完成截图。保存时先问存在哪：不想存了就回到框选界面，选好的还在。 */
+  /** Finish 用选好的区域完成截图（未绘制标注时走零编码开销原图裁剪）。保存时先问存在哪：不想存了就回到框选界面，选好的还在。 */
   finish: bind<[string, string, number, number, number, number], void>("Screenshot.Finish", (token: string, action: string, x: number, y: number, width: number, height: number) => [token, action, x, y, width, height]),
+  /** FinishAnnotated 用带标注的合成 PNG 完成截图（复制、保存、贴图、识别文字、翻译均包含全部标注）。 */
+  finishAnnotated: bind<[string, string, string, number, number, number, number], void>("Screenshot.FinishAnnotated", (token: string, action: string, pngDataURL: string, x: number, y: number, width: number, height: number) => [token, action, pngDataURL, x, y, width, height]),
   /** Hidden 在页面变回透明以后调用，这时才收起窗口。 */
   hidden: bind<[], void>("Screenshot.Hidden", () => []),
   /** Info 返回调用它的窗口现在要显示什么；没有在截图时返回空。 */
   info: bind<[], ShotInfo | null>("Screenshot.Info", () => []),
   /** Ready 在页面画好画面以后调用，这时才显示窗口。 */
   ready: bind<[string], void>("Screenshot.Ready", (token: string) => [token]),
+} as const;
+
+/** PinShot 是屏幕贴图前端调用的 Go 服务。 */
+export const PinShot = {
+  /** Bounds 返回当前贴图窗口的屏幕坐标与逻辑宽高 [x, y, w, h]。 */
+  bounds: bind<[], number[]>("PinShot.Bounds", () => []),
+  /** Close 关闭当前贴图窗口。 */
+  close: bind<[], void>("PinShot.Close", () => []),
+  /** CloseAll 关闭全部贴图窗口。 */
+  closeAll: bind<[], void>("PinShot.CloseAll", () => []),
+  /** Copy 复制当前贴图（若传入 pngDataURL 则复制编辑后的图像；文字贴图未传则复制原文字）。 */
+  copy: bind<[string], void>("PinShot.Copy", (pngDataURL: string) => [pngDataURL]),
+  /** DragMove 移动贴图窗口到原点 + 偏移量。 */
+  dragMove: bind<[number, number], void>("PinShot.DragMove", (dx: number, dy: number) => [dx, dy]),
+  /** DragStart 记录贴图窗口开始拖动时的原点。 */
+  dragStart: bind<[], void>("PinShot.DragStart", () => []),
+  /** Info 返回当前贴图窗口的元数据。 */
+  info: bind<[], PinShotInfo | null>("PinShot.Info", () => []),
+  /** OCR 将当前贴图发送到 Pocket 文字识别页。 */
+  ocr: bind<[string], void>("PinShot.OCR", (pngDataURL: string) => [pngDataURL]),
+  /** PinClip 根据剪贴板历史条目 ID 直接贴图到屏幕（支持图片和文字）。 */
+  pinClip: bind<[string], void>("PinShot.PinClip", (id: string) => [id]),
+  /** PinFile 将指定本地图片文件贴图到屏幕（剪贴板历史右键/预览一键贴图）。 */
+  pinFile: bind<[string], void>("PinShot.PinFile", (path: string) => [path]),
+  /** PinFromClipboard 将当前系统剪贴板中的图片或文字直接贴图到屏幕（类似 Snipaste F3）。 */
+  pinFromClipboard: bind<[], void>("PinShot.PinFromClipboard", () => []),
+  /** ResetClickThrough 取消全部贴图的鼠标穿透。 */
+  resetClickThrough: bind<[], void>("PinShot.ResetClickThrough", () => []),
+  /** Save 弹出保存对话框将贴图导出为 PNG。 */
+  save: bind<[string], boolean>("PinShot.Save", (pngDataURL: string) => [pngDataURL]),
+  /** SetAllSpaces 开关跨虚拟桌面/工作区跟随。 */
+  setAllSpaces: bind<[boolean], void>("PinShot.SetAllSpaces", (on: boolean) => [on]),
+  /** SetBounds 原子设置贴图窗口位置和大小（用于滚轮缩放、旋转、缩略图切换、方向键微调）。 */
+  setBounds: bind<[number, number, number, number], void>("PinShot.SetBounds", (x: number, y: number, width: number, height: number) => [x, y, width, height]),
+  /** SetClickThrough 开启/关闭鼠标穿透；开启后可通过托盘菜单或命令恢复。 */
+  setClickThrough: bind<[boolean], void>("PinShot.SetClickThrough", (on: boolean) => [on]),
+  /** SetOpacity 设置贴图窗口透明度（0.15–1.0）。 */
+  setOpacity: bind<[number], number>("PinShot.SetOpacity", (opacity: number) => [opacity]),
+  /** SetShadow 开关原生窗口阴影。 */
+  setShadow: bind<[boolean], void>("PinShot.SetShadow", (on: boolean) => [on]),
+  /** ToggleAllVisible 隐藏或显示全部贴图窗口。 */
+  toggleAllVisible: bind<[], void>("PinShot.ToggleAllVisible", () => []),
+  /** UpdateImage 将贴图窗口中旋转/翻转/标注后的新 PNG 回写到后端存储。 */
+  updateImage: bind<[string], string>("PinShot.UpdateImage", (pngDataURL: string) => [pngDataURL]),
+} as const;
+
+/** Sticky 是桌面便利贴窗体与管理页调用的后端服务。 */
+export const Sticky = {
+  /** Archive 关闭当前便利贴（空便签直接删除，有内容归档保留）。 */
+  archive: bind<[], void>("Sticky.Archive", () => []),
+  /** ArchiveByID 从管理页归档指定便利贴。 */
+  archiveByID: bind<[string], void>("Sticky.ArchiveByID", (id: string) => [id]),
+  /** Create 新建一张桌面便利贴。 */
+  create: bind<[string, string], Note>("Sticky.Create", (text: string, color: string) => [text, color]),
+  /** CreateFromClip 将指定剪贴板历史文字条目贴成便利贴。 */
+  createFromClip: bind<[string], Note>("Sticky.CreateFromClip", (clipID: string) => [clipID]),
+  /** CreateFromClipboard 使用系统剪贴板文字新建便利贴（若剪贴板为空则建空白便利贴）。 */
+  createFromClipboard: bind<[], Note>("Sticky.CreateFromClipboard", () => []),
+  /** Delete 永久删除指定便利贴。 */
+  delete: bind<[string], void>("Sticky.Delete", (id: string) => [id]),
+  /** DragEnd 结束拖动并持久化窗口坐标。 */
+  dragEnd: bind<[], void>("Sticky.DragEnd", () => []),
+  /** DragMove 移动便利贴窗口。 */
+  dragMove: bind<[number, number], void>("Sticky.DragMove", (dx: number, dy: number) => [dx, dy]),
+  /** DragStart 开始拖动便利贴窗口。 */
+  dragStart: bind<[], void>("Sticky.DragStart", () => []),
+  /** HasClickThrough 报告是否存在开启鼠标穿透的便利贴。 */
+  hasClickThrough: bind<[], boolean>("Sticky.HasClickThrough", () => []),
+  /** Info 返回当前便利贴窗口对应的数据。 */
+  info: bind<[], Note>("Sticky.Info", () => []),
+  /** List 返回全部便利贴（桌面打开的与已归档的）。 */
+  list: bind<[], Note[]>("Sticky.List", () => []),
+  /** Open 将指定便利贴重新贴回桌面或置前聚焦。 */
+  open: bind<[string], void>("Sticky.Open", (id: string) => [id]),
+  /** OpenManager 在主窗口打开桌面便利贴管理页。 */
+  openManager: bind<[], void>("Sticky.OpenManager", () => []),
+  /** ResetClickThrough 取消全部便利贴鼠标穿透。 */
+  resetClickThrough: bind<[], void>("Sticky.ResetClickThrough", () => []),
+  /** ResizeEnd 结束缩放并持久化尺寸。 */
+  resizeEnd: bind<[boolean], void>("Sticky.ResizeEnd", (save: boolean) => [save]),
+  /** ResizeMove 按边缘缩放便利贴窗口。 */
+  resizeMove: bind<[string, number, number], void>("Sticky.ResizeMove", (edge: string, dx: number, dy: number) => [edge, dx, dy]),
+  /** ResizeStart 开始拖动便利贴边缘缩放。 */
+  resizeStart: bind<[], void>("Sticky.ResizeStart", () => []),
+  /** SetAllSpaces 切换跨桌面显示。 */
+  setAllSpaces: bind<[boolean], Note>("Sticky.SetAllSpaces", (on: boolean) => [on]),
+  /** SetAlwaysOnTop 切换始终置顶。 */
+  setAlwaysOnTop: bind<[boolean], Note>("Sticky.SetAlwaysOnTop", (on: boolean) => [on]),
+  /** SetClickThrough 开启或关闭鼠标穿透（开启后稍微降低不透明度作为视觉提示，托盘可一键解除）。 */
+  setClickThrough: bind<[boolean], Note>("Sticky.SetClickThrough", (on: boolean) => [on]),
+  /** SetCollapsed 切换卷帘收起 / 展开状态并调整窗口高度。 */
+  setCollapsed: bind<[boolean], Note>("Sticky.SetCollapsed", (collapsed: boolean) => [collapsed]),
+  /** SetFontSize 设置便利贴字号（12 ~ 22）。 */
+  setFontSize: bind<[number], Note>("Sticky.SetFontSize", (size: number) => [size]),
+  /** SetLocked 切换锁定只读模式（防误触/防选中，仍可拖动）。 */
+  setLocked: bind<[boolean], Note>("Sticky.SetLocked", (locked: boolean) => [locked]),
+  /** SetOpacity 设置便利贴透明度（0.35 ~ 1.0）。 */
+  setOpacity: bind<[number], Note>("Sticky.SetOpacity", (opacity: number) => [opacity]),
+  /** ToggleAllVisible 隐藏或显示全部桌面便利贴。 */
+  toggleAllVisible: bind<[], void>("Sticky.ToggleAllVisible", () => []),
+  /** UpdateColor 更新便利贴底色（预设或自定义 #RRGGBB）。 */
+  updateColor: bind<[string], Note>("Sticky.UpdateColor", (color: string) => [color]),
+  /** UpdateText 更新便利贴正文并原子保存。 */
+  updateText: bind<[string], void>("Sticky.UpdateText", (text: string) => [text]),
 } as const;
 
 /** Library 是摸鱼阅读的书库。 */
@@ -1759,6 +2007,8 @@ export const Finder = {
   openFullDisk: bind<[], void>("Finder.OpenFullDisk", () => []),
   /** OpenWith 让用户选一个应用来打开。 */
   openWith: bind<[string], void>("Finder.OpenWith", (path: string) => [path]),
+  /** PickFolders 弹出系统目录选择对话框，供高级搜索选择「指定搜索」或「排除」的文件夹（支持多选）。 */
+  pickFolders: bind<[string], string[]>("Finder.PickFolders", (title: string) => [title]),
   /** Properties 打开系统的“属性”窗口（只在 Windows 上）。 */
   properties: bind<[string], void>("Finder.Properties", (path: string) => [path]),
   /** Reveal 在文件夹中显示。 */
@@ -1799,6 +2049,8 @@ export const Clips = {
   copy: bind<[string], void>("Clips.Copy", (id: string) => [id]),
   /** CopyText 复制指定文本（如清洗追踪参数后的链接、本地时间字符串）。 */
   copyText: bind<[string], void>("Clips.CopyText", (text: string) => [text]),
+  /** HideOverlay 关闭（隐藏复用）剪贴板快捷浮窗并把焦点还回之前的窗口。 */
+  hideOverlay: bind<[], void>("Clips.HideOverlay", () => []),
   /** ImageFile 返回一张图片存在哪里（交给文字识别）。 */
   imageFile: bind<[string], string>("Clips.ImageFile", (id: string) => [id]),
   /**
@@ -1806,7 +2058,20 @@ export const Clips = {
    * since、until 是毫秒时间戳，只列这段时间里复制的；0 表示不限。
    */
   list: bind<[string, string, number, number], ClipView[]>("Clips.List", (query: string, kind: string, since: number, until: number) => [query, kind, since, until]),
-  /** Paste 把一条粘贴到之前的窗口：主窗口里会先收起自己；独立窗口里只是复制（它不知道该贴到哪）。 */
+  /** OverlayPinned 返回剪贴板快捷浮窗当前是否被图钉钉住。 */
+  overlayPinned: bind<[], boolean>("Clips.OverlayPinned", () => []),
+  /** OverlayResizeEnd 结束拖拽调整；save 为 true 时将尺寸持久化到配置，否则恢复拖动前尺寸。 */
+  overlayResizeEnd: bind<[boolean], void>("Clips.OverlayResizeEnd", (save: boolean) => [save]),
+  /** OverlayResizeMove 按拖动的边缘（n/s/w/e 或角）更新剪贴板快捷浮窗的位置和大小。 */
+  overlayResizeMove: bind<[string, number, number], void>("Clips.OverlayResizeMove", (edge: string, dx: number, dy: number) => [edge, dx, dy]),
+  /** OverlayResizeStart 开始拖拽调整剪贴板快捷浮窗的大小。 */
+  overlayResizeStart: bind<[], void>("Clips.OverlayResizeStart", () => []),
+  /**
+   * Paste 把一条粘贴到之前的窗口：
+   *   - 在主窗口里会先收起自己；
+   *   - 在贴边抽屉 / 光标浮窗里按 hideAfterPaste 与图钉状态决定隐藏或保持显示，并把焦点还给原窗口（含主窗口里的翻译框）粘贴；
+   *   - 在普通独立窗口里只是复制（它不知道该贴到哪）。
+   */
   paste: bind<[string], boolean>("Clips.Paste", (id: string) => [id]),
   /** Paused 报告剪贴板记录是否已手动暂停。 */
   paused: bind<[], boolean>("Clips.Paused", () => []),
@@ -1818,6 +2083,8 @@ export const Clips = {
   saveImage: bind<[string], string>("Clips.SaveImage", (id: string) => [id]),
   /** SetNote 写备注（同时收藏）；空字符串清掉备注。 */
   setNote: bind<[string, string], void>("Clips.SetNote", (id: string, note: string) => [id, note]),
+  /** SetOverlayPinned 切换剪贴板快捷浮窗的临时图钉状态（钉住后失焦与粘贴都不自动隐藏）。 */
+  setOverlayPinned: bind<[boolean], void>("Clips.SetOverlayPinned", (pinned: boolean) => [pinned]),
   /** SetPaused 设置剪贴板记录暂停/恢复。 */
   setPaused: bind<[boolean], void>("Clips.SetPaused", (paused: boolean) => [paused]),
   /** Text 返回一条文字记录的完整内容。 */
@@ -1826,6 +2093,30 @@ export const Clips = {
   toggleFavorite: bind<[string], boolean>("Clips.ToggleFavorite", (id: string) => [id]),
   /** ToggleMask 切换单条记录的打码状态，返回切换后是否打码。 */
   toggleMask: bind<[string], boolean>("Clips.ToggleMask", (id: string) => [id]),
+} as const;
+
+/** Snippets 是文本片段页与设置页的服务。 */
+export const Snippets = {
+  /** Copy 展开变量与动态参数并复制到剪贴板。 */
+  copy: bind<[string, Record<string, string>], void>("Snippets.Copy", (id: string, args: Record<string, string>) => [id, args]),
+  /** Delete 删除文本片段并清理空分组目录。 */
+  delete: bind<[string], void>("Snippets.Delete", (id: string) => [id]),
+  /** Fields 返回片段中的动态参数字段定义。 */
+  fields: bind<[string], Field[]>("Snippets.Fields", (id: string) => [id]),
+  /** Groups 返回去重排序后的非空子目录分组列表。 */
+  groups: bind<[], string[]>("Snippets.Groups", () => []),
+  /** HideOverlay 关闭快捷浮窗并还原焦点。 */
+  hideOverlay: bind<[], void>("Snippets.HideOverlay", () => []),
+  /** List 按关键词与分组列出文本片段。 */
+  list: bind<[string, string], Snippet[]>("Snippets.List", (query: string, group: string) => [query, group]),
+  /** OverlayPinned 返回快捷浮窗是否被图钉钉住。 */
+  overlayPinned: bind<[], boolean>("Snippets.OverlayPinned", () => []),
+  /** Paste 展开变量与动态参数后复制并粘贴回原焦点窗口（含 {cursor} 光标回移）。 */
+  paste: bind<[string, Record<string, string>], boolean>("Snippets.Paste", (id: string, args: Record<string, string>) => [id, args]),
+  /** Save 新建或更新指定分组下的片段，返回保存后的新 ID。 */
+  save: bind<[string, string, string, string], string>("Snippets.Save", (oldID: string, group: string, name: string, body: string) => [oldID, group, name, body]),
+  /** SetOverlayPinned 切换快捷浮窗图钉状态。 */
+  setOverlayPinned: bind<[boolean], void>("Snippets.SetOverlayPinned", (pinned: boolean) => [pinned]),
 } as const;
 
 /** WinTools 是 Windows 工具页的服务。 */
@@ -1977,6 +2268,8 @@ export const events = {
   shotClaimed: event<{}>("shot:claimed"),
   /** HostsChanged 在 hosts 的方案、勾选或文件变化时发出。 */
   hostsChanged: event<State>("hosts:changed"),
+  /** PinShotStateChanged 后端向贴图窗口推送状态变化。 */
+  pinshotState: event<PinShotPatch>("pinshot:state"),
   /** AutoChanged 在连点器或宏的运行状态变化时发送。 */
   autoStatus: event<AutoStatus>("auto:status"),
   /** PinChanged 在置顶的窗口有增减时发送，带着现在的列表。 */
@@ -2007,8 +2300,16 @@ export const events = {
   panelPayload: event<PayloadInfo>("panel:payload"),
   /** ClipboardChanged 在剪贴板历史有变化时发送（剪贴板页据此刷新）。 */
   clipboardChanged: event<{}>("clipboard:changed"),
+  /** OverlayShown 在剪贴板快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。 */
+  overlayShown: event<OverlayShowEvent>("overlay:shown"),
+  /** StickyChanged 在桌面便利贴新建、编辑、开关、归档或删除后广播。 */
+  stickyChanged: event<{}>("sticky:changed"),
+  /** StickyUpdated 在后端主动更新单张便利贴状态（如托盘取消穿透）时发送给该窗口。 */
+  stickyUpdated: event<Note>("sticky:updated"),
   /** HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。 */
   hotkeyCaptured: event<string>("hotkey:captured"),
+  /** InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。 */
+  inputtestKey: event<KeyHookEvent>("inputtest:key"),
   /** UpdateChanged 在主程序版本检查或更新下载状态变化时发送。 */
   updateChanged: event<UpdateSnapshot>("update:changed"),
   /** DictChanged 在离线词库的状态变化时发出（下载进度、装好、删除）。 */

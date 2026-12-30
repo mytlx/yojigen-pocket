@@ -143,7 +143,7 @@ export function ColorTool({ input, ctx }: FeatureProps) {
           <input
             ref={field}
             class={`ui-input is-mono fx-input-lg${text && !parseColor(text) ? " is-invalid" : ""}`}
-            placeholder="#2f6bff80、rgba(47,107,255,0.5)、hsl(… / 50%)、颜色名"
+            placeholder="#2f6bff / rgb() / hsl() / 颜色名"
             value={text}
             spellcheck={false}
             onInput={(e) => setText((e.target as HTMLInputElement).value)}

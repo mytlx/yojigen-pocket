@@ -271,7 +271,7 @@ func (a *App) selectionSlow() string {
 	saved := snapshotClipboard()
 	if err := platform.SendCopy(); err != nil {
 		if errors.Is(err, platform.ErrCopySkipped) {
-			logDebug("selection", "前台是终端，不模拟复制（没选中文字时 Ctrl+C 会中断程序）")
+			logDebug("selection", "跳过模拟复制（前台是终端或修饰键未松开）")
 		} else {
 			logWarn("selection", "模拟复制失败：%v", err)
 		}

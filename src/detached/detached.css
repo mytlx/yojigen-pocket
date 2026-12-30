@@ -112,3 +112,165 @@ body,
 .dt-toast.is-error {
   color: var(--danger);
 }
+
+/* 剪贴板快捷浮窗（贴边抽屉 / 光标附近）：透明底 + 玻璃质感 + 无闪复用入场动效 */
+:root[data-window="overlay"],
+:root[data-window="overlay"] body {
+  background: transparent;
+  overflow: hidden;
+}
+.dt-overlay {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--wash-soft), rgba(var(--surface-rgb), max(var(--tint), 0.86));
+  -webkit-backdrop-filter: blur(26px) saturate(1.45);
+  backdrop-filter: blur(26px) saturate(1.45);
+}
+.dt-overlay.is-drawer-right {
+  border-radius: 0;
+  box-shadow: inset 1px 0 0 var(--line-strong);
+}
+.dt-overlay.is-drawer-left {
+  border-radius: 0;
+  box-shadow: inset -1px 0 0 var(--line-strong);
+}
+.dt-overlay.is-caret {
+  border-radius: var(--radius-panel);
+  box-shadow: inset 0 0 0 0.75px var(--line-strong);
+}
+:root[data-corners="square"] .dt-overlay.is-caret {
+  border-radius: 0;
+}
+.dt-overlay-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dt-overlay-body > .pk-feature {
+  flex: 1;
+  min-height: 0;
+}
+/* 浮窗边缘拖动缩放手柄 */
+.dt-edge {
+  --app-region: no-drag;
+  position: absolute;
+  z-index: 60;
+  touch-action: none;
+}
+.dt-edge.is-n,
+.dt-edge.is-s {
+  left: 14px;
+  right: 14px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.dt-edge.is-w,
+.dt-edge.is-e {
+  top: 14px;
+  bottom: 14px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.dt-overlay.is-drawer-right .dt-edge.is-w,
+.dt-overlay.is-drawer-left .dt-edge.is-e {
+  top: 0;
+  bottom: 0;
+  width: 6px;
+}
+.dt-edge.is-nw,
+.dt-edge.is-ne,
+.dt-edge.is-sw,
+.dt-edge.is-se {
+  width: 14px;
+  height: 14px;
+}
+.dt-edge.is-nw,
+.dt-edge.is-se {
+  cursor: nwse-resize;
+}
+.dt-edge.is-ne,
+.dt-edge.is-sw {
+  cursor: nesw-resize;
+}
+.dt-edge[class*="is-n"] {
+  top: 0;
+}
+.dt-edge[class*="is-s"] {
+  bottom: 0;
+}
+.dt-edge.is-w,
+.dt-edge.is-nw,
+.dt-edge.is-sw {
+  left: 0;
+}
+.dt-edge.is-e,
+.dt-edge.is-ne,
+.dt-edge.is-se {
+  right: 0;
+}
+/* 拖拽缩放浮窗期间关闭卡片动画和滚动命中，确保流畅跟手 */
+.dt-overlay.is-resizing .cb-card,
+.dt-overlay.is-resizing .cb-card::before,
+.dt-overlay.is-resizing .cb-img img,
+.dt-overlay.is-resizing .sn-card {
+  transition: none !important;
+  animation: none !important;
+}
+.dt-overlay.is-resizing .cb-scroll,
+.dt-overlay.is-resizing .sn-list {
+  pointer-events: none;
+}
+@keyframes dt-enter-right-a {
+  from { opacity: 0; transform: translate3d(20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-right-b {
+  from { opacity: 0; transform: translate3d(20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-left-a {
+  from { opacity: 0; transform: translate3d(-20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-left-b {
+  from { opacity: 0; transform: translate3d(-20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-caret-a {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes dt-enter-caret-b {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.dt-overlay.is-drawer-right.is-enter-a {
+  animation: dt-enter-right-a 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-drawer-right.is-enter-b {
+  animation: dt-enter-right-b 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-drawer-left.is-enter-a {
+  animation: dt-enter-left-a 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-drawer-left.is-enter-b {
+  animation: dt-enter-left-b 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-caret.is-enter-a {
+  animation: dt-enter-caret-a 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-caret.is-enter-b {
+  animation: dt-enter-caret-b 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-overlay.is-drawer-right,
+  .dt-overlay.is-drawer-left,
+  .dt-overlay.is-caret {
+    animation: none !important;
+  }
+}

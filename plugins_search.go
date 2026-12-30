@@ -42,9 +42,11 @@ func (a *App) openPluginTool(pluginID, toolID string, args map[string]string) er
 	view.Args = merged
 	if a.detachedOpen(detachRequestFor(&view).key()) {
 		if _, err := a.detach(detachRequestFor(&view)); err == nil {
+			a.recordUsage(pluginItemID(pluginID, toolID))
 			return nil
 		}
 	}
+	a.recordUsage(pluginItemID(pluginID, toolID))
 	a.showPanelWithView(&view)
 	return nil
 }

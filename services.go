@@ -19,6 +19,7 @@ import (
 	"yojigen-pocket/internal/netcfg"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
+	"yojigen-pocket/internal/sticky"
 	"yojigen-pocket/internal/store"
 )
 
@@ -50,8 +51,16 @@ var (
 	PayloadArrived = mygo.NewEvent[PayloadInfo]("panel:payload")
 	// ClipboardChanged 在剪贴板历史有变化时发送（剪贴板页据此刷新）。
 	ClipboardChanged = mygo.NewEvent[struct{}]("clipboard:changed")
+	// OverlayShown 在剪贴板快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。
+	OverlayShown = mygo.NewEvent[OverlayShowEvent]("overlay:shown")
+	// StickyChanged 在桌面便利贴新建、编辑、开关、归档或删除后广播。
+	StickyChanged = mygo.NewEvent[struct{}]("sticky:changed")
+	// StickyUpdated 在后端主动更新单张便利贴状态（如托盘取消穿透）时发送给该窗口。
+	StickyUpdated = mygo.NewEvent[sticky.Note]("sticky:updated")
 	// HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。
 	HotkeyCaptured = mygo.NewEvent[string]("hotkey:captured")
+	// InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。
+	InputTestKey = mygo.NewEvent[platform.KeyHookEvent]("inputtest:key")
 	// UpdateChanged 在主程序版本检查或更新下载状态变化时发送。
 	UpdateChanged = mygo.NewEvent[UpdateSnapshot]("update:changed")
 )
@@ -226,6 +235,9 @@ func (l *Launcher) PopupMenu(ctx context.Context, entries []MenuEntry, x, y int)
 
 // ReorderPins 按首页上拖好的顺序保存固定的几项。
 func (l *Launcher) ReorderPins(ids []string) { l.a.usage.ReorderPins(ids) }
+
+// RecordUsage 记录一次前端内部跳转打开的功能页，使之计入首页排序。
+func (l *Launcher) RecordUsage(id string) { l.a.recordUsage(id) }
 
 // Resize 让主窗口跟随页面内容的大小。
 func (l *Launcher) Resize(width, height int) { l.a.resizePanel(width, height) }
@@ -1033,3 +1045,9 @@ func (s *Settings) PreviewPanel(show bool) {
 
 // SuspendHotkeys 在设置里录快捷键时暂停全部全局热键：否则按下已经在用的组合（比如 Alt+Space）会直接触发它，录不进去。
 func (s *Settings) SuspendHotkeys(suspend bool) { s.a.suspendHotkeys(suspend) }
+
+// SetHotkeyRecording 通知后端当前是否正在录制快捷键（开启低级键盘钩子时可录制 Win 组合键和 PrtSc）。
+func (s *Settings) SetHotkeyRecording(active bool) { s.a.setHotkeyRecording(active) }
+
+// SetKeyTestHook 通知后端当前是否正在运行按键测试（开启低级键盘钩子时可回显 Win 键和 PrtSc）。
+func (s *Settings) SetKeyTestHook(active bool) { s.a.setKeyTestHook(active) }

@@ -89,8 +89,30 @@ type Hooks struct {
 	Delta func(text string)
 }
 
-// Names 是翻译服务的名字，用在提示里。
-var Names = map[string]string{llm.Claude: "Claude", llm.OpenAI: "OpenAI 兼容接口", "youdao": "有道智云", "baidu": "百度翻译"}
+// Names 是传统翻译服务的名字，用在提示里。
+var Names = map[string]string{llm.Claude: "Claude", llm.OpenAI: "OpenAI 兼容接口", llm.Gemini: "Gemini", "youdao": "有道智云", "baidu": "百度翻译"}
+
+// LLMConfigFor 根据 AI 模型池条目构造底层 llm.Config。
+func LLMConfigFor(p store.AIProvider, keys Keys) llm.Config {
+	return llm.Config{
+		Provider: p.Kind,
+		BaseURL:  p.BaseURL,
+		Model:    p.Model,
+		APIKey:   keys(store.AIKeyName(p.ID)),
+		NoThink:  p.NoThink,
+	}
+}
+
+// ProviderName 返回翻译服务展示名称（AI 模型池条目用自定义名，传统服务用固定名）。
+func ProviderName(ai store.AIConfig, id string) string {
+	if p, ok := ai.Find(id); ok {
+		return p.Name
+	}
+	if n := Names[id]; n != "" {
+		return n
+	}
+	return id
+}
 
 // Keys 读取保存在凭据管理器里的密钥。
 type Keys func(name string) string
@@ -134,23 +156,30 @@ func IsMostlyChinese(text string) bool {
 }
 
 // Configured 报告某个服务的密钥和必填项填好了没有。
-func Configured(cfg store.TranslateConfig, keys Keys, provider string) bool {
+func Configured(ai store.AIConfig, cfg store.TranslateConfig, keys Keys, provider string) bool {
 	switch provider {
-	case llm.Claude:
-		return cfg.Claude.Model != "" && keys(KeyClaude) != ""
-	case llm.OpenAI:
-		return cfg.OpenAI.Model != "" && cfg.OpenAI.BaseURL != "" && keys(KeyOpenAI) != ""
 	case "youdao":
 		return cfg.YoudaoAppKey != "" && keys(KeyYoudaoSecret) != ""
 	case "baidu":
 		return cfg.BaiduAppID != "" && keys(KeyBaidu) != ""
 	}
-	return false
+	p, ok := ai.Find(provider)
+	if !ok {
+		return false
+	}
+	c := LLMConfigFor(p, keys)
+	if c.Model == "" {
+		return false
+	}
+	if c.Provider == llm.OpenAI && c.BaseURL == "" {
+		return false
+	}
+	return !llm.NeedsAPIKey(c) || c.APIKey != ""
 }
 
 // 一个能用的翻译服务都没有：没填，或者填好的都关着。
 var (
-	ErrNoService  = errors.New("还没有配置翻译服务：请在「设置 → 翻译」里至少填好一个")
+	ErrNoService  = errors.New("还没有配置翻译服务：请在「设置 → AI 模型」添加模型，或在「设置 → 翻译」配置有道 / 百度")
 	ErrServiceOff = errors.New("配置好的翻译服务都关着：请在「设置 → 翻译」里打开一个，或者在上面直接选一个")
 )
 
@@ -158,7 +187,7 @@ var (
 var firstWordTimeout = 25 * time.Second
 
 // Translate 翻译文字。没有指定服务时按优先级从上往下试：没填密钥的跳过，失败的换下一个。
-func Translate(ctx context.Context, cfg store.TranslateConfig, keys Keys, req Request, hooks Hooks) (Result, error) {
+func Translate(ctx context.Context, ai store.AIConfig, cfg store.TranslateConfig, keys Keys, req Request, hooks Hooks) (Result, error) {
 	text := strings.TrimSpace(req.Text)
 	if text == "" {
 		return Result{}, errors.New("没有要翻译的内容")
@@ -176,13 +205,13 @@ func Translate(ctx context.Context, cfg store.TranslateConfig, keys Keys, req Re
 	base := Result{From: from, To: ResolveTarget(text, req.To)}
 	if req.Provider != "" {
 		hooks.Start(req.Provider)
-		return translateWith(ctx, cfg, keys, req.Provider, text, base, hooks.Delta)
+		return translateWith(ctx, ai, cfg, keys, req.Provider, text, base, hooks.Delta)
 	}
 
 	var order []string
 	none := ErrNoService
-	for _, s := range cfg.ServiceOrder() {
-		if !Configured(cfg, keys, s.ID) {
+	for _, s := range cfg.ServiceOrder(ai) {
+		if !Configured(ai, cfg, keys, s.ID) {
 			continue
 		}
 		if s.On {
@@ -198,7 +227,7 @@ func Translate(ctx context.Context, cfg store.TranslateConfig, keys Keys, req Re
 	for i, id := range order {
 		hooks.Start(id)
 		res, err := tryService(ctx, i < len(order)-1, func(ctx context.Context, delta func(string)) (Result, error) {
-			return translateWith(ctx, cfg, keys, id, text, base, delta)
+			return translateWith(ctx, ai, cfg, keys, id, text, base, delta)
 		}, hooks.Delta)
 		if err == nil {
 			res.Failed = failed
@@ -214,7 +243,7 @@ func Translate(ctx context.Context, cfg store.TranslateConfig, keys Keys, req Re
 	}
 	lines := make([]string, len(failed))
 	for i, f := range failed {
-		lines[i] = Names[f.Provider] + "：" + f.Error
+		lines[i] = ProviderName(ai, f.Provider) + "：" + f.Error
 	}
 	return base, fmt.Errorf("配置好的服务都没有成功。\n%s", strings.Join(lines, "\n"))
 }
@@ -236,20 +265,21 @@ func tryService(ctx context.Context, hasNext bool, run func(context.Context, fun
 	return res, err
 }
 
-func translateWith(ctx context.Context, cfg store.TranslateConfig, keys Keys, provider, text string, res Result, onDelta func(string)) (Result, error) {
+func translateWith(ctx context.Context, ai store.AIConfig, cfg store.TranslateConfig, keys Keys, provider, text string, res Result, onDelta func(string)) (Result, error) {
 	res.Provider = provider
 	var err error
 	switch provider {
-	case llm.Claude:
-		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.Claude, BaseURL: cfg.Claude.BaseURL, Model: cfg.Claude.Model, APIKey: keys(KeyClaude)}, text, res.From, res.To, onDelta)
-	case llm.OpenAI:
-		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.OpenAI, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI)}, text, res.From, res.To, onDelta)
 	case "youdao":
 		err = youdao(ctx, cfg.YoudaoAppKey, keys(KeyYoudaoSecret), text, res.From, res.To, &res)
 	case "baidu":
 		err = baidu(ctx, cfg.BaiduAppID, keys(KeyBaidu), text, res.From, res.To, &res)
 	default:
-		err = fmt.Errorf("不支持的翻译服务：%s", provider)
+		p, ok := ai.Find(provider)
+		if !ok {
+			err = fmt.Errorf("找不到翻译服务「%s」，请在「设置 → AI 模型」里检查", provider)
+		} else {
+			res.Text, err = translateLLM(ctx, LLMConfigFor(p, keys), text, res.From, res.To, onDelta)
+		}
 	}
 	if err == nil && strings.TrimSpace(res.Text) == "" {
 		err = errors.New("接口没有返回译文")

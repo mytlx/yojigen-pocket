@@ -274,7 +274,7 @@ func TestPinConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := c.Pin; p.Hotkey != "Ctrl+Win+T" || !p.Border || !p.Rounded || !p.Sound || p.Thickness != 6 || p.Opacity != 100 || p.Color != "" || p.Exclude == nil {
+	if p := c.Pin; p.Hotkey != "Ctrl+Win+T" || !p.Border || !p.Rounded || !p.Sound || p.Thickness != DefaultPinThickness || p.Opacity != 100 || p.Color != "" || p.Exclude == nil {
 		t.Errorf("默认的置顶设置不对：%+v", p)
 	}
 	// 只写了一部分：其余保持默认；写坏的值拉回范围
@@ -290,7 +290,7 @@ func TestPinConfig(t *testing.T) {
 		t.Errorf("排除列表要去空白、去重：%q", p.Exclude)
 	}
 	c, _ = ParseConfig([]byte(`{"pin":{"color":"red","thickness":0}}`))
-	if c.Pin.Color != "" || c.Pin.Thickness != 6 {
+	if c.Pin.Color != "" || c.Pin.Thickness != DefaultPinThickness {
 		t.Errorf("不是 #rrggbb 的颜色改回跟随系统，粗细 0 回到默认：%+v", c.Pin)
 	}
 }
@@ -343,6 +343,15 @@ func TestKnowledgePrefixMigration(t *testing.T) {
 	}
 	if newCfg.Modules["web"].Prefix != "?" {
 		t.Errorf("包含 knowledge 的配置不应覆盖用户自定义的 web 前缀，实际 %q", newCfg.Modules["web"].Prefix)
+	}
+
+	// knowledge 仅支持前缀/入口触发，global 始终规范化为 false
+	globalCfg, err := ParseConfig([]byte(`{"modules":{"knowledge":{"enabled":true,"global":true,"weight":1,"prefix":"?"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if globalCfg.Modules["knowledge"].Global {
+		t.Errorf("knowledge.global 应规范化为 false")
 	}
 }
 
@@ -466,5 +475,175 @@ func TestProxyAndBlockRulesNormalize(t *testing.T) {
 	}
 	if c.BlockRules[2].App != "gameb.exe" || c.BlockRules[2].Mode != "all" {
 		t.Fatalf("unexpected migrated rule 2: %+v", c.BlockRules[2])
+	}
+}
+
+func TestUsageTopFrecencySurfacesNewItems(t *testing.T) {
+	u := NewUsage(filepath.Join(t.TempDir(), "usage.json"))
+	base := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+
+	// 14 天前用了 40 次的老工具
+	u.now = func() time.Time { return base.AddDate(0, 0, -14) }
+	for range 40 {
+		u.Record("old", Entry{ID: "old", Title: "Old"})
+	}
+	// 今天刚用了 1 次的新功能
+	u.now = func() time.Time { return base }
+	u.Record("new", Entry{ID: "new", Title: "New"})
+	// 今天也活跃的高频主力（30 次）
+	for range 30 {
+		u.Record("main", Entry{ID: "main", Title: "Main"})
+	}
+
+	top := u.Top(3, 14)
+	if len(top) != 3 || top[0].ID != "main" || top[1].ID != "new" || top[2].ID != "old" {
+		t.Fatalf("今天活跃主力应居第 1、新功能应越过 14 天未用的老工具，实际 %+v", top)
+	}
+
+	// 过 3 天后再看：只用 1 次的 new 短期加分大幅衰减，old 的对数频次底盘更高，回到 new 前面
+	u.now = func() time.Time { return base.AddDate(0, 0, 3) }
+	topLater := u.Top(3, 14)
+	if topLater[0].ID != "main" || topLater[1].ID != "old" || topLater[2].ID != "new" {
+		t.Fatalf("3 天后仅用 1 次的新功能应自然回落到老工具之后，实际 %+v", topLater)
+	}
+}
+
+func TestUsageRecentOrder(t *testing.T) {
+	u := NewUsage(filepath.Join(t.TempDir(), "usage.json"))
+	base := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	u.now = func() time.Time { return base }
+	for range 10 {
+		u.Record("a", Entry{ID: "a", Title: "A"})
+	}
+	u.now = func() time.Time { return base.Add(time.Minute) }
+	u.Record("b", Entry{ID: "b", Title: "B"})
+	u.now = func() time.Time { return base.Add(2 * time.Minute) }
+	u.Record("c", Entry{ID: "c", Title: "C"})
+
+	recent := u.Recent(2)
+	if len(recent) != 2 || recent[0].ID != "c" || recent[1].ID != "b" {
+		t.Fatalf("Recent 应严格按最后使用时间倒序，实际 %+v", recent)
+	}
+}
+
+func TestHomeSortConfigNormalization(t *testing.T) {
+	c1, err := ParseConfig([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c1.HomeSort != "frecency" {
+		t.Fatalf("默认 homeSort 应为 frecency，实际 %q", c1.HomeSort)
+	}
+
+	c2, err := ParseConfig([]byte(`{"homeSort":"recent"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.HomeSort != "recent" {
+		t.Fatalf("homeSort=recent 应保留，实际 %q", c2.HomeSort)
+	}
+
+	c3, err := ParseConfig([]byte(`{"homeSort":"unknown"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c3.HomeSort != "frecency" {
+		t.Fatalf("非法 homeSort 应规范化为 frecency，实际 %q", c3.HomeSort)
+	}
+}
+
+func TestClipboardOverlayConfigNormalize(t *testing.T) {
+	c1, err := ParseConfig([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c1.Clipboard.WindowMode != "panel" || c1.Clipboard.ClickAction != "double" || !c1.Clipboard.HideAfterPaste {
+		t.Fatalf("剪贴板浮窗默认值不对：%+v", c1.Clipboard)
+	}
+	if c1.Clipboard.DrawerWidth != 360 || c1.Clipboard.CaretWidth != 360 || c1.Clipboard.CaretHeight != 460 {
+		t.Fatalf("剪贴板浮窗默认尺寸不对：%+v", c1.Clipboard)
+	}
+
+	c2, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"drawer-right","clickAction":"single","hideAfterPaste":false,"drawerWidth":420,"caretWidth":500,"caretHeight":600}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.Clipboard.WindowMode != "drawer-right" || c2.Clipboard.ClickAction != "single" || c2.Clipboard.HideAfterPaste {
+		t.Fatalf("显式配置应保留：%+v", c2.Clipboard)
+	}
+	if c2.Clipboard.DrawerWidth != 420 || c2.Clipboard.CaretWidth != 500 || c2.Clipboard.CaretHeight != 600 {
+		t.Fatalf("显式尺寸应保留：%+v", c2.Clipboard)
+	}
+
+	c3, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"bad","clickAction":"bad","drawerWidth":100,"caretWidth":9999,"caretHeight":50}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c3.Clipboard.WindowMode != "panel" || c3.Clipboard.ClickAction != "double" || !c3.Clipboard.HideAfterPaste {
+		t.Fatalf("非法枚举应回退默认且缺失 hideAfterPaste 应为 true：%+v", c3.Clipboard)
+	}
+	if c3.Clipboard.DrawerWidth != 280 || c3.Clipboard.CaretWidth != 720 || c3.Clipboard.CaretHeight != 300 {
+		t.Fatalf("越界尺寸应被夹紧：%+v", c3.Clipboard)
+	}
+
+	c4, err := ParseConfig([]byte(`{"clipboard":{"drawerWidth":999,"caretWidth":100,"caretHeight":2000}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c4.Clipboard.DrawerWidth != 640 || c4.Clipboard.CaretWidth != 280 || c4.Clipboard.CaretHeight != 900 {
+		t.Fatalf("另一端越界尺寸应被夹紧：%+v", c4.Clipboard)
+	}
+}
+
+func TestAIConfigNormalizeAndOrders(t *testing.T) {
+	c, err := ParseConfig([]byte(`{
+		"ai": {
+			"migrated": true,
+			"providers": [
+				{"id": "ollama", "name": "", "kind": "openai", "baseUrl": " http://localhost:11434/v1 ", "model": " qwen3:1.7b ", "noThink": true},
+				{"id": "ollama", "name": "dup", "kind": "claude", "model": "x"},
+				{"id": " ", "name": "empty"},
+				{"id": "gem", "name": "Gemini", "kind": "gemini", "model": "gemini-2.5-flash", "vision": true},
+				{"id": "bad", "kind": "unknown", "model": "m1"}
+			]
+		},
+		"translate": {
+			"services": [
+				{"id": "ollama", "on": true},
+				{"id": "deleted-ai", "on": true},
+				{"id": "gem", "on": false},
+				{"id": "ollama", "on": false}
+			],
+			"study": {"providers": ["gem", "missing", "ollama", "gem"]}
+		},
+		"ocr": {
+			"engines": ["gem", "missing", "system", "gem"]
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.AI.Providers) != 3 {
+		t.Fatalf("应去重并过滤空 ID，得到 %+v", c.AI.Providers)
+	}
+	if c.AI.Providers[0].Name != "qwen3:1.7b" || c.AI.Providers[0].BaseURL != "http://localhost:11434/v1" {
+		t.Fatalf("ollama 规范化不对：%+v", c.AI.Providers[0])
+	}
+	if c.AI.Providers[2].Kind != "openai" || c.AI.Providers[2].Name != "m1" {
+		t.Fatalf("非法 kind 应回退 openai：%+v", c.AI.Providers[2])
+	}
+	var svcIDs []string
+	for _, s := range c.Translate.Services {
+		svcIDs = append(svcIDs, s.ID)
+	}
+	if got := strings.Join(svcIDs, ","); got != "ollama,gem,youdao,baidu" {
+		t.Fatalf("翻译服务顺序不对：%s", got)
+	}
+	if got := strings.Join(c.Translate.Study.Providers, ","); got != "gem,ollama" {
+		t.Fatalf("精读顺序不对：%s", got)
+	}
+	if got := strings.Join(c.OCR.EffectiveEngines(c.AI), ","); got != "gem,system" {
+		t.Fatalf("OCR 引擎顺序不对：%s", got)
 	}
 }

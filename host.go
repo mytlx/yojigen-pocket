@@ -234,7 +234,13 @@ func (a *App) registerProtocols() {
 	if err := mygo.Protocol.HandleFunc("pocketplugin", a.servePlugin); err != nil {
 		logError("app", "注册协议失败：%v", err)
 	}
-	if err := mygo.Protocol.HandleFunc("pocketshot", a.shooter.serve); err != nil {
+	if err := mygo.Protocol.HandleFunc("pocketshot", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/pin/") && a.pinShots != nil {
+			a.pinShots.serve(w, r)
+			return
+		}
+		a.shooter.serve(w, r)
+	}); err != nil {
 		logError("app", "注册协议失败：%v", err)
 	}
 }

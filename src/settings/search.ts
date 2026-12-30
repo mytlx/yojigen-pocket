@@ -6,7 +6,7 @@ export interface SettingSearchEntry {
   arg?: string;
   /** 用于在目标页面定位并高亮对应行或分组标题的匹配文字。 */
   focusText?: string;
-  /** 可选精确选择器（例如 #source-panel-clipboard）。 */
+  /** 可选精确选择器（例如 #source-panel-files）。 */
   selector?: string;
   keywords: string[];
   platforms?: ("darwin" | "windows" | "linux")[];
@@ -69,6 +69,14 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     title: "主窗口位置与复位",
     focusText: "窗口位置",
     keywords: ["position", "center", "居中", "拖动", "记住位置", "回到屏幕中间", "复位"],
+  },
+  {
+    id: "general:home-sort",
+    section: "general",
+    sectionTitle: "通用",
+    title: "首页排序方式（常用 / 最近使用）",
+    focusText: "排序方式",
+    keywords: ["home", "sort", "recent", "frecency", "首页", "排序", "常用", "最近使用", "新功能", "sypx", "zjsy"],
   },
   {
     id: "general:selection",
@@ -171,6 +179,15 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["shortcuts", "global", "热键冲突", "全局热键", "绑定快捷键", "zdkjj"],
   },
   {
+    id: "hotkeys:winkeyhook",
+    section: "hotkeys",
+    sectionTitle: "快捷键",
+    title: "低级键盘钩子（Win+V / Win 键录制与回显）",
+    focusText: "低级键盘钩子",
+    platforms: ["windows"],
+    keywords: ["win+v", "win", "hook", "wh_keyboard_ll", "低级键盘钩子", "键盘钩子", "反作弊", "prtsc", "printscreen", "jjpz"],
+  },
+  {
     id: "hotkeys:reader-boss",
     section: "hotkeys",
     sectionTitle: "快捷键",
@@ -240,22 +257,36 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     focusText: "结果排序与数量",
     keywords: ["maxresults", "halflife", "结果数量", "半衰期", "频率排序", "最多显示"],
   },
+  // --- 剪贴板历史 ---
   {
-    id: "sources:clipboard",
-    section: "sources",
-    sectionTitle: "搜索来源",
-    title: "剪贴板历史（保留条数 / 天数 / 记录图片）",
-    arg: "clipboard",
-    selector: "#source-panel-clipboard",
-    focusText: "剪贴板历史",
-    keywords: ["clipboard", "history", "maxitems", "maxdays", "剪贴板容量", "保留时间", "记录图片", "清空历史"],
+    id: "clipboard:overlay",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
+    title: "剪贴板打开方式与操作（贴边抽屉 / 光标附近 / 单击双击）",
+    focusText: "打开方式",
+    keywords: ["drawer", "caret", "pastenow", "overlay", "贴边", "抽屉", "光标", "浮窗", "单击", "双击", "自动隐藏"],
   },
   {
-    id: "sources:clipboard-ignore",
-    section: "sources",
-    sectionTitle: "搜索来源",
+    id: "clipboard:storage",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
+    title: "剪贴板历史（保留条数 / 天数 / 记录图片 / 暂停）",
+    focusText: "最多保留",
+    keywords: ["clipboard", "history", "maxitems", "maxdays", "paused", "剪贴板容量", "保留时间", "记录图片", "暂停记录", "清空历史"],
+  },
+  {
+    id: "clipboard:mask",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
+    title: "敏感内容自动打码与脱敏类型",
+    focusText: "敏感内容自动打码",
+    keywords: ["mask", "sensitive", "打码", "脱敏", "敏感", "密钥", "验证码", "手机号", "银行卡", "身份证", "隐私"],
+  },
+  {
+    id: "clipboard:ignore",
+    section: "clipboard",
+    sectionTitle: "剪贴板历史",
     title: "剪贴板不记录这些应用（密码软件过滤）",
-    arg: "clipboard",
     focusText: "不记录这些应用",
     keywords: ["ignoreapps", "1password", "bitwarden", "keepass", "忽略应用", "隐私", "密码管理器"],
   },
@@ -289,11 +320,19 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["web", "google", "github", "baidu", "bing", "url", "搜索引擎", "网址模板", "兜底"],
   },
   {
+    id: "snippets:overlay",
+    section: "snippets",
+    sectionTitle: "文本片段",
+    title: "文本片段打开方式与操作（贴边抽屉 / 光标附近 / 单击双击）",
+    focusText: "打开方式",
+    keywords: ["snippets", "drawer", "caret", "overlay", "文本片段", "贴边", "抽屉", "光标", "浮窗", "单击", "双击", "自动隐藏"],
+  },
+  {
     id: "snippets:manage",
     section: "snippets",
     sectionTitle: "文本片段",
     title: "常用文本片段模板管理",
-    keywords: ["snippets", "template", "快捷短语", "文本模板", "常用语", "自动粘贴"],
+    keywords: ["snippets", "template", "快捷短语", "文本模板", "常用语", "自动粘贴", "分组", "变量", "cursor", "input", "动态参数", "新建片段"],
   },
   {
     id: "scripts:manage",
@@ -301,6 +340,16 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     sectionTitle: "脚本命令",
     title: "自定义脚本命令与新建向导",
     keywords: ["scripts", "commands", "bash", "python", "powershell", "node", "shell", "自定义命令"],
+  },
+
+  // --- AI 模型 ---
+  {
+    id: "ai:models",
+    section: "ai",
+    sectionTitle: "AI 模型",
+    title: "AI 模型与 API 密钥管理（OpenAI 兼容 / Claude / Gemini）",
+    focusText: "AI 模型",
+    keywords: ["ai", "llm", "apikey", "api key", "openai", "claude", "gemini", "ollama", "deepseek", "qwen", "qwen3", "kimi", "vision", "thinking", "no_think", "模型", "密钥", "思考模式", "关闭思考", "视觉", "拉取模型"],
   },
 
   // --- 翻译 ---
@@ -316,7 +365,7 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "translate:study",
     section: "translate",
     sectionTitle: "翻译",
-    title: "AI 精读用的大模型",
+    title: "AI 精读模型选择与排序",
     focusText: "AI 精读",
     keywords: ["study", "精读", "语法", "词源", "大模型", "讲解"],
   },
@@ -324,9 +373,9 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "translate:provider",
     section: "translate",
     sectionTitle: "翻译",
-    title: "翻译服务的优先级与 API 密钥（Claude / OpenAI / 有道 / 百度）",
+    title: "翻译服务优先级（AI 模型 / 有道 / 百度）",
     focusText: "翻译服务",
-    keywords: ["translate", "claude", "openai", "deepseek", "ollama", "kimi", "qwen", "youdao", "baidu", "apikey", "qwen-mt", "大模型", "有道智云", "百度翻译", "密钥", "优先级", "顺序"],
+    keywords: ["translate", "youdao", "baidu", "有道智云", "百度翻译", "优先级", "顺序"],
   },
   {
     id: "translate:autospeak",
@@ -342,9 +391,9 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     id: "ocr:engine",
     section: "ocr",
     sectionTitle: "文字识别",
-    title: "截图文字识别引擎（系统离线 / Claude / OpenAI）",
+    title: "截图文字识别引擎（系统离线 / AI 视觉模型）",
     focusText: "识别引擎",
-    keywords: ["ocr", "vision", "claude", "openai", "截图识字", "图片转文字", "离线识别", "大模型识别"],
+    keywords: ["ocr", "vision", "截图识字", "图片转文字", "离线识别", "大模型识别"],
   },
   {
     id: "ocr:lang",

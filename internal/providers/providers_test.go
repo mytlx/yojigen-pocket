@@ -739,3 +739,19 @@ func TestDefaultKeywordsUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplaySleepSearch(t *testing.T) {
+	sys := NewSystem()
+	for _, q := range []string{"息屏", "xp", "screen off"} {
+		found := false
+		for _, it := range sys.Search(context.Background(), req(q)) {
+			if it.ID == "system:display-sleep" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("查询 %q 未命中 system:display-sleep", q)
+		}
+	}
+}

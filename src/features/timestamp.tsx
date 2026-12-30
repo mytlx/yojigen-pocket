@@ -78,7 +78,7 @@ export function TimestampTool({ input, ctx }: FeatureProps) {
       <input
         ref={field}
         class="ui-input is-mono fx-input-lg"
-        placeholder="输入时间戳（秒/毫秒/微秒/纳秒）或日期，例如 2026-11-10 08:00"
+        placeholder="时间戳或日期，如 2026-11-10 08:00"
         value={text}
         spellcheck={false}
         onInput={(e) => setText((e.target as HTMLInputElement).value)}

@@ -114,6 +114,11 @@ func OpenAccessibilitySettings() {}
 func SendPaste() error {
 	RestoreFront()
 	time.Sleep(60 * time.Millisecond)
+	return SendPasteHere()
+}
+
+// SendPasteHere 向当前已获得焦点的窗口直接发送 Ctrl+V（不切回外部前台窗口，适合贴回主窗口或独立窗口内的输入框）。
+func SendPasteHere() error {
 	sendInputs([]input{
 		{inputType: inputKeyboard, ki: keybdInput{wVk: vkControl}},
 		{inputType: inputKeyboard, ki: keybdInput{wVk: vkV}},
@@ -488,4 +493,20 @@ func formatAltSpaceAccelerator(winDown, ctrlDown, shiftDown bool) string {
 	}
 	parts = append(parts, "Space")
 	return strings.Join(parts, "+")
+}
+
+// DisplaySleep 关闭显示器（息屏），系统后台继续运行。
+// 延迟 350ms 发送，避免按回车或松开鼠标的瞬间把显示器重新唤醒。
+func DisplaySleep() error {
+	go func() {
+		time.Sleep(350 * time.Millisecond)
+		const (
+			hwndBroadcast  = 0xFFFF
+			wmSysCommand   = 0x0112
+			scMonitorPower = 0xF170
+			powerOff       = 2
+		)
+		_, _, _ = procPostMessageW.Call(hwndBroadcast, wmSysCommand, scMonitorPower, powerOff)
+	}()
+	return nil
 }

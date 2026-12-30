@@ -9,6 +9,7 @@ import { applyAppearance, applyUserStyles, keyLabel } from "../shared/theme";
 import { ActionPanel } from "./actions";
 import { ResizeEdges } from "./edges";
 import { Results, Home } from "./results";
+import { calcHomeColumns, moveHomeSelection, sliceHomeItems } from "./homeNav";
 import { resolveBatchSelection } from "./selection";
 import { ViewPane, type ActiveView } from "./views";
 import { hooks, installUserScript, keymap, setQueryBridge, matchShortcut, matchAccelerator } from "./user";
@@ -25,16 +26,6 @@ function measureTextWidth(text: string, font: string): number {
   return measureCtx.measureText(text).width;
 }
 
-/** 计算首页网格实际渲染出的列数（窄窗口下自动适配，避免方向键跳行错位）。 */
-function getHomeColumns(container: HTMLElement | null): number {
-  const grid = container?.querySelector<HTMLElement>(".pk-home");
-  if (!grid) return HOME_COLUMNS;
-  const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
-  return cols > 0 ? cols : HOME_COLUMNS;
-}
-
-const HOME_COLUMNS = 8;
-
 function errorText(err: unknown) {
   return err instanceof Error ? err.message : String(err);
 }
@@ -46,6 +37,7 @@ export function App() {
   const [scope, setScope] = useState<Scope | null>(null);
   const [batch, setBatch] = useState<Batch>({ mode: "home", items: [], done: true });
   const [selected, setSelected] = useState(0);
+  const [pinsExpanded, setPinsExpanded] = useState(false);
   const [view, setView] = useState<ActiveView | null>(null);
   const viewRef = useRef<ActiveView | null>(null);
   viewRef.current = view;
@@ -79,6 +71,7 @@ export function App() {
   batchItemsRef.current = batch.items;
   const latest = useRef({ text, scope });
   latest.current = { text, scope };
+  const homeSortRef = useRef<string | undefined>(undefined);
   const latestView = useRef<ActiveView | null>(null);
   latestView.current = view;
   const featureDetachArgs = useRef<() => Record<string, string>>();
@@ -88,10 +81,29 @@ export function App() {
   const viewNonce = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
-  const items = batch.items;
-  const current: Item | undefined = items[selected];
   const keys = keyLabel(info?.platform ?? "darwin");
   const appearance = config?.config.appearance;
+  const panelWidth = appearance?.width ?? 760;
+  const homeCols = calcHomeColumns(panelWidth);
+
+  const items = batch.items;
+  const isHome = batch.mode === "home" && !scope;
+  const homeSlice = useMemo(
+    () => (isHome ? sliceHomeItems(items, homeCols, pinsExpanded) : { visible: items, totalPins: 0 }),
+    [homeCols, isHome, items, pinsExpanded],
+  );
+  const displayItems = homeSlice.visible;
+  const homeTotalPins = homeSlice.totalPins;
+  const current: Item | undefined = displayItems[selected];
+
+  // 实时调窄窗口导致可见条目变少时，防止选中索引越界。
+  useEffect(() => {
+    if (displayItems.length > 0 && selected >= displayItems.length) {
+      const next = displayItems.length - 1;
+      setSelected(next);
+      selectedId.current = displayItems[next]?.id ?? null;
+    }
+  }, [displayItems, selected]);
 
   // --- 查询 ---
   const runQuery = useCallback((queryText: string, queryScope: Scope | null, keepSelection = false) => {
@@ -218,6 +230,7 @@ export function App() {
     setActionsOpen(false);
     setConfirm(null);
     setToast(null);
+    setPinsExpanded(false);
   }, [setPayload]);
 
   /** 把块变回普通文字放进输入框并默认全选（方便继续编辑或直接按退格/输入清空替换）；图片和文件的块直接去掉。 */
@@ -363,17 +376,37 @@ export function App() {
     // 动作面板开着时，它对应的那一项不能再变：鼠标划过别的项不改选中。
     if (actionsOpenRef.current) return;
     setSelected(index);
-    selectedId.current = batch.items[index]?.id ?? null;
+    selectedId.current = displayItems[index]?.id ?? null;
     userMoved.current = true;
-  }, [batch.items]);
+  }, [displayItems]);
 
-  // 首页拖动了固定的图标：先在页面上换好，再存下来。选中的跟着拖的那个走。
+  const togglePins = useCallback(() => {
+    const next = !pinsExpanded;
+    setPinsExpanded(next);
+    if (!next) {
+      const collapsed = sliceHomeItems(items, homeCols, false).visible;
+      if (collapsed.length > 0 && selected >= collapsed.length) {
+        const maxIndex = collapsed.length - 1;
+        setSelected(maxIndex);
+        selectedId.current = collapsed[maxIndex]?.id ?? null;
+      }
+    }
+    input.current?.focus();
+  }, [homeCols, items, pinsExpanded, selected]);
+
+  // 首页拖动了固定的图标：先在页面上换好（保留当前宽度未显示的常用项与折叠区外的固定项），再存下来。选中的跟着拖的那个走。
   const reorderPins = useCallback(
     (list: Item[], index: number) => {
-      setBatch((prev) => ({ ...prev, items: list }));
+      const reorderedPins = list.filter((it) => it.pinned);
+      setBatch((prev) => {
+        const allFreq = prev.items.filter((it) => !it.pinned);
+        const shownPinIds = new Set(reorderedPins.map((it) => it.id));
+        const hiddenPins = prev.items.filter((it) => it.pinned && !shownPinIds.has(it.id));
+        return { ...prev, items: [...allFreq, ...reorderedPins, ...hiddenPins] };
+      });
       setSelected(index);
       selectedId.current = list[index]?.id ?? null;
-      Launcher.reorderPins(list.filter((it) => it.pinned).map((it) => it.id)).catch((err) => showToast(errorText(err), true));
+      Launcher.reorderPins(reorderedPins.map((it) => it.id)).catch((err) => showToast(errorText(err), true));
     },
     [showToast],
   );
@@ -382,7 +415,7 @@ export function App() {
   // ⌘K 的动作面板带筛选，仍画在窗口里。
   const popupActions = useCallback(
     (index: number, at: { x: number; y: number }) => {
-      const item = items[index];
+      const item = displayItems[index];
       if (!item?.actions?.length) return;
       select(index);
       const entries = item.actions.map((a, i) => ({
@@ -394,7 +427,7 @@ export function App() {
         if (chosen >= 0) execute(item.id, chosen);
       });
     },
-    [items, select, execute],
+    [displayItems, select, execute],
   );
   const closeActions = useCallback(() => {
     setActionsOpen(false);
@@ -407,6 +440,7 @@ export function App() {
       const [i, c, assets] = await Promise.all([Launcher.info(), Launcher.config(), Launcher.assets()]);
       setInfo(i);
       setConfig(c);
+      homeSortRef.current = c.config.homeSort;
       applyAppearance(c, i);
       applyUserStyles(assets);
       installUserScript(assets.userJs);
@@ -462,6 +496,7 @@ export function App() {
           runQuery(keepText, latest.current.scope);
           if (shown.keep) setTimeout(() => input.current?.select());
         } else if (shown.keep) {
+          setPinsExpanded(false);
           runQuery(latest.current.text, latest.current.scope);
           setTimeout(() => input.current?.select());
         } else {
@@ -477,11 +512,16 @@ export function App() {
         runQuery("", null);
       }),
       events.configChanged.on((c) => {
+        const sortChanged = homeSortRef.current !== undefined && homeSortRef.current !== c.config.homeSort;
+        homeSortRef.current = c.config.homeSort;
         setConfig(c);
         setInfo((i) => {
           if (i) applyAppearance(c, i);
           return i;
         });
+        if (sortChanged && !latest.current.text && !latest.current.scope) {
+          runQuery("", null);
+        }
       }),
       events.resultsChanged.on(() => runQuery(latest.current.text, latest.current.scope, true)),
       events.assetsChanged.on((assets) => {
@@ -497,12 +537,12 @@ export function App() {
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const row = list.current?.querySelector<HTMLElement>(".is-selected");
-    const box = row?.closest<HTMLElement>(".pk-list");
+    const box = row?.closest<HTMLElement>(".pk-list, .pk-home");
     if (!row || !box) return;
-    const top = row.offsetTop - box.offsetTop;
+    const top = box.classList.contains("pk-home") ? row.offsetTop : row.offsetTop - box.offsetTop;
     if (top < box.scrollTop + 6) box.scrollTop = Math.max(top - 6, 0);
     else if (top + row.offsetHeight > box.scrollTop + box.clientHeight - 6) box.scrollTop = top + row.offsetHeight - box.clientHeight + 6;
-  }, [selected, batch]);
+  }, [selected, batch, pinsExpanded]);
 
   // 窗口跟随内容的大小。
   const panel = useRef<HTMLDivElement>(null);
@@ -538,14 +578,13 @@ export function App() {
   }, []);
 
   // --- 键盘 ---
-  const isHome = batch.mode === "home" && !scope;
   const moveSelection = useCallback(
     (delta: number) => {
-      if (items.length === 0) return;
-      const next = (selected + delta + items.length) % items.length;
+      if (displayItems.length === 0) return;
+      const next = (selected + delta + displayItems.length) % displayItems.length;
       select(next);
     },
-    [items.length, select, selected],
+    [displayItems.length, select, selected],
   );
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -593,22 +632,24 @@ export function App() {
         return;
       case "ArrowDown":
         e.preventDefault();
-        moveSelection(isHome ? getHomeColumns(list.current) : 1);
+        if (isHome) select(moveHomeSelection(displayItems, selected, "down", homeCols));
+        else moveSelection(1);
         return;
       case "ArrowUp":
         e.preventDefault();
-        moveSelection(isHome ? -getHomeColumns(list.current) : -1);
+        if (isHome) select(moveHomeSelection(displayItems, selected, "up", homeCols));
+        else moveSelection(-1);
         return;
       case "ArrowRight":
         if (isHome) {
           e.preventDefault();
-          moveSelection(1);
+          select(moveHomeSelection(displayItems, selected, "right", homeCols));
         }
         return;
       case "ArrowLeft":
         if (isHome) {
           e.preventDefault();
-          moveSelection(-1);
+          select(moveHomeSelection(displayItems, selected, "left", homeCols));
         }
         return;
       case "Enter":
@@ -668,7 +709,7 @@ export function App() {
     const indexMod = keys.mac ? e.metaKey : e.altKey;
     if (indexMod && /^Digit[1-9]$/.test(e.code)) {
       e.preventDefault();
-      const target = items[Number(e.code.slice(5)) - 1];
+      const target = displayItems[Number(e.code.slice(5)) - 1];
       if (target) execute(target.id, 0);
     }
   };
@@ -775,8 +816,10 @@ export function App() {
     platform: info?.platform ?? "darwin",
     toast: showToast,
     copy: (t: string, label?: string) => Launcher.copyText(t).then(() => showToast(label ?? "已复制")),
-    open: (feature, featureInput, args) =>
-      setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" }),
+    open: (feature, featureInput, args) => {
+      void Launcher.recordUsage(`features:${feature}`).catch(() => {});
+      setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" });
+    },
     chain: chainText,
     registerChain,
     close: closeView,
@@ -800,11 +843,11 @@ export function App() {
     scope?.placeholder ??
     (payload
       ? payload.kind === "text"
-        ? "输入功能名来处理这段文字，例如 翻译、md5"
+        ? "输入功能处理文字，如 翻译、md5"
         : payload.kind === "image"
-          ? "输入功能名来处理这张图片，例如 识别、保存"
-          : "输入功能名来处理这些文件"
-      : "搜索应用、文件、命令，或者输入算式…");
+          ? "输入功能处理图片，如 识别、保存"
+          : "输入功能处理文件…"
+      : "搜索应用、文件或命令…");
   const showPreview = !!appearance?.showPreview && !isHome && !view;
   const showMeta = !!appearance?.showMeta && !isHome && !view;
   // 选中的是文件时，底栏给出预览区和属性区的开关。
@@ -851,9 +894,9 @@ export function App() {
             class="pk-input"
             role="combobox"
             aria-autocomplete="list"
-            aria-expanded={!view && items.length > 0}
+            aria-expanded={!view && displayItems.length > 0}
             aria-controls="pk-results-list"
-            aria-activedescendant={!view && items[selected] ? `pk-opt-${selected}` : undefined}
+            aria-activedescendant={!view && displayItems[selected] ? `pk-opt-${selected}` : undefined}
             value={text}
             placeholder={placeholder}
             spellcheck={false}
@@ -897,12 +940,17 @@ export function App() {
           </div>
         ) : isHome ? (
           <Home
-            items={items}
+            items={displayItems}
             selected={selected}
             onSelect={select}
-            onRun={(i) => execute(items[i]!.id, 0)}
+            onRun={(i) => execute(displayItems[i]!.id, 0)}
             onActions={popupActions}
             onReorder={reorderPins}
+            totalPins={homeTotalPins}
+            pinsExpanded={pinsExpanded}
+            onTogglePins={togglePins}
+            columns={homeCols}
+            panelWidth={panelWidth}
             modHeld={modHeld}
             indexLabel={keys.index}
           />

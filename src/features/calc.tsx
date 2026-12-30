@@ -78,7 +78,7 @@ export function CalcTool({ input, ctx }: FeatureProps) {
               ref={area}
               class="fx-calc-input"
               style={{ lineHeight: `${LINE}px` }}
-              placeholder={"每行一个算式，回车换行\n例如：\nprice = 199\nprice * 3 * 0.85\n10 km to mi"}
+              placeholder={"输入算式，每行一条\n如：10 km to mi"}
               value={text}
               spellcheck={false}
               wrap="off"
@@ -156,7 +156,7 @@ export function CalcTool({ input, ctx }: FeatureProps) {
             )}
           </div>
           {history.length === 0 ? (
-            <Empty title="还没有历史" desc="在这里按回车算完一行，或在搜索框里回车复制结果，都会记下来" />
+            <Empty title="还没有历史" desc="计算并回车后会自动记录" />
           ) : (
             <div class="fx-calc-list">
               {history.map((h) => (
