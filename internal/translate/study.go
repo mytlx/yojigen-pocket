@@ -33,7 +33,7 @@ var ErrNoStudyModel = errors.New("AI 精读要用大模型：请在「设置 →
 func StudyModels(cfg store.TranslateConfig, keys Keys) ([]llm.Config, error) {
 	shared := func(id string) llm.Config {
 		if id == llm.OpenAI {
-			return llm.Config{Provider: id, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI)}
+			return llm.Config{Provider: id, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI), NoThink: cfg.OpenAI.NoThink}
 		}
 		return llm.Config{Provider: llm.Claude, BaseURL: cfg.Claude.BaseURL, Model: cfg.Claude.Model, APIKey: keys(KeyClaude)}
 	}
@@ -46,7 +46,7 @@ func StudyModels(cfg store.TranslateConfig, keys Keys) ([]llm.Config, error) {
 	switch id := cfg.Study.Provider; id {
 	case "own":
 		own := cfg.Study.Own
-		return one(llm.Config{Provider: own.Kind, BaseURL: own.BaseURL, Model: own.Model, APIKey: keys(KeyStudy)})
+		return one(llm.Config{Provider: own.Kind, BaseURL: own.BaseURL, Model: own.Model, APIKey: keys(KeyStudy), NoThink: own.NoThink})
 	case llm.Claude, llm.OpenAI:
 		c := shared(id)
 		if cfg.Study.Model != "" {
@@ -82,7 +82,7 @@ func usable(c llm.Config) error {
 	if c.Model == "" {
 		missing = append(missing, "模型")
 	}
-	if c.APIKey == "" {
+	if llm.NeedsAPIKey(c) && c.APIKey == "" {
 		missing = append(missing, "密钥")
 	}
 	switch {

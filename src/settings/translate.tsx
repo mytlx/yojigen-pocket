@@ -194,8 +194,11 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
         <Row label="模型" description="填服务商给的模型名称。qwen-mt-plus 这类翻译专用模型会自动换成它要求的参数">
           <Text value={t.openai.model} width={240} mono placeholder="例如 deepseek-chat" onChange={(v) => set((x) => (x.openai.model = v.trim()))} />
         </Row>
-        <Row label="API 密钥" description="本地 Ollama 可以随便填一个">
-          <SecretField name={KEY.openai} saved={!!keys[KEY.openai]} onSaved={refresh} placeholder="sk-…" />
+        <Row label="API 密钥" description="本地或局域网 Ollama 可留空">
+          <SecretField name={KEY.openai} saved={!!keys[KEY.openai]} onSaved={refresh} placeholder="sk-…（本地可留空）" />
+        </Row>
+        <Row label="关闭思考模式" description="对 Qwen3 / Ollama 等支持思考的模型发送 reasoning_effort: none 与 /no_think，大幅加快翻译和精读响应">
+          <Toggle label="关闭思考模式" checked={!!t.openai.noThink} onChange={(v) => set((x) => (x.openai.noThink = v))} />
         </Row>
       </>
     ),
@@ -330,9 +333,14 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
             <Row label="模型" description="填对话模型的名称，不能用翻译专用模型">
               <Text value={t.study.own.model} width={240} mono placeholder={t.study.own.kind === "claude" ? "claude-opus-5-5" : "例如 deepseek-chat"} onChange={(v) => set((x) => (x.study.own.model = v.trim()))} />
             </Row>
-            <Row label="API 密钥" description="和翻译服务的密钥分开保存">
-              <SecretField name={KEY.study} saved={!!keys[KEY.study]} onSaved={refresh} placeholder="sk-…" />
+            <Row label="API 密钥" description="和翻译服务的密钥分开保存；本地或局域网 Ollama 可留空">
+              <SecretField name={KEY.study} saved={!!keys[KEY.study]} onSaved={refresh} placeholder="sk-…（本地可留空）" />
             </Row>
+            {t.study.own.kind === "openai" && (
+              <Row label="关闭思考模式" description="对 Qwen3 / Ollama 等支持思考的模型关闭思考，大幅加快响应">
+                <Toggle label="关闭思考模式" checked={!!t.study.own.noThink} onChange={(v) => set((x) => (x.study.own.noThink = v))} />
+              </Row>
+            )}
           </>
         )}
         <Row

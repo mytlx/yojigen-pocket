@@ -417,7 +417,7 @@ func (a *App) llmConfig(provider string) llm.Config {
 	t := a.config.Get().Translate
 	switch provider {
 	case llm.OpenAI:
-		return llm.Config{Provider: llm.OpenAI, BaseURL: t.OpenAI.BaseURL, Model: t.OpenAI.Model, APIKey: a.secret(translate.KeyOpenAI)}
+		return llm.Config{Provider: llm.OpenAI, BaseURL: t.OpenAI.BaseURL, Model: t.OpenAI.Model, APIKey: a.secret(translate.KeyOpenAI), NoThink: t.OpenAI.NoThink}
 	default:
 		return llm.Config{Provider: llm.Claude, BaseURL: t.Claude.BaseURL, Model: t.Claude.Model, APIKey: a.secret(translate.KeyClaude)}
 	}

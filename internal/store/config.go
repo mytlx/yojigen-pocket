@@ -191,6 +191,7 @@ type UpdateConfig struct {
 type LLMConfig struct {
 	BaseURL string `json:"baseUrl,omitempty"`
 	Model   string `json:"model"`
+	NoThink bool   `json:"noThink,omitempty"` // OpenAI 兼容接口关闭思考模式（如 Ollama Qwen3）
 }
 
 // TranslateConfig 是翻译设置。

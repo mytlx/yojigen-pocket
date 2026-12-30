@@ -183,6 +183,19 @@ func (t *Translator) Study(ctx context.Context, req translate.StudyRequest, out 
 	return translate.Study(ctx, t.a.config.Get().Translate, t.a.secret, req, func(s string) { _ = out.Send(s) })
 }
 
+// StartStudy 在后台启动一个可接力订阅的 AI 精读任务，返回任务 ID（分离窗口时不会中断）。
+func (t *Translator) StartStudy(req translate.StudyRequest) string {
+	return t.a.studies.start(t.a.config.Get().Translate, t.a.secret, req)
+}
+
+// FollowStudy 订阅一个后台 AI 精读任务：先推送当前已有快照，再继续推送后续增量直到完成。
+func (t *Translator) FollowStudy(ctx context.Context, id string, out *mygo.Channel[StudyStreamEvent]) error {
+	return t.a.studies.follow(ctx, id, func(ev StudyStreamEvent) error { return out.Send(ev) })
+}
+
+// CancelStudy 显式停止一个后台 AI 精读任务。
+func (t *Translator) CancelStudy(id string) { t.a.studies.cancel(id) }
+
 // ServiceState 是一个翻译服务的状态。填好了又开着的才参与自动选择。
 type ServiceState struct {
 	ID    string `json:"id"`

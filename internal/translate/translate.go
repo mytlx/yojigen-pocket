@@ -139,7 +139,8 @@ func Configured(cfg store.TranslateConfig, keys Keys, provider string) bool {
 	case llm.Claude:
 		return cfg.Claude.Model != "" && keys(KeyClaude) != ""
 	case llm.OpenAI:
-		return cfg.OpenAI.Model != "" && cfg.OpenAI.BaseURL != "" && keys(KeyOpenAI) != ""
+		c := llm.Config{Provider: llm.OpenAI, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI), NoThink: cfg.OpenAI.NoThink}
+		return c.Model != "" && c.BaseURL != "" && (!llm.NeedsAPIKey(c) || c.APIKey != "")
 	case "youdao":
 		return cfg.YoudaoAppKey != "" && keys(KeyYoudaoSecret) != ""
 	case "baidu":
@@ -243,7 +244,7 @@ func translateWith(ctx context.Context, cfg store.TranslateConfig, keys Keys, pr
 	case llm.Claude:
 		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.Claude, BaseURL: cfg.Claude.BaseURL, Model: cfg.Claude.Model, APIKey: keys(KeyClaude)}, text, res.From, res.To, onDelta)
 	case llm.OpenAI:
-		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.OpenAI, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI)}, text, res.From, res.To, onDelta)
+		res.Text, err = translateLLM(ctx, llm.Config{Provider: llm.OpenAI, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI), NoThink: cfg.OpenAI.NoThink}, text, res.From, res.To, onDelta)
 	case "youdao":
 		err = youdao(ctx, cfg.YoudaoAppKey, keys(KeyYoudaoSecret), text, res.From, res.To, &res)
 	case "baidu":

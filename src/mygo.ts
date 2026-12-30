@@ -676,6 +676,7 @@ export interface KeywordConflict {
 export interface LLMConfig {
   baseUrl?: string;
   model: string;
+  noThink?: boolean;
 }
 
 export interface Language {
@@ -1245,6 +1246,7 @@ export interface StudyAPI {
   kind: string;
   baseUrl?: string;
   model: string;
+  noThink?: boolean;
 }
 
 export interface StudyConfig {
@@ -1259,6 +1261,16 @@ export interface StudyRequest {
   to: string;
   context?: string;
   concise?: boolean;
+}
+
+/** StudyStreamEvent 是后台 AI 精读任务的流式事件，分离窗口后可按 studyId 接力订阅。 */
+export interface StudyStreamEvent {
+  /** snapshot | delta | done */
+  kind: string;
+  text?: string;
+  model?: string;
+  done?: boolean;
+  error?: string;
 }
 
 export interface Suggest {
@@ -1592,6 +1604,10 @@ export const Windows = {
 
 /** Translator 是翻译服务。 */
 export const Translator = {
+  /** CancelStudy 显式停止一个后台 AI 精读任务。 */
+  cancelStudy: bind<[string], void>("Translator.CancelStudy", (id: string) => [id]),
+  /** FollowStudy 订阅一个后台 AI 精读任务：先推送当前已有快照，再继续推送后续增量直到完成。 */
+  followStudy: bind<[string, Channel<StudyStreamEvent>], void>("Translator.FollowStudy", (id: string, out: Channel<StudyStreamEvent>) => [id, out]),
   /** KeyStatus 返回各个密钥是否已经填写（不返回密钥本身）。 */
   keyStatus: bind<[], Record<string, boolean>>("Translator.KeyStatus", () => []),
   /** Languages 返回可选的语言。 */
@@ -1602,6 +1618,8 @@ export const Translator = {
   setKey: bind<[string, string], void>("Translator.SetKey", (name: string, value: string) => [name, value]),
   /** Speak 用系统语音朗读（网页的语音合成不可用时的后备）。 */
   speak: bind<[string, string], void>("Translator.Speak", (text: string, lang: string) => [text, lang]),
+  /** StartStudy 在后台启动一个可接力订阅的 AI 精读任务，返回任务 ID（分离窗口时不会中断）。 */
+  startStudy: bind<[StudyRequest], string>("Translator.StartStudy", (req: StudyRequest) => [req]),
   /** StopSpeaking 停止朗读。 */
   stopSpeaking: bind<[], void>("Translator.StopSpeaking", () => []),
   /** Study 是 AI 精读：用大模型细讲一个词或一段文字，内容是 Markdown，边生成边推送。返回用的模型。 */

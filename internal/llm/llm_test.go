@@ -118,3 +118,77 @@ func TestModelCapabilityHelpers(t *testing.T) {
 		t.Fatal("supportsFallbacks mismatch")
 	}
 }
+
+func TestNeedsAPIKey(t *testing.T) {
+	cases := []struct {
+		cfg  Config
+		want bool
+	}{
+		{Config{Provider: Claude, BaseURL: "http://127.0.0.1:8080"}, true},
+		{Config{Provider: OpenAI, BaseURL: "https://api.openai.com/v1"}, true},
+		{Config{Provider: OpenAI, BaseURL: "https://api.deepseek.com/v1"}, true},
+		{Config{Provider: OpenAI, BaseURL: "https://a/v1"}, true},
+		{Config{Provider: OpenAI, BaseURL: "http://localhost:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://127.0.0.1:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://192.168.1.50:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://10.0.0.8:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://fedora.local:11434/v1"}, false},
+		{Config{Provider: OpenAI, BaseURL: "http://ollama:11434/v1"}, false},
+	}
+	for _, c := range cases {
+		if got := NeedsAPIKey(c.cfg); got != c.want {
+			t.Errorf("NeedsAPIKey(%+v) = %v, want %v", c.cfg, got, c.want)
+		}
+	}
+}
+
+func TestStreamOpenAINoThinkAndEmptyThinkFilter(t *testing.T) {
+	var gotBody map[string]any
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunks := []string{
+			`data: {"choices":[{"delta":{"content":"<think>"}}]}`,
+			`data: {"choices":[{"delta":{"content":"\n\n</think>\n\n"}}]}`,
+			`data: {"choices":[{"delta":{"content":"你好"}}]}`,
+			`data: {"choices":[{"delta":{"content":"世界"}}]}`,
+			`data: [DONE]`,
+		}
+		for _, ch := range chunks {
+			fmt.Fprintln(w, ch)
+		}
+	}))
+	defer srv.Close()
+
+	var streamed strings.Builder
+	full, err := Stream(context.Background(), Config{
+		Provider: OpenAI,
+		BaseURL:  srv.URL + "/v1",
+		Model:    "qwen3:1.7b",
+		NoThink:  true,
+	}, Request{System: "你是助手", Text: "解释 hello"}, func(s string) {
+		streamed.WriteString(s)
+	})
+	if err != nil {
+		t.Fatalf("本地免密钥请求应成功：%v", err)
+	}
+	if gotAuth != "" {
+		t.Errorf("空密钥不应发送 Authorization 头，得到 %q", gotAuth)
+	}
+	if gotBody["reasoning_effort"] != "none" {
+		t.Errorf("NoThink 应发送 reasoning_effort=none，得到 %v", gotBody["reasoning_effort"])
+	}
+	msgs, _ := gotBody["messages"].([]any)
+	if len(msgs) == 0 {
+		t.Fatalf("缺少 messages：%v", gotBody)
+	}
+	sysMsg, _ := msgs[0].(map[string]any)
+	if sys, _ := sysMsg["content"].(string); !strings.Contains(sys, "/no_think") {
+		t.Errorf("qwen3 NoThink 应在 system 附加 /no_think，得到 %q", sys)
+	}
+	if full != "你好世界" || streamed.String() != "你好世界" {
+		t.Errorf("空 <think> 块应被过滤：full=%q streamed=%q", full, streamed.String())
+	}
+}

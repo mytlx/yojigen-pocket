@@ -343,7 +343,7 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     sectionTitle: "翻译",
     title: "翻译服务的优先级与 API 密钥（Claude / OpenAI / 有道 / 百度）",
     focusText: "翻译服务",
-    keywords: ["translate", "claude", "openai", "deepseek", "ollama", "kimi", "qwen", "youdao", "baidu", "apikey", "qwen-mt", "大模型", "有道智云", "百度翻译", "密钥", "优先级", "顺序"],
+    keywords: ["translate", "claude", "openai", "deepseek", "ollama", "kimi", "qwen", "qwen3", "thinking", "no_think", "关闭思考", "思考模式", "youdao", "baidu", "apikey", "qwen-mt", "大模型", "有道智云", "百度翻译", "密钥", "优先级", "顺序"],
   },
   {
     id: "translate:autospeak",
