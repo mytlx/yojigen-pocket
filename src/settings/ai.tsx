@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { CheckCircle2, Copy, Eye, Plus, RefreshCw, Trash2 } from "lucide-preact";
+import { CheckCircle2, Copy, Eye, RefreshCw, Trash2 } from "lucide-preact";
 import { AI, events, type AIProvider } from "../mygo";
 import type { SectionProps } from "./app";
 import { Button, Row, Section, Segmented, Text, Toggle } from "./ui";
@@ -42,6 +42,7 @@ export function aiReadyLabel(p: AIProvider, keys: Record<string, boolean>): { te
 
 interface Preset {
   label: string;
+  hint: string;
   name: string;
   kind: "openai" | "claude" | "gemini";
   baseUrl: string;
@@ -51,13 +52,13 @@ interface Preset {
 }
 
 const presets: Preset[] = [
-  { label: "本地 Ollama", name: "本地 Ollama", kind: "openai", baseUrl: "http://localhost:11434/v1", model: "qwen3:1.7b", noThink: true },
-  { label: "DeepSeek", name: "DeepSeek", kind: "openai", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
-  { label: "通义千问", name: "通义千问", kind: "openai", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus" },
-  { label: "OpenAI", name: "OpenAI", kind: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", vision: true },
-  { label: "Claude", name: "Claude", kind: "claude", baseUrl: "", model: "claude-opus-5-5", vision: true },
-  { label: "Gemini", name: "Gemini", kind: "gemini", baseUrl: "", model: "gemini-2.5-flash", vision: true, noThink: true },
-  { label: "自定义 OpenAI 兼容", name: "自定义模型", kind: "openai", baseUrl: "", model: "" },
+  { label: "本地 Ollama", hint: "OpenAI 兼容 · 免密钥", name: "本地 Ollama", kind: "openai", baseUrl: "http://localhost:11434/v1", model: "qwen3:1.7b", noThink: true },
+  { label: "DeepSeek", hint: "deepseek-chat", name: "DeepSeek", kind: "openai", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+  { label: "通义千问", hint: "qwen-plus", name: "通义千问", kind: "openai", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus" },
+  { label: "OpenAI", hint: "gpt-4o-mini · 视觉", name: "OpenAI", kind: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", vision: true },
+  { label: "Claude", hint: "claude-opus-5-5 · 视觉", name: "Claude", kind: "claude", baseUrl: "", model: "claude-opus-5-5", vision: true },
+  { label: "Gemini", hint: "gemini-2.5-flash · 视觉", name: "Gemini", kind: "gemini", baseUrl: "", model: "gemini-2.5-flash", vision: true, noThink: true },
+  { label: "自定义接口", hint: "任意 OpenAI 兼容地址", name: "自定义模型", kind: "openai", baseUrl: "", model: "" },
 ];
 
 function newProviderID(): string {
@@ -232,17 +233,18 @@ export function AIModelSettings({ config, update, flash }: SectionProps) {
       help="扁平结构：每条记录就是一个可直接调用的模型。同一家服务商想配多个模型时，点卡片上的「复制」会自动带过去密钥。"
       actions={
         <Button primary={adding || providers.length === 0} onClick={() => setAdding(!adding)}>
-          <Plus size={14} /> {adding ? "收起" : "添加模型"}
+          {adding ? "收起" : "添加模型"}
         </Button>
       }
     >
       {(adding || providers.length === 0) && (
         <div class="st-ai-presets">
-          <div class="st-row-desc">选择预设快速添加：</div>
-          <div class="st-ai-preset-list">
+          <div class="st-row-desc">选择模板新建条目：</div>
+          <div class="st-ai-preset-grid">
             {presets.map((p) => (
-              <button key={p.label} type="button" class="st-pill-link st-ai-preset-btn" onClick={() => addFromPreset(p)}>
-                + {p.label}
+              <button key={p.label} type="button" class="st-ai-preset-card" onClick={() => addFromPreset(p)}>
+                <strong>{p.label}</strong>
+                <span>{p.hint}</span>
               </button>
             ))}
           </div>

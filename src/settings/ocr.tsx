@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { CheckCircle2, ChevronDown, ChevronUp, Eye, Plus, Trash2 } from "lucide-preact";
+import { CheckCircle2, ChevronDown, ChevronUp, Eye, Trash2 } from "lucide-preact";
 import { AI, OCR, Settings, events, type AIProvider } from "../mygo";
 import { aiKindLabel, aiReadyLabel } from "./ai";
 import type { SectionProps } from "./app";
@@ -69,7 +69,7 @@ export function OcrSettings({ info, config, update, navigate }: SectionProps) {
               disabled={!canAddSystem && unusedAI.length === 0}
               onClick={() => setPicking(!picking)}
             >
-              <Plus size={14} /> 添加引擎
+              {picking ? "收起" : "添加引擎"}
             </Button>
           </span>
         </Row>
@@ -78,13 +78,13 @@ export function OcrSettings({ info, config, update, navigate }: SectionProps) {
           <div class="st-picker-bar">
             <span class="st-row-desc">选择要加入的引擎：</span>
             {canAddSystem && (
-              <button type="button" class="st-pill-link st-picker-item" onClick={() => addEngine("system")}>
-                + 系统离线
+              <button type="button" class="st-picker-item" onClick={() => addEngine("system")}>
+                <span>系统离线</span>
               </button>
             )}
             {unusedAI.map((p) => (
-              <button key={p.id} type="button" class="st-pill-link st-picker-item" onClick={() => addEngine(p.id)}>
-                + {p.name}
+              <button key={p.id} type="button" class="st-picker-item" onClick={() => addEngine(p.id)}>
+                <span>{p.name}</span>
                 {p.vision && (
                   <span class="st-tag st-ai-vision">
                     <Eye size={10} /> 视觉

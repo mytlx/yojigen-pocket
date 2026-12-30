@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { CheckCircle2, ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-preact";
+import { CheckCircle2, ChevronDown, ChevronUp, Trash2 } from "lucide-preact";
 import { AI, Dictionary, Launcher, Translator, events, type AIProvider, type ServiceStatus, type Status } from "../mygo";
 import { aiKindLabel, aiReadyLabel } from "./ai";
 import type { SectionProps } from "./app";
@@ -230,7 +230,7 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
           <span class="st-inline">
             <Button onClick={() => navigate("ai")}>管理 AI 模型</Button>
             <Button primary={pickingSvc} disabled={unusedSvcAI.length === 0} onClick={() => setPickingSvc(!pickingSvc)}>
-              <Plus size={14} /> 添加模型
+              {pickingSvc ? "收起" : "添加模型"}
             </Button>
           </span>
         }
@@ -239,8 +239,8 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
           <div class="st-picker-bar">
             <span class="st-row-desc">从 AI 模型池添加：</span>
             {unusedSvcAI.map((p) => (
-              <button key={p.id} type="button" class="st-pill-link st-picker-item" onClick={() => addServiceAI(p.id)}>
-                + {p.name}
+              <button key={p.id} type="button" class="st-picker-item" onClick={() => addServiceAI(p.id)}>
+                <span>{p.name}</span>
                 <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>
               </button>
             ))}
@@ -329,7 +329,7 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
           <span class="st-inline">
             <Button onClick={() => navigate("ai")}>管理 AI 模型</Button>
             <Button primary={pickingStudy} disabled={unusedStudyAI.length === 0} onClick={() => setPickingStudy(!pickingStudy)}>
-              <Plus size={14} /> 添加模型
+              {pickingStudy ? "收起" : "添加模型"}
             </Button>
           </span>
         }
@@ -338,8 +338,8 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
           <div class="st-picker-bar">
             <span class="st-row-desc">选择要用于精读的模型：</span>
             {unusedStudyAI.map((p) => (
-              <button key={p.id} type="button" class="st-pill-link st-picker-item" onClick={() => addStudyAI(p.id)}>
-                + {p.name}
+              <button key={p.id} type="button" class="st-picker-item" onClick={() => addStudyAI(p.id)}>
+                <span>{p.name}</span>
                 <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>
               </button>
             ))}
