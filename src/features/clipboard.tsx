@@ -97,7 +97,8 @@ function sameItemIds(a: ClipView[] | null, b: ClipView[]): boolean {
  * 剪贴板历史：一张张卡片，收藏的在最前面，其余按日子分组，分组可以收起。图片直接显示缩略图，按空格看大图。
  * 回车粘贴到之前的窗口（独立窗口里是复制），右键有更多操作。搜索框里也能写时间：昨天、12月5日、最近 3 天……
  */
-export function ClipboardTool({ input, ctx }: FeatureProps) {
+export function ClipboardTool({ input, args, ctx }: FeatureProps) {
+  const isOverlay = args?.mode === "overlay";
   const mac = ctx.platform === "darwin";
   const chainKey = mac ? "⌘E" : "Ctrl+E";
   const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
@@ -113,6 +114,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   const [noteFor, setNoteFor] = useState<ClipView | null>(null);
   const [paused, setPaused] = useState(false);
+  const [clickAction, setClickAction] = useState<"double" | "single">("double");
   const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_LIMIT);
   // 点掉时间标签以后，这串搜索词就按字面搜。
   const [literal, setLiteral] = useState("");
@@ -151,17 +153,39 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
   useEffect(() => {
     field.current?.focus();
     void Clips.paused().then(setPaused);
+    void Launcher.config().then((c) => {
+      setPaused(!!c.config.clipboard.paused);
+      setClickAction(c.config.clipboard.clickAction === "single" ? "single" : "double");
+    });
     const offClip = events.clipboardChanged.on(() => {
       allCache.current = null;
       load(true);
       void Clips.paused().then(setPaused);
     });
-    const offCfg = events.configChanged.on((c) => setPaused(!!c.config.clipboard.paused));
+    const offCfg = events.configChanged.on((c) => {
+      setPaused(!!c.config.clipboard.paused);
+      setClickAction(c.config.clipboard.clickAction === "single" ? "single" : "double");
+    });
+    const offOverlay = isOverlay
+      ? events.overlayShown.on(() => {
+          allCache.current = null;
+          lastIndex.current = 0;
+          setQuery("");
+          setLiteral("");
+          setPeek(false);
+          setSelectedId("");
+          want.current = { text: "", filter: want.current.filter, since: 0, until: 0 };
+          load(true);
+          if (scroller.current) scroller.current.scrollTop = 0;
+          requestAnimationFrame(() => field.current?.focus());
+        })
+      : () => {};
     return () => {
       offClip();
       offCfg();
+      offOverlay();
     };
-  }, []);
+  }, [isOverlay]);
   useEffect(() => load(false), [text, filter, time?.since, time?.until]);
   useEffect(() => ctx.remember(query), [query]);
 
@@ -449,9 +473,10 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
     return () => window.removeEventListener("keydown", down, true);
   }, []);
 
+  const singleClick = clickAction === "single";
   const filterLabel = filters.find((f) => f.value === (filter || "all"))!.label;
   return (
-    <div class="fx-page cb">
+    <div class={`fx-page cb${isOverlay ? " is-overlay" : ""}`}>
       <div class="fx-toolbar">
         <label class="fx-search">
           <Search size={15} />
@@ -545,7 +570,7 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
                     <div class="cb-grid">
                       {g.items.map((it) => {
                         const n = order?.get(it.id);
-                        return <Card key={it.id} it={it} selected={it === current} badge={n === undefined ? "" : `${indexMod}${n + 1}`} act={act} />;
+                        return <Card key={it.id} it={it} selected={it === current} badge={n === undefined ? "" : `${indexMod}${n + 1}`} singleClick={singleClick} act={act} />;
                       })}
                     </div>
                   )}
@@ -559,7 +584,10 @@ export function ClipboardTool({ input, ctx }: FeatureProps) {
 
       <div class="fx-meta cb-foot">
         <span>{flat.length} 条</span>
-        <span>回车{ctx.detached ? "复制" : "粘贴"}</span>
+        <span>
+          {singleClick ? "单击" : "双击/回车"}
+          {ctx.detached ? "复制" : "粘贴"}
+        </span>
         <span>空格预览</span>
         <span>{chainKey} 继续处理</span>
         <span>{sc("mod+s")} 收藏</span>
@@ -732,7 +760,7 @@ interface CardActions {
 }
 
 /** 一张卡片。属性没变就不重画：选中另一张、按住 ⌘ 时只有相关的几张重画。纯 CSS 动效零 JS 开销。 */
-const Card = memo(function Card(props: { it: ClipView; selected: boolean; badge: string; act: { current: CardActions } }) {
+const Card = memo(function Card(props: { it: ClipView; selected: boolean; badge: string; singleClick: boolean; act: { current: CardActions } }) {
   const { it, act } = props;
   const look = lookOf(it);
   // 图片按比例多占几行，宽屏截图、竖图都能看清。
@@ -746,7 +774,12 @@ const Card = memo(function Card(props: { it: ClipView; selected: boolean; badge:
         e.preventDefault(); // 焦点留在搜索框里，键盘接着能用
         act.current.select(it);
       }}
-      onDblClick={() => act.current.use(it)}
+      onClick={(e) => {
+        if (props.singleClick && e.button === 0) act.current.use(it);
+      }}
+      onDblClick={() => {
+        if (!props.singleClick) act.current.use(it);
+      }}
       onContextMenu={(e) => act.current.menu(e, it)}
     >
       <div class="cb-card-head">

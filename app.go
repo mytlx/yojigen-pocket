@@ -128,6 +128,11 @@ type App struct {
 	isReady    bool
 
 	blurPaused    atomic.Bool
+	overlayMu     sync.Mutex
+	overlayWin    *mygo.Window
+	overlayTarget overlayTarget
+	overlayPinned atomic.Bool
+	overlayPasting atomic.Bool
 	quitting      atomic.Bool
 	lastHidden    atomic.Int64
 	panelInTool   atomic.Bool
@@ -1443,6 +1448,11 @@ func (a *App) runByHotkey(id string) {
 		}
 		it, ok := a.engine.Resolve(id)
 		isView := ok && len(it.Actions) > 0 && it.Actions[0].Type == core.ActionView && it.Actions[0].View != nil
+		if isView && id == "features:clipboard" && cfg.Clipboard.WindowMode != "" && cfg.Clipboard.WindowMode != "panel" {
+			a.recordUsage(it.ID)
+			a.toggleClipboardOverlay()
+			return
+		}
 		// 功能页和脚本：按该快捷键的带入设置读取选中的文字或剪贴板文字。
 		// 功能页直接填进输入框；脚本可以用 {selection} 和 POCKET_SELECTION 拿到。
 		captured := ""

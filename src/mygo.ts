@@ -256,6 +256,9 @@ export interface ClipboardConfig {
   paused?: boolean;
   maskSensitive: boolean;
   maskRules: string[];
+  windowMode?: string;
+  clickAction?: string;
+  hideAfterPaste: boolean;
 }
 
 export interface CommandInfo {
@@ -813,6 +816,14 @@ export interface OcrResult {
   text: string;
   lines: string[];
   engine: string;
+}
+
+/** OverlayShowEvent 在快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。 */
+export interface OverlayShowEvent {
+  /** drawer-right | drawer-left | caret */
+  mode: string;
+  pinned: boolean;
+  seq: number;
 }
 
 /** PanelShownEvent 描述这次唤出。 */
@@ -1904,6 +1915,8 @@ export const Clips = {
   copy: bind<[string], void>("Clips.Copy", (id: string) => [id]),
   /** CopyText 复制指定文本（如清洗追踪参数后的链接、本地时间字符串）。 */
   copyText: bind<[string], void>("Clips.CopyText", (text: string) => [text]),
+  /** HideOverlay 关闭（隐藏复用）剪贴板快捷浮窗并把焦点还回之前的窗口。 */
+  hideOverlay: bind<[], void>("Clips.HideOverlay", () => []),
   /** ImageFile 返回一张图片存在哪里（交给文字识别）。 */
   imageFile: bind<[string], string>("Clips.ImageFile", (id: string) => [id]),
   /**
@@ -1911,7 +1924,14 @@ export const Clips = {
    * since、until 是毫秒时间戳，只列这段时间里复制的；0 表示不限。
    */
   list: bind<[string, string, number, number], ClipView[]>("Clips.List", (query: string, kind: string, since: number, until: number) => [query, kind, since, until]),
-  /** Paste 把一条粘贴到之前的窗口：主窗口里会先收起自己；独立窗口里只是复制（它不知道该贴到哪）。 */
+  /** OverlayPinned 返回剪贴板快捷浮窗当前是否被图钉钉住。 */
+  overlayPinned: bind<[], boolean>("Clips.OverlayPinned", () => []),
+  /**
+   * Paste 把一条粘贴到之前的窗口：
+   *   - 在主窗口里会先收起自己；
+   *   - 在贴边抽屉 / 光标浮窗里按 hideAfterPaste 与图钉状态决定隐藏或保持显示，并把焦点还给原窗口（含主窗口里的翻译框）粘贴；
+   *   - 在普通独立窗口里只是复制（它不知道该贴到哪）。
+   */
   paste: bind<[string], boolean>("Clips.Paste", (id: string) => [id]),
   /** Paused 报告剪贴板记录是否已手动暂停。 */
   paused: bind<[], boolean>("Clips.Paused", () => []),
@@ -1923,6 +1943,8 @@ export const Clips = {
   saveImage: bind<[string], string>("Clips.SaveImage", (id: string) => [id]),
   /** SetNote 写备注（同时收藏）；空字符串清掉备注。 */
   setNote: bind<[string, string], void>("Clips.SetNote", (id: string, note: string) => [id, note]),
+  /** SetOverlayPinned 切换剪贴板快捷浮窗的临时图钉状态（钉住后失焦与粘贴都不自动隐藏）。 */
+  setOverlayPinned: bind<[boolean], void>("Clips.SetOverlayPinned", (pinned: boolean) => [pinned]),
   /** SetPaused 设置剪贴板记录暂停/恢复。 */
   setPaused: bind<[boolean], void>("Clips.SetPaused", (paused: boolean) => [paused]),
   /** Text 返回一条文字记录的完整内容。 */
@@ -2114,6 +2136,8 @@ export const events = {
   panelPayload: event<PayloadInfo>("panel:payload"),
   /** ClipboardChanged 在剪贴板历史有变化时发送（剪贴板页据此刷新）。 */
   clipboardChanged: event<{}>("clipboard:changed"),
+  /** OverlayShown 在剪贴板快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。 */
+  overlayShown: event<OverlayShowEvent>("overlay:shown"),
   /** HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。 */
   hotkeyCaptured: event<string>("hotkey:captured"),
   /** InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。 */

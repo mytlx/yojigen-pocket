@@ -114,6 +114,11 @@ func OpenAccessibilitySettings() {}
 func SendPaste() error {
 	RestoreFront()
 	time.Sleep(60 * time.Millisecond)
+	return SendPasteHere()
+}
+
+// SendPasteHere 向当前已获得焦点的窗口直接发送 Ctrl+V（不切回外部前台窗口，适合贴回主窗口或独立窗口内的输入框）。
+func SendPasteHere() error {
 	sendInputs([]input{
 		{inputType: inputKeyboard, ki: keybdInput{wVk: vkControl}},
 		{inputType: inputKeyboard, ki: keybdInput{wVk: vkV}},

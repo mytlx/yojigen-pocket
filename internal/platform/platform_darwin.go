@@ -125,14 +125,19 @@ func postKey(code uintptr, flags uint64, text []uint16) {
 
 // SendPaste 向前台应用发送 ⌘V。
 func SendPaste() error {
+	// 等面板让出键盘焦点。
+	time.Sleep(40 * time.Millisecond)
+	return SendPasteHere()
+}
+
+// SendPasteHere 向当前已获得焦点的窗口直接发送 ⌘V。
+func SendPasteHere() error {
 	if err := loadCG(); err != nil {
 		return err
 	}
 	if !AccessibilityTrusted() {
 		return ErrNeedAccessibility
 	}
-	// 等面板让出键盘焦点。
-	time.Sleep(40 * time.Millisecond)
 	postKey(keyV, cgFlagCommand, nil)
 	return nil
 }

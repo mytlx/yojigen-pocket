@@ -112,3 +112,110 @@ body,
 .dt-toast.is-error {
   color: var(--danger);
 }
+
+/* 剪贴板快捷浮窗（贴边抽屉 / 光标附近）：透明底 + 玻璃质感 + 无闪复用入场动效 */
+:root[data-window="overlay"],
+:root[data-window="overlay"] body {
+  background: transparent;
+  overflow: hidden;
+}
+.dt-overlay {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--wash-soft), rgba(var(--surface-rgb), max(var(--tint), 0.86));
+  -webkit-backdrop-filter: blur(26px) saturate(1.45);
+  backdrop-filter: blur(26px) saturate(1.45);
+}
+.dt-overlay.is-drawer-right {
+  border-radius: 14px 0 0 14px;
+  box-shadow: inset 1px 0 0 var(--line-strong), -12px 0 32px rgba(0, 0, 0, 0.14);
+}
+.dt-overlay.is-drawer-left {
+  border-radius: 0 14px 14px 0;
+  box-shadow: inset -1px 0 0 var(--line-strong), 12px 0 32px rgba(0, 0, 0, 0.14);
+}
+.dt-overlay.is-caret {
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 0.75px var(--line-strong), var(--float-shadow);
+}
+.dt-overlay-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border-bottom: 0.5px solid var(--line);
+  background: var(--wash), rgba(var(--surface-rgb), calc(var(--tint) * 0.45));
+}
+.dt-overlay-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dt-overlay-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dt-overlay-body > .pk-feature {
+  flex: 1;
+  min-height: 0;
+}
+@keyframes dt-enter-right-a {
+  from { opacity: 0; transform: translate3d(20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-right-b {
+  from { opacity: 0; transform: translate3d(20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-left-a {
+  from { opacity: 0; transform: translate3d(-20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-left-b {
+  from { opacity: 0; transform: translate3d(-20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes dt-enter-caret-a {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes dt-enter-caret-b {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.dt-overlay.is-drawer-right.is-enter-a {
+  animation: dt-enter-right-a 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-drawer-right.is-enter-b {
+  animation: dt-enter-right-b 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-drawer-left.is-enter-a {
+  animation: dt-enter-left-a 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-drawer-left.is-enter-b {
+  animation: dt-enter-left-b 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-caret.is-enter-a {
+  animation: dt-enter-caret-a 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dt-overlay.is-caret.is-enter-b {
+  animation: dt-enter-caret-b 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-overlay.is-drawer-right,
+  .dt-overlay.is-drawer-left,
+  .dt-overlay.is-caret {
+    animation: none !important;
+  }
+}

@@ -451,12 +451,47 @@ func (c *Clips) put(id string) error {
 // Copy 把一条放回剪贴板。
 func (c *Clips) Copy(id string) error { return c.put(id) }
 
-// Paste 把一条粘贴到之前的窗口：主窗口里会先收起自己；独立窗口里只是复制（它不知道该贴到哪）。
+// Paste 把一条粘贴到之前的窗口：
+//   - 在主窗口里会先收起自己；
+//   - 在贴边抽屉 / 光标浮窗里按 hideAfterPaste 与图钉状态决定隐藏或保持显示，并把焦点还给原窗口（含主窗口里的翻译框）粘贴；
+//   - 在普通独立窗口里只是复制（它不知道该贴到哪）。
 func (c *Clips) Paste(ctx context.Context, id string) (bool, error) {
 	if err := c.put(id); err != nil {
 		return false, err
 	}
-	if w := mygo.CallerWindow(ctx); w == nil || w.ID() != c.a.panel.ID() {
+	w := mygo.CallerWindow(ctx)
+	if w == nil {
+		return false, nil
+	}
+	if c.a.isOverlayWindow(w) {
+		hide := c.a.config.Get().Clipboard.HideAfterPaste && !c.a.overlayPinned.Load()
+		c.a.overlayMu.Lock()
+		target := c.a.overlayTarget
+		c.a.overlayMu.Unlock()
+		c.a.overlayPasting.Store(true)
+		go func() {
+			defer func() {
+				time.Sleep(180 * time.Millisecond)
+				c.a.overlayPasting.Store(false)
+			}()
+			if hide {
+				c.a.hideClipboardOverlay(false)
+			}
+			c.a.restoreOverlayTarget(target)
+			time.Sleep(55 * time.Millisecond)
+			var err error
+			if target.kind == "panel" || target.kind == "detached" {
+				err = platform.SendPasteHere()
+			} else {
+				err = c.a.host.PasteToFront()
+			}
+			if err != nil {
+				c.a.host.Notify("已复制到剪贴板", "无法自动粘贴："+err.Error())
+			}
+		}()
+		return true, nil
+	}
+	if w.ID() != c.a.panel.ID() {
 		return false, nil
 	}
 	c.a.host.HidePanel()
@@ -466,6 +501,15 @@ func (c *Clips) Paste(ctx context.Context, id string) (bool, error) {
 	}
 	return true, nil
 }
+
+// HideOverlay 关闭（隐藏复用）剪贴板快捷浮窗并把焦点还回之前的窗口。
+func (c *Clips) HideOverlay() { c.a.hideClipboardOverlay(true) }
+
+// SetOverlayPinned 切换剪贴板快捷浮窗的临时图钉状态（钉住后失焦与粘贴都不自动隐藏）。
+func (c *Clips) SetOverlayPinned(pinned bool) { c.a.setClipboardOverlayPinned(pinned) }
+
+// OverlayPinned 返回剪贴板快捷浮窗当前是否被图钉钉住。
+func (c *Clips) OverlayPinned() bool { return c.a.overlayPinned.Load() }
 
 // Text 返回一条文字记录的完整内容。
 func (c *Clips) Text(id string) string {

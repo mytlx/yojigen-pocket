@@ -50,6 +50,8 @@ var (
 	PayloadArrived = mygo.NewEvent[PayloadInfo]("panel:payload")
 	// ClipboardChanged 在剪贴板历史有变化时发送（剪贴板页据此刷新）。
 	ClipboardChanged = mygo.NewEvent[struct{}]("clipboard:changed")
+	// OverlayShown 在剪贴板快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。
+	OverlayShown = mygo.NewEvent[OverlayShowEvent]("overlay:shown")
 	// HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。
 	HotkeyCaptured = mygo.NewEvent[string]("hotkey:captured")
 	// InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。

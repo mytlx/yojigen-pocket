@@ -909,3 +909,30 @@
   font-size: 10.5px;
   font-weight: 500;
 }
+
+/* 贴边抽屉 / 光标浮窗紧凑单列布局 */
+.cb.is-overlay {
+  padding: 8px 10px 6px;
+}
+.cb.is-overlay .fx-toolbar {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.cb.is-overlay .fx-search {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.cb.is-overlay .cb-scroll {
+  margin: 0 -4px;
+  padding: 2px 4px 8px;
+}
+.cb.is-overlay .cb-grid {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.cb.is-overlay .cb-foot {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+}

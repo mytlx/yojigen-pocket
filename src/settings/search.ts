@@ -268,6 +268,16 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["clipboard", "history", "maxitems", "maxdays", "剪贴板容量", "保留时间", "记录图片", "清空历史"],
   },
   {
+    id: "sources:clipboard-overlay",
+    section: "sources",
+    sectionTitle: "搜索来源",
+    title: "剪贴板打开方式与操作（贴边抽屉 / 光标附近 / 单击双击）",
+    arg: "clipboard",
+    selector: "#source-panel-clipboard",
+    focusText: "打开方式",
+    keywords: ["drawer", "caret", "pastenow", "overlay", "贴边", "抽屉", "光标", "浮窗", "单击", "双击", "自动隐藏"],
+  },
+  {
     id: "sources:clipboard-ignore",
     section: "sources",
     sectionTitle: "搜索来源",

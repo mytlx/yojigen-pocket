@@ -256,7 +256,10 @@ func (a *App) detach(req DetachRequest) (int, error) {
 		case <-time.After(3 * time.Second):
 		}
 	}
-	a.hidePanel()
+	// 单独弹出剪贴板独立窗口时，若主窗口正停留在翻译等工具页，不要把它顶没。
+	if !(req.Feature == "clipboard" && a.panelInTool.Load()) {
+		a.hidePanel()
+	}
 	a.updatePolicy()
 	return id, nil
 }
@@ -964,6 +967,14 @@ func (a *App) openItem(id string, detached bool) error {
 	}
 	if len(it.Actions) > 0 && it.Actions[0].Type == core.ActionView && it.Actions[0].View != nil {
 		v := it.Actions[0].View
+		if !detached && it.ID == "features:clipboard" {
+			mode := a.config.Get().Clipboard.WindowMode
+			if mode != "" && mode != "panel" {
+				a.recordUsage(it.ID)
+				a.toggleClipboardOverlay()
+				return nil
+			}
+		}
 		if detached {
 			_, err := a.detach(detachRequestFor(v))
 			if err == nil {

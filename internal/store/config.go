@@ -145,13 +145,16 @@ func (c *Config) addWebPresets(after int) {
 
 // ClipboardConfig 是剪贴板历史设置。
 type ClipboardConfig struct {
-	MaxItems      int      `json:"maxItems"`
-	MaxDays       int      `json:"maxDays"`
-	Images        bool     `json:"images"`
-	IgnoreApps    []string `json:"ignoreApps"`           // 这些应用复制的内容不记录
-	Paused        bool     `json:"paused,omitempty"`     // 手动暂停记录
-	MaskSensitive bool     `json:"maskSensitive"`        // 命中敏感规则时默认打码显示
-	MaskRules     []string `json:"maskRules"`            // 启用的敏感规则 ID
+	MaxItems       int      `json:"maxItems"`
+	MaxDays        int      `json:"maxDays"`
+	Images         bool     `json:"images"`
+	IgnoreApps     []string `json:"ignoreApps"`           // 这些应用复制的内容不记录
+	Paused         bool     `json:"paused,omitempty"`     // 手动暂停记录
+	MaskSensitive  bool     `json:"maskSensitive"`        // 命中敏感规则时默认打码显示
+	MaskRules      []string `json:"maskRules"`            // 启用的敏感规则 ID
+	WindowMode     string   `json:"windowMode,omitempty"` // panel（默认，主窗口）| drawer-right | drawer-left | caret
+	ClickAction    string   `json:"clickAction,omitempty"` // double（默认，单击选中双击粘贴）| single（单击直接粘贴）
+	HideAfterPaste bool     `json:"hideAfterPaste"`       // 粘贴后自动隐藏（默认 true）
 }
 
 // DefaultMaskRules 返回默认启用的全部敏感内容识别规则。
@@ -464,7 +467,7 @@ func DefaultConfig() *Config {
 		Modules:         DefaultModules(),
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
-		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules()},
+		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules(), WindowMode: "panel", ClickAction: "double", HideAfterPaste: true},
 		Files:           FilesConfig{Roots: []string{"~/Desktop", "~/Documents", "~/Downloads"}, FindPreview: true, FindMeta: true, FindScope: "home"},
 		Interpreters:    map[string]string{},
 		URIAllowlist:    []string{},
@@ -570,6 +573,16 @@ func (c *Config) Normalize() {
 	}
 	if c.Clipboard.MaskRules == nil {
 		c.Clipboard.MaskRules = []string{}
+	}
+	switch c.Clipboard.WindowMode {
+	case "panel", "drawer-right", "drawer-left", "caret":
+	default:
+		c.Clipboard.WindowMode = "panel"
+	}
+	switch c.Clipboard.ClickAction {
+	case "double", "single":
+	default:
+		c.Clipboard.ClickAction = "double"
 	}
 	if c.Modules == nil {
 		c.Modules = map[string]Module{}
@@ -855,6 +868,9 @@ func ParseConfig(data []byte) (*Config, error) {
 	}
 	if _, has := raw.Clipboard["maskRules"]; !has {
 		c.Clipboard.MaskRules = DefaultMaskRules()
+	}
+	if _, has := raw.Clipboard["hideAfterPaste"]; !has {
+		c.Clipboard.HideAfterPaste = true
 	}
 	switch {
 	case raw.Web == nil:

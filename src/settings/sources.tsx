@@ -3,7 +3,7 @@ import { Catalog, Settings, type KeywordConflict, type ModuleInfo } from "../myg
 import { Icon } from "../shared/icons";
 import type { SectionProps } from "./app";
 import { EverythingPath } from "./pathcombo";
-import { Button, NumberInput, Row, Section, Slider, Text, Toggle } from "./ui";
+import { Button, NumberInput, Row, Section, Segmented, Slider, Text, Toggle } from "./ui";
 
 const weights = [
   { value: 0.5, label: "最低" },
@@ -200,6 +200,31 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
 
       <div id="source-panel-clipboard" class={focusTarget === "clipboard" ? "ct-focus-panel" : undefined}>
         <Section title="剪贴板历史" description="所有内容只保存在这台电脑上。带有「不要记录」标记的内容（密码管理器复制的密码）不会入库。">
+        <Row label="打开方式" description="贴边抽屉和光标附近以独立快捷浮窗唤出，不会顶掉主窗口里的翻译等页面">
+          <Segmented
+            value={c.windowMode || "panel"}
+            options={[
+              { value: "panel", label: "主窗口" },
+              { value: "drawer-right", label: "右侧贴边" },
+              { value: "drawer-left", label: "左侧贴边" },
+              { value: "caret", label: "光标附近" },
+            ]}
+            onChange={(v) => update((x) => (x.clipboard.windowMode = v))}
+          />
+        </Row>
+        <Row label="点击条目" description="控制鼠标单击剪贴板卡片时的行为">
+          <Segmented
+            value={c.clickAction || "double"}
+            options={[
+              { value: "double", label: "双击粘贴" },
+              { value: "single", label: "单击粘贴" },
+            ]}
+            onChange={(v) => update((x) => (x.clipboard.clickAction = v))}
+          />
+        </Row>
+        <Row label="粘贴后自动隐藏" description="关闭后贴边抽屉和光标浮窗在粘贴后保持显示，也可点右上角图钉临时钉住">
+          <Toggle label="粘贴后自动隐藏" checked={c.hideAfterPaste} onChange={(v) => update((x) => (x.clipboard.hideAfterPaste = v))} />
+        </Row>
         <Row label="最多保留">
           <span class="st-inline">
             <NumberInput value={c.maxItems} min={10} max={10000} onChange={(v) => update((x) => (x.clipboard.maxItems = v))} /> 条

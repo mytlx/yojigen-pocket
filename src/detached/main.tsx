@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { ChevronDown, Pin } from "lucide-preact";
-import { Launcher, Windows, events, type WindowInfo } from "../mygo";
+import { ChevronDown, Pin, X } from "lucide-preact";
+import { Clips, Launcher, Windows, events, type WindowInfo } from "../mygo";
 import "../shared/tokens.css";
 import "../shared/motion.css";
 import "../shared/controls.css";
@@ -37,6 +37,7 @@ const initial: ActiveView = {
   content: "",
 };
 const stealth = params.get("m") === "stealth";
+const isOverlay = params.get("m") === "overlay";
 document.title = initial.title ?? "Yojigen Pocket";
 
 /** 独立窗口：自己的标题栏（可拖动、置顶、切换窗口），下面是功能页。 */
@@ -51,6 +52,9 @@ function App() {
   const [menu, setMenu] = useState(false);
   const [top, setTop] = useState(false);
   const [version, setVersion] = useState(0); // 换了新输入时重新挂载功能页
+  const [overlayMode, setOverlayMode] = useState(params.get("om") || "drawer-right");
+  const [overlayPinned, setOverlayPinned] = useState(false);
+  const [overlaySeq, setOverlaySeq] = useState(1);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const featureChain = useRef<(() => void) | null>(null);
 
@@ -81,11 +85,15 @@ function App() {
       setPlatform(i.platform);
       applyAppearance(c, i);
       applyUserStyles(assets);
-      document.documentElement.dataset.window = stealth ? "stealth" : "detached";
+      document.documentElement.dataset.window = stealth ? "stealth" : isOverlay ? "overlay" : "detached";
     })();
-    void Windows.list().then(setWindows);
-    void Windows.current().then((w) => setMe(w.id));
-    void Windows.isTop().then(setTop);
+    if (isOverlay) {
+      void Clips.overlayPinned().then(setOverlayPinned);
+    } else {
+      void Windows.list().then(setWindows);
+      void Windows.current().then((w) => setMe(w.id));
+      void Windows.isTop().then(setTop);
+    }
     const offs = [
       events.configChanged.on((c) => void Launcher.info().then((i) => applyAppearance(c, i))),
       events.assetsChanged.on(applyUserStyles),
@@ -94,8 +102,25 @@ function App() {
         setView((v) => ({ ...v, input: f.input, args: f.args ?? v.args }));
         setVersion((n) => n + 1);
       }),
+      events.overlayShown.on((e) => {
+        if (!isOverlay) return;
+        setOverlayMode(e.mode || "drawer-right");
+        setOverlayPinned(e.pinned);
+        setOverlaySeq(e.seq);
+      }),
     ];
     return () => offs.forEach((off) => off());
+  }, []);
+
+  useEffect(() => {
+    if (!isOverlay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.key !== "Escape") return;
+      e.preventDefault();
+      void Clips.hideOverlay();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const showToast = (text: string, error = false) => {
@@ -105,7 +130,7 @@ function App() {
   };
 
   const ctx: FeatureCtx = {
-    detached: true,
+    detached: !isOverlay,
     stealth,
     platform,
     toast: showToast,
@@ -118,7 +143,10 @@ function App() {
       if (text.trim()) void Windows.chainText(text);
     },
     registerChain,
-    close: () => void Windows.control("close", 0),
+    close: () => {
+      if (isOverlay) void Clips.hideOverlay();
+      else void Windows.control("close", 0);
+    },
     detach: () => {},
     remember: () => {},
     openSettings: (section) => void Launcher.openSettings(section),
@@ -126,6 +154,56 @@ function App() {
 
   if (stealth) {
     return <FeatureHost view={view} ctx={ctx} fill key={version} />;
+  }
+
+  if (isOverlay) {
+    const enterClass = overlaySeq % 2 === 0 ? "is-enter-b" : "is-enter-a";
+    const overlayView: ActiveView = { ...view, args: { ...view.args, mode: "overlay" } };
+    const togglePin = () => {
+      const next = !overlayPinned;
+      setOverlayPinned(next);
+      void Clips.setOverlayPinned(next);
+    };
+    return (
+      <div class={`dt-overlay is-${overlayMode} ${enterClass}`}>
+        <header
+          class="dt-overlay-head"
+          style={overlayMode === "caret" ? ({ "--app-region": "drag" } as Record<string, string>) : undefined}
+        >
+          <div class="dt-overlay-title">
+            <Icon icon={view.icon} size={18} />
+            <span>{view.title}</span>
+          </div>
+          <span class="dt-spacer" />
+          <div class="dt-tools" style={{ "--app-region": "no-drag" } as Record<string, string>}>
+            <button
+              type="button"
+              class={`ui-btn is-small is-icon${overlayPinned ? " is-on" : ""}`}
+              title={overlayPinned ? "取消钉住（恢复失焦与粘贴后自动隐藏）" : "临时钉住（失焦与粘贴后保持显示）"}
+              onClick={togglePin}
+            >
+              <Pin size={14} />
+            </button>
+            <button
+              type="button"
+              class="ui-btn is-small is-icon"
+              title="关闭（Esc）"
+              onClick={() => void Clips.hideOverlay()}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </header>
+        <main class="dt-overlay-body">
+          <FeatureHost view={overlayView} ctx={ctx} fill />
+        </main>
+        {toast && (
+          <div class={`dt-toast${toast.error ? " is-error" : ""}`} key={toast.text}>
+            {toast.text}
+          </div>
+        )}
+      </div>
+    );
   }
 
   const others = windows.filter((w) => w.id !== me);

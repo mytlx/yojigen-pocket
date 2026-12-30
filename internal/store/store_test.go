@@ -552,3 +552,29 @@ func TestHomeSortConfigNormalization(t *testing.T) {
 		t.Fatalf("非法 homeSort 应规范化为 frecency，实际 %q", c3.HomeSort)
 	}
 }
+
+func TestClipboardOverlayConfigNormalize(t *testing.T) {
+	c1, err := ParseConfig([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c1.Clipboard.WindowMode != "panel" || c1.Clipboard.ClickAction != "double" || !c1.Clipboard.HideAfterPaste {
+		t.Fatalf("剪贴板浮窗默认值不对：%+v", c1.Clipboard)
+	}
+
+	c2, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"drawer-right","clickAction":"single","hideAfterPaste":false}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.Clipboard.WindowMode != "drawer-right" || c2.Clipboard.ClickAction != "single" || c2.Clipboard.HideAfterPaste {
+		t.Fatalf("显式配置应保留：%+v", c2.Clipboard)
+	}
+
+	c3, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"bad","clickAction":"bad"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c3.Clipboard.WindowMode != "panel" || c3.Clipboard.ClickAction != "double" || !c3.Clipboard.HideAfterPaste {
+		t.Fatalf("非法枚举应回退默认且缺失 hideAfterPaste 应为 true：%+v", c3.Clipboard)
+	}
+}
