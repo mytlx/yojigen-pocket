@@ -351,8 +351,12 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
     setFocusID(arg);
     setRecordID(arg);
     void Settings.hotkeys().then((r) => {
-      setRows(r ?? []);
-      if (!(r ?? []).some((x) => x.id === arg)) {
+      const listRows = r ?? [];
+      setRows(listRows);
+      if (listRows.some((x) => x.id === arg && x.kind === "auto")) {
+        setRecordID((cur) => (cur === arg ? "" : cur));
+      }
+      if (!listRows.some((x) => x.id === arg)) {
         void Settings.resolveCommands([arg]).then((t) => setPending((old) => (old.some((p) => p.id === arg) ? old : [...old, ...t])));
       }
     });
@@ -362,6 +366,12 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
     const t = setTimeout(() => list.current?.querySelector(`[data-id="${CSS.escape(focusID)}"]`)?.scrollIntoView({ block: "center" }), 60);
     return () => clearTimeout(t);
   }, [focusID, rows.length, pending.length]);
+  // 录完快捷键（或从别处跳转定位且无需录键）后短暂停留即自动淡出蓝色高亮框，避免一直挂在界面上。
+  useEffect(() => {
+    if (!focusID || recordID === focusID) return;
+    const t = setTimeout(() => setFocusID(""), 1200);
+    return () => clearTimeout(t);
+  }, [focusID, recordID]);
 
   useEffect(() => {
     if (!adding) return;
@@ -385,6 +395,7 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
       if (msg) flash(msg, true);
       else flash(accel ? "已保存" : "已去掉");
       if (!msg || !msg.includes("同一个快捷键")) setPending((old) => old.filter((p) => p.id !== id));
+      setRecordID((cur) => (cur === id ? "" : cur));
     } catch (e) {
       flash(e instanceof Error ? e.message : String(e), true);
     }
@@ -553,7 +564,7 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
       <Section
         title="直达快捷键"
         description="绑定全局快捷键，跳过搜索直接执行功能或命令"
-        actions={<Button primary={adding} onClick={() => setAdding(!adding)}>{adding ? "收起" : "添加"}</Button>}
+        actions={<Button primary={!adding} onClick={() => setAdding(!adding)}>{adding ? "收起" : "添加"}</Button>}
       >
         {adding && (
           <div class="st-add">

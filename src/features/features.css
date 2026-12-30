@@ -2369,6 +2369,12 @@
   height: 40px;
   padding: 0 8px 0 10px;
 }
+.sn-ov-bar.is-caret .fx-spacer {
+  min-width: 20px;
+}
+.sn-tabs.is-caret {
+  min-width: 0;
+}
 .sn-ov-top {
   display: flex;
   align-items: center;
@@ -2619,6 +2625,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.sn-sub-head button {
+  --app-region: no-drag;
 }
 .sn-sub-head strong {
   font-size: 13.5px;

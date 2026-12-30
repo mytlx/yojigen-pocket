@@ -449,7 +449,7 @@ export function SnippetsTool({ input, args, ctx }: FeatureProps) {
         void submitForm();
       }}
     >
-      <div class="sn-sub-head">
+      <div class="sn-sub-head" style={isCaret ? ({ "--app-region": "drag" } as Record<string, string>) : undefined}>
         <Btn small ghost icon title="返回列表（Esc）" onClick={() => setMode("list")}>
           <ArrowLeft size={14} />
         </Btn>
@@ -490,7 +490,7 @@ export function SnippetsTool({ input, args, ctx }: FeatureProps) {
   // --- 原地新建 / 编辑 ---
   const renderEditView = () => (
     <div class="sn-subview">
-      <div class="sn-sub-head">
+      <div class="sn-sub-head" style={isCaret ? ({ "--app-region": "drag" } as Record<string, string>) : undefined}>
         <Btn small ghost icon title="返回列表（Esc）" onClick={() => setMode("list")}>
           <ArrowLeft size={14} />
         </Btn>
@@ -582,36 +582,39 @@ export function SnippetsTool({ input, args, ctx }: FeatureProps) {
     if (isCaret) {
       return (
         <div class="sn-ov-bar is-caret" style={{ "--app-region": "drag" } as Record<string, string>}>
-          <label
-            class={`sn-ov-search-wrap${caretSearching ? " is-active" : ""}`}
-            style={{ "--app-region": caretSearching ? "no-drag" : "drag" } as Record<string, string>}
-          >
-            {caretSearching ? (
-              <>
-                <Search size={13} />
-                {searchInput}
-                <button
-                  type="button"
-                  class="sn-ov-btn"
-                  title="清空搜索"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setQuery("");
-                    setSearchOpen(false);
-                  }}
-                >
-                  <X size={12} />
-                </button>
-              </>
-            ) : groups.length > 0 ? (
-              renderGroupTabs("sn-tabs is-caret")
-            ) : (
-              <span class="sn-ov-title">
-                <TextQuote size={13} />
-                文本片段
-              </span>
-            )}
-          </label>
+          {caretSearching ? (
+            <label
+              class="sn-ov-search-wrap is-active"
+              style={{ "--app-region": "no-drag" } as Record<string, string>}
+            >
+              <Search size={13} />
+              {searchInput}
+              <button
+                type="button"
+                class="sn-ov-btn"
+                title="清空搜索"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setQuery("");
+                  setSearchOpen(false);
+                }}
+              >
+                <X size={12} />
+              </button>
+            </label>
+          ) : (
+            <>
+              {groups.length > 0 ? (
+                renderGroupTabs("sn-tabs is-caret")
+              ) : (
+                <span class="sn-ov-title">
+                  <TextQuote size={13} />
+                  文本片段
+                </span>
+              )}
+              <span class="fx-spacer" />
+            </>
+          )}
           <div class="sn-ov-actions" style={{ "--app-region": "no-drag" } as Record<string, string>}>
             {!caretSearching && (
               <button
