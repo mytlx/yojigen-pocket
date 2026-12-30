@@ -78,6 +78,19 @@ func TestAccelKeyCanonical(t *testing.T) {
 	}
 }
 
+func TestFeatureSkipsDefaultSelection(t *testing.T) {
+	for _, f := range []string{"clipboard", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random"} {
+		if !featureSkipsDefaultSelection(f) {
+			t.Errorf("%q 应默认跳过划词模拟复制", f)
+		}
+	}
+	for _, f := range []string{"translate", "json", "text", "calc", "codec", "hash", "regex", "jwt", "color", "urlparse", "timestamp", "find"} {
+		if featureSkipsDefaultSelection(f) {
+			t.Errorf("%q 不应默认跳过划词读取", f)
+		}
+	}
+}
+
 func TestItemOffCascadesAndProtectsSelf(t *testing.T) {
 	dir := t.TempDir()
 	plugDir := filepath.Join(dir, "demo")

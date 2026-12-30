@@ -1405,6 +1405,16 @@ func resolveHotkeyInput(mode string, readSelection, readClipboard func() string)
 	}
 }
 
+// featureSkipsDefaultSelection 报告某功能页在用户未显式配置热键带入方式时，是否应跳过默认划词读取/模拟复制。
+// 剪贴板历史本身不应反向模拟 Ctrl+C 碰剪贴板；其余不接收文本 input 的功能也没必要触发等待和模拟复制。
+func featureSkipsDefaultSelection(feature string) bool {
+	switch feature {
+	case "clipboard", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random":
+		return true
+	}
+	return false
+}
+
 func (a *App) runByHotkey(id string) {
 	go func() {
 		cfg := a.config.Get()
@@ -1434,7 +1444,8 @@ func (a *App) runByHotkey(id string) {
 		// 功能页和脚本：按该快捷键的带入设置读取选中的文字或剪贴板文字。
 		// 功能页直接填进输入框；脚本可以用 {selection} 和 POCKET_SELECTION 拿到。
 		captured := ""
-		if ok && ((isView && it.Actions[0].View.Type == "feature") || it.Source == "scripts") {
+		skipDefaultSel := isView && it.Actions[0].View.Type == "feature" && inputMode == "" && featureSkipsDefaultSelection(it.Actions[0].View.Feature)
+		if ok && !skipDefaultSel && ((isView && it.Actions[0].View.Type == "feature") || it.Source == "scripts") {
 			// 带入的内容可能来自剪贴板；上下文里的“选中文字”只记真正选中的，
 			// 免得脚本的 {selection} / POCKET_SELECTION 拿到的其实是剪贴板。
 			selected := ""
