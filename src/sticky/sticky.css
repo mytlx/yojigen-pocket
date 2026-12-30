@@ -8,17 +8,16 @@ body,
 }
 
 .sk-root {
-  --sk-bg: #fff9db;
-  --sk-accent: #f5ce42;
+  --sk-bg: #fff7d1;
+  --sk-header-bg: #f7ebba;
   --sk-ink: #1c1f26;
   --sk-muted: rgba(28, 31, 38, 0.56);
-  --sk-line: rgba(180, 140, 16, 0.22);
+  --sk-line: rgba(180, 145, 24, 0.16);
   --sk-hover: rgba(28, 31, 38, 0.08);
   position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding-top: 4px;
   box-sizing: border-box;
   border-radius: 10px;
   overflow: hidden;
@@ -27,21 +26,10 @@ body,
   box-shadow: inset 0 0 0 1px var(--sk-line);
   transition: background-color 140ms ease, color 140ms ease;
 }
-.sk-root::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--sk-accent);
-  z-index: 2;
-  pointer-events: none;
-}
 
 .sk-root.is-glass {
   --sk-bg: rgba(var(--surface-rgb), max(var(--tint), 0.78));
-  --sk-accent: var(--accent);
+  --sk-header-bg: rgba(var(--surface-rgb), 0.45);
   --sk-ink: var(--text);
   --sk-muted: var(--text-2);
   --sk-line: var(--line-strong);
@@ -65,24 +53,31 @@ body,
   user-select: none !important;
 }
 
-/* --- 顶栏（一体纸面，可拖动，双击卷帘收起） --- */
+/* --- 顶栏（静息纯纸面，悬停或编辑时浮现柔和同色系底色） --- */
 .sk-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
+  height: 36px;
   padding: 0 6px;
   background: transparent;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+  transition: background-color 140ms ease;
+}
+.sk-root:hover .sk-head,
+.sk-root.is-editing .sk-head,
+.sk-root.is-palette-open .sk-head,
+.sk-root.is-collapsed .sk-head {
+  background: var(--sk-header-bg);
 }
 
 .sk-title {
   flex: 1;
   min-width: 0;
-  padding-left: 4px;
+  padding-left: 5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -93,7 +88,7 @@ body,
 
 .sk-spacer {
   flex: 1;
-  min-width: 12px;
+  min-width: 10px;
 }
 
 .sk-actions {
@@ -111,7 +106,7 @@ body,
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--sk-muted);
   opacity: 0;
@@ -119,6 +114,7 @@ body,
   transition: opacity 140ms ease, background-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
 }
 .sk-root:hover .sk-btn,
+.sk-root.is-editing .sk-btn,
 .sk-root.is-collapsed .sk-btn,
 .sk-root.is-palette-open .sk-btn {
   opacity: 1;
@@ -142,15 +138,15 @@ body,
   color: #c92a2a;
 }
 
-/* --- 配色条（6 种预设 + 自定义取色器） --- */
+/* --- 配色条（5 种纸色 + 毛玻璃 + 自定义取色器） --- */
 .sk-palette {
   flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 10px 8px;
+  padding: 6px 10px 7px;
   border-bottom: 0.5px solid var(--sk-line);
-  background: transparent;
+  background: var(--sk-header-bg);
 }
 
 .sk-swatch {
@@ -164,7 +160,7 @@ body,
   padding: 0;
   border: 0;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
   color: #1c1f26;
   cursor: pointer;
   transition: transform 100ms ease, box-shadow 100ms ease;
@@ -173,7 +169,7 @@ body,
   transform: scale(1.12);
 }
 .sk-swatch.is-on {
-  box-shadow: 0 0 0 2px var(--sk-ink), inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 0 0 2px var(--sk-ink), inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 .sk-swatch.is-glass {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(140, 175, 255, 0.65));
@@ -208,7 +204,7 @@ body,
   user-select: none;
 }
 
-/* --- 正文（编辑态 / 锁定只读态） --- */
+/* --- 正文（编辑态 textarea / Markdown 视图） --- */
 .sk-body {
   flex: 1;
   min-height: 0;
@@ -220,14 +216,14 @@ body,
   flex: 1;
   min-height: 0;
   width: 100%;
-  padding: 4px 13px 12px;
+  padding: 10px 13px 10px;
   border: 0;
   outline: 0;
   resize: none;
   background: transparent;
   color: var(--sk-ink);
   font-family: var(--font-ui);
-  line-height: 1.55;
+  line-height: 1.6;
   box-sizing: border-box;
   overflow-y: auto;
 }
@@ -235,21 +231,69 @@ body,
   color: var(--sk-muted);
 }
 
-.sk-locked-view {
+.sk-view {
   flex: 1;
   min-height: 0;
-  padding: 4px 13px 12px;
+  padding: 10px 13px 10px;
   overflow-y: auto;
-  line-height: 1.55;
-  white-space: pre-wrap;
+  line-height: 1.6;
   overflow-wrap: anywhere;
+  cursor: text;
+}
+.sk-view.is-locked {
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
 }
 
+.sk-md {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .sk-line {
-  min-height: 1.35em;
+  min-height: 1.25em;
+  white-space: pre-wrap;
+}
+.sk-h {
+  font-weight: 650;
+  line-height: 1.35;
+  margin-top: 2px;
+}
+.sk-h1 { font-size: 1.32em; }
+.sk-h2 { font-size: 1.16em; }
+.sk-h3 { font-size: 1.05em; }
+.sk-code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--sk-hover);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.sk-quote {
+  padding-left: 8px;
+  border-left: 2.5px solid var(--sk-line);
+  color: var(--sk-muted);
+}
+.sk-hr {
+  border: 0;
+  border-top: 1px solid var(--sk-line);
+  margin: 6px 0;
+}
+.sk-list-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sk-bullet {
+  flex: none;
+  color: var(--sk-muted);
+  line-height: 1.6;
+}
+.sk-ol-num {
+  flex: none;
+  color: var(--sk-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .sk-check-line {
@@ -264,7 +308,7 @@ body,
   justify-content: center;
   width: 15px;
   height: 15px;
-  margin-top: 0.25em;
+  margin-top: 0.28em;
   padding: 0;
   border: 1.3px solid var(--sk-muted);
   border-radius: 4px;
@@ -277,14 +321,63 @@ body,
   background: var(--sk-ink);
   color: var(--sk-bg);
 }
-.sk-check-line.is-done span {
-  opacity: 0.55;
+.sk-check-line.is-done .sk-check-text {
+  opacity: 0.52;
   text-decoration: line-through;
 }
 
 .sk-empty {
   color: var(--sk-muted);
   font-style: italic;
+}
+
+/* --- 底部快捷栏（粗体 / 斜体 / 删除线 / 列表 / 待办 / 字号） --- */
+.sk-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 8px;
+  border-top: 0.5px solid transparent;
+  opacity: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 140ms ease, border-color 140ms ease;
+}
+.sk-root:hover .sk-foot,
+.sk-root.is-editing .sk-foot,
+.sk-root.is-palette-open .sk-foot {
+  opacity: 1;
+  border-top-color: var(--sk-line);
+}
+
+.sk-fmt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sk-muted);
+  font: inherit;
+  cursor: default;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.sk-fmt-btn:hover:not(:disabled) {
+  background: var(--sk-hover);
+  color: var(--sk-ink);
+}
+.sk-fmt-btn:disabled {
+  opacity: 0.35;
+}
+.sk-font-btn {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 /* --- 居中瞬态 HUD（透明度 / 字号） --- */
@@ -348,13 +441,12 @@ body,
 .sk-edge.is-w, .sk-edge.is-nw, .sk-edge.is-sw { left: 0; }
 .sk-edge.is-e, .sk-edge.is-ne, .sk-edge.is-se { right: 0; }
 
-/* 柔和滚动条 */
 .sk-editor::-webkit-scrollbar,
-.sk-locked-view::-webkit-scrollbar {
+.sk-view::-webkit-scrollbar {
   width: 6px;
 }
 .sk-editor::-webkit-scrollbar-thumb,
-.sk-locked-view::-webkit-scrollbar-thumb {
+.sk-view::-webkit-scrollbar-thumb {
   background: var(--sk-line);
   border-radius: 6px;
 }

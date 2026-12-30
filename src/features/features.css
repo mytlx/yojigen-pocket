@@ -2730,17 +2730,15 @@
   gap: 10px;
 }
 .skm-card {
-  --skm-bg: #fff9db;
-  --skm-accent: #f5ce42;
+  --skm-bg: #fff7d1;
   --skm-ink: #1c1f26;
   --skm-muted: rgba(28, 31, 38, 0.56);
-  --skm-line: rgba(180, 140, 16, 0.22);
-  position: relative;
+  --skm-line: rgba(180, 145, 24, 0.16);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-height: 124px;
-  padding: 14px 12px 9px;
+  min-height: 120px;
+  padding: 11px 12px 9px;
   border-radius: 12px;
   overflow: hidden;
   background: var(--skm-bg);
@@ -2749,19 +2747,8 @@
   cursor: default;
   transition: transform 110ms ease, box-shadow 120ms ease;
 }
-.skm-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--skm-accent);
-  pointer-events: none;
-}
 .skm-card.is-glass {
   --skm-bg: var(--card);
-  --skm-accent: var(--accent);
   --skm-ink: var(--text);
   --skm-muted: var(--text-2);
   --skm-line: var(--line-strong);

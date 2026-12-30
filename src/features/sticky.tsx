@@ -114,7 +114,6 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
                 ? undefined
                 : ({
                     "--skm-bg": t.bg,
-                    "--skm-accent": t.accent,
                     "--skm-ink": t.ink,
                     "--skm-muted": t.muted,
                     "--skm-line": t.line,

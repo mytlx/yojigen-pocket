@@ -2,24 +2,24 @@ export interface StickyColorPreset {
   id: string;
   label: string;
   bg: string;
-  accent: string;
+  headerBg: string;
   line: string;
   dot: string;
 }
 
 export const STICKY_PRESETS: StickyColorPreset[] = [
-  { id: "yellow", label: "暖黄", bg: "#fff9db", accent: "#f5ce42", line: "rgba(180, 140, 16, 0.22)", dot: "#f5ce42" },
-  { id: "green", label: "薄荷", bg: "#eefbef", accent: "#65cc75", line: "rgba(42, 138, 60, 0.2)", dot: "#65cc75" },
-  { id: "blue", label: "晴蓝", bg: "#edf6ff", accent: "#64b5f6", line: "rgba(38, 118, 198, 0.2)", dot: "#64b5f6" },
-  { id: "pink", label: "樱粉", bg: "#fff0f6", accent: "#f28bb8", line: "rgba(196, 56, 114, 0.2)", dot: "#f28bb8" },
-  { id: "purple", label: "淡紫", bg: "#f6f0ff", accent: "#b38cf5", line: "rgba(120, 68, 196, 0.2)", dot: "#b38cf5" },
-  { id: "glass", label: "毛玻璃", bg: "glass", accent: "var(--accent)", line: "", dot: "var(--accent)" },
+  { id: "yellow", label: "暖黄", bg: "#fff7d1", headerBg: "#f7ebba", line: "rgba(180, 145, 24, 0.16)", dot: "#f5d76e" },
+  { id: "green", label: "薄荷", bg: "#e4f9e0", headerBg: "#d2f1cc", line: "rgba(42, 138, 60, 0.16)", dot: "#7dd872" },
+  { id: "blue", label: "晴蓝", bg: "#e4f2ff", headerBg: "#d3e9ff", line: "rgba(38, 118, 198, 0.16)", dot: "#78bdf8" },
+  { id: "pink", label: "樱粉", bg: "#ffe8f1", headerBg: "#ffd6e6", line: "rgba(196, 56, 114, 0.16)", dot: "#f69ac1" },
+  { id: "purple", label: "淡紫", bg: "#f1e8ff", headerBg: "#e4d5ff", line: "rgba(120, 68, 196, 0.16)", dot: "#bfa0f9" },
+  { id: "glass", label: "毛玻璃", bg: "glass", headerBg: "", line: "", dot: "var(--accent)" },
 ];
 
 export interface StickyTheme {
   isGlass: boolean;
   bg: string;
-  accent: string;
+  headerBg: string;
   ink: string;
   muted: string;
   line: string;
@@ -34,20 +34,20 @@ function isHexColor(s: string): boolean {
   return /^#[0-9a-f]{6}$/i.test(s);
 }
 
-/** 解析便利贴底色（预设、毛玻璃或自定义 #RRGGBB）并自动计算顶部强调色条与高对比度文字色。 */
+/** 解析便利贴底色（预设、毛玻璃或自定义 #RRGGBB）并自动计算柔和悬停顶栏色与高对比度文字色。 */
 export function resolveStickyTheme(color?: string): StickyTheme {
   const c = (color || "yellow").trim().toLowerCase();
   if (c === "glass") {
     return {
       isGlass: true,
       bg: "",
-      accent: "var(--accent)",
+      headerBg: "",
       ink: "",
       muted: "",
       line: "",
       hover: "",
       dot: "var(--accent)",
-      hex: "#fff9db",
+      hex: "#fff7d1",
     };
   }
   const preset = presetMap.get(c);
@@ -55,7 +55,7 @@ export function resolveStickyTheme(color?: string): StickyTheme {
     return {
       isGlass: false,
       bg: preset.bg,
-      accent: preset.accent,
+      headerBg: preset.headerBg,
       ink: "#1c1f26",
       muted: "rgba(28, 31, 38, 0.56)",
       line: preset.line,
@@ -64,7 +64,7 @@ export function resolveStickyTheme(color?: string): StickyTheme {
       hex: preset.bg,
     };
   }
-  const hex = isHexColor(c) ? c : "#fff9db";
+  const hex = isHexColor(c) ? c : "#fff7d1";
   const r = parseInt(hex.slice(1, 3), 16);
   const g = parseInt(hex.slice(3, 5), 16);
   const b = parseInt(hex.slice(5, 7), 16);
@@ -73,10 +73,10 @@ export function resolveStickyTheme(color?: string): StickyTheme {
   return {
     isGlass: false,
     bg: hex,
-    accent: `color-mix(in srgb, ${hex} 76%, ${light ? "#000" : "#fff"})`,
+    headerBg: `color-mix(in srgb, ${hex} 93%, ${light ? "#000" : "#fff"})`,
     ink: light ? "#1c1f26" : "#f4f6fa",
     muted: light ? "rgba(28, 31, 38, 0.56)" : "rgba(244, 246, 250, 0.64)",
-    line: `color-mix(in srgb, ${hex} 80%, ${light ? "#000" : "#fff"})`,
+    line: `color-mix(in srgb, ${hex} 86%, ${light ? "#000" : "#fff"})`,
     hover: light ? "rgba(28, 31, 38, 0.08)" : "rgba(255, 255, 255, 0.11)",
     dot: hex,
     hex,
@@ -88,6 +88,7 @@ export function firstLineTitle(text: string): string {
   for (const raw of text.split("\n")) {
     const s = raw
       .trim()
+      .replace(/^#{1,3}\s+/, "")
       .replace(/^-\s*\[[ xX]\]\s*/, "")
       .trim();
     if (s) return s.length > 40 ? `${s.slice(0, 40)}…` : s;
@@ -101,7 +102,7 @@ export function bodyExcerpt(text: string): string {
   let skipped = false;
   const rest: string[] = [];
   for (const raw of lines) {
-    const cleaned = raw.trim().replace(/^-\s*\[[ xX]\]\s*/, "").trim();
+    const cleaned = raw.trim().replace(/^#{1,3}\s+/, "").replace(/^-\s*\[[ xX]\]\s*/, "").trim();
     if (!skipped) {
       if (cleaned) skipped = true;
       continue;

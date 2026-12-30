@@ -1,19 +1,24 @@
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
+  Bold,
   Check,
-  ChevronDown,
-  ChevronUp,
+  Italic,
+  List,
+  ListTodo,
   Lock,
+  LockOpen,
   MoreHorizontal,
   Palette,
   Plus,
+  Strikethrough,
   X,
 } from "lucide-preact";
 import { Launcher, Sticky, events, type MenuEntry, type Note } from "../mygo";
 import { applyAppearance } from "../shared/theme";
 import { reportPageErrors } from "../shared/errors";
 import { STICKY_PRESETS, firstLineTitle, resolveStickyTheme } from "./colors";
+import { StickyMarkdown } from "./markdown";
 import "../shared/tokens.css";
 import "./sticky.css";
 
@@ -27,6 +32,7 @@ function App() {
   const [note, setNote] = useState<Note | null>(null);
   const [text, setText] = useState("");
   const [color, setColor] = useState("yellow");
+  const [editing, setEditing] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [hud, setHud] = useState("");
   const [resizing, setResizing] = useState(false);
@@ -63,6 +69,7 @@ function App() {
       setNote(n);
       setText(n.text);
       setColor(n.color);
+      setEditing(n.text.trim() === "" && !n.locked && !n.collapsed);
     });
     const offUpd = events.stickyUpdated.on((n) => {
       setNote(n);
@@ -80,6 +87,19 @@ function App() {
       window.removeEventListener("beforeunload", flushNow);
     };
   }, []);
+
+  useEffect(() => {
+    if (editing && !note?.locked && !note?.collapsed) {
+      requestAnimationFrame(() => {
+        const el = editorRef.current;
+        if (el) {
+          el.focus();
+          const len = el.value.length;
+          el.setSelectionRange(len, len);
+        }
+      });
+    }
+  }, [editing, note?.locked, note?.collapsed]);
 
   const scheduleSaveText = (next: string) => {
     setText(next);
@@ -108,13 +128,19 @@ function App() {
   const toggleCollapse = () => {
     if (!note) return;
     setPaletteOpen(false);
+    if (!note.collapsed) {
+      flushText();
+      setEditing(false);
+    }
     void Sticky.setCollapsed(!note.collapsed).then((n) => setNote(n));
   };
 
   const toggleLocked = () => {
     if (!note) return;
     flushText();
-    void Sticky.setLocked(!note.locked).then((n) => setNote(n));
+    const nextLocked = !note.locked;
+    if (nextLocked) setEditing(false);
+    void Sticky.setLocked(nextLocked).then((n) => setNote(n));
   };
 
   const toggleClickThrough = () => {
@@ -156,19 +182,76 @@ function App() {
     scheduleSaveText(lines.join("\n"));
   };
 
-  const toggleChecklistAtCursor = () => {
-    const el = editorRef.current;
-    if (!el) return;
-    const pos = el.selectionStart ?? 0;
-    const start = text.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
-    const endIdx = text.indexOf("\n", pos);
-    const end = endIdx === -1 ? text.length : endIdx;
-    const line = text.slice(start, end);
-    const nextLine = CHECK_RE.test(line) ? line.replace(CHECK_RE, "$4") : `- [ ] ${line}`;
-    const next = text.slice(0, start) + nextLine + text.slice(end);
-    scheduleSaveText(next);
-    const shift = nextLine.length - line.length;
-    requestAnimationFrame(() => el.setSelectionRange(Math.max(start, pos + shift), Math.max(start, pos + shift)));
+  // --- Markdown 快捷格式工具 ---
+  const ensureEditingThen = (fn: (el: HTMLTextAreaElement) => void) => {
+    if (note?.locked || note?.collapsed) return;
+    if (!editing || !editorRef.current) {
+      setEditing(true);
+      requestAnimationFrame(() => {
+        const el = editorRef.current;
+        if (el) {
+          el.focus();
+          fn(el);
+        }
+      });
+      return;
+    }
+    fn(editorRef.current);
+  };
+
+  const wrapSelection = (marker: string, placeholder: string) => {
+    ensureEditingThen((el) => {
+      const start = el.selectionStart ?? textRef.current.length;
+      const end = el.selectionEnd ?? start;
+      const cur = textRef.current;
+      const sel = cur.slice(start, end);
+      if (
+        sel.length >= marker.length * 2 &&
+        sel.startsWith(marker) &&
+        sel.endsWith(marker)
+      ) {
+        const unwrapped = sel.slice(marker.length, sel.length - marker.length);
+        const next = cur.slice(0, start) + unwrapped + cur.slice(end);
+        scheduleSaveText(next);
+        requestAnimationFrame(() => {
+          el.focus();
+          el.setSelectionRange(start, start + unwrapped.length);
+        });
+        return;
+      }
+      const inner = sel || placeholder;
+      const next = cur.slice(0, start) + marker + inner + marker + cur.slice(end);
+      scheduleSaveText(next);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(start + marker.length, start + marker.length + inner.length);
+      });
+    });
+  };
+
+  const toggleLinePrefix = (prefix: string, matchRe: RegExp) => {
+    ensureEditingThen((el) => {
+      const cur = textRef.current;
+      const pos = el.selectionStart ?? cur.length;
+      const endPos = el.selectionEnd ?? pos;
+      const blockStart = cur.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+      const nextNL = cur.indexOf("\n", endPos);
+      const blockEnd = nextNL === -1 ? cur.length : nextNL;
+      const block = cur.slice(blockStart, blockEnd);
+      const lines = block.split("\n");
+      const allHave = lines.every((l) => matchRe.test(l));
+      const updated = lines.map((l) => {
+        if (allHave) return l.replace(matchRe, "");
+        return matchRe.test(l) ? l : prefix + l.replace(/^(\s*-\s*\[[ xX]\]\s*|\s*[-*]\s+)/, "");
+      });
+      const replacement = updated.join("\n");
+      const next = cur.slice(0, blockStart) + replacement + cur.slice(blockEnd);
+      scheduleSaveText(next);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(blockStart, blockStart + replacement.length);
+      });
+    });
   };
 
   const openMenu = async (x: number, y: number) => {
@@ -177,7 +260,6 @@ function App() {
     type Item = { entry: MenuEntry; run: () => void };
     const mark = (on: boolean | undefined, label: string) => (on ? `✓ ${label}` : label);
     const items: Item[] = [
-      { entry: { label: note.collapsed ? "展开便利贴" : "卷帘收起" }, run: toggleCollapse },
       { entry: { label: mark(note.locked, "锁定只读（防误触）") }, run: toggleLocked },
       { entry: { label: mark(note.clickThrough, "鼠标穿透（托盘可解除）") }, run: toggleClickThrough },
       {
@@ -193,10 +275,8 @@ function App() {
           ]
         : []),
       { entry: { label: "" }, run: () => {} },
+      { entry: { label: note.collapsed ? "展开便利贴" : "卷帘收起" }, run: toggleCollapse },
       { entry: { label: "复制全文" }, run: () => void Launcher.copyText(textRef.current).then(() => flashHud("已复制")) },
-      { entry: { label: "增大字号" }, run: () => adjustFontSize(note.fontSize + 1) },
-      { entry: { label: "减小字号" }, run: () => adjustFontSize(note.fontSize - 1) },
-      { entry: { label: "重置字号" }, run: () => adjustFontSize(14) },
       { entry: { label: mark(note.opacity >= 0.98, "透明度 100%") }, run: () => adjustOpacity(1.0) },
       { entry: { label: mark(Math.abs(note.opacity - 0.85) < 0.03, "透明度 85%") }, run: () => adjustOpacity(0.85) },
       { entry: { label: mark(Math.abs(note.opacity - 0.7) < 0.03, "透明度 70%") }, run: () => adjustOpacity(0.7) },
@@ -291,7 +371,7 @@ function App() {
     ? undefined
     : ({
         "--sk-bg": theme.bg,
-        "--sk-accent": theme.accent,
+        "--sk-header-bg": theme.headerBg,
         "--sk-ink": theme.ink,
         "--sk-muted": theme.muted,
         "--sk-line": theme.line,
@@ -300,10 +380,11 @@ function App() {
 
   const edges = note.collapsed ? collapsedEdges : allEdges;
   const isPreset = STICKY_PRESETS.some((p) => p.id === color);
+  const showEditor = editing && !note.locked;
 
   return (
     <div
-      class={`sk-root${theme.isGlass ? " is-glass" : ""}${note.collapsed ? " is-collapsed" : ""}${note.locked ? " is-locked" : ""}${paletteOpen ? " is-palette-open" : ""}${resizing ? " is-resizing" : ""}`}
+      class={`sk-root${theme.isGlass ? " is-glass" : ""}${note.collapsed ? " is-collapsed" : ""}${note.locked ? " is-locked" : ""}${showEditor ? " is-editing" : ""}${paletteOpen ? " is-palette-open" : ""}${resizing ? " is-resizing" : ""}`}
       style={rootStyle}
       onWheel={onWheel}
       onContextMenu={(e) => {
@@ -326,21 +407,11 @@ function App() {
           <span class="sk-title">{firstLineTitle(text)}</span>
         ) : (
           <button type="button" class="sk-btn" title="新建便利贴" onClick={() => void Sticky.create("", color)}>
-            <Plus size={14} />
+            <Plus size={15} />
           </button>
         )}
         {!note.collapsed && <span class="sk-spacer" />}
         <div class="sk-actions">
-          {!note.collapsed && note.locked && (
-            <button
-              type="button"
-              class="sk-btn is-locked"
-              title="已锁定只读（点击解锁）"
-              onClick={toggleLocked}
-            >
-              <Lock size={12} strokeWidth={2.3} />
-            </button>
-          )}
           {!note.collapsed && (
             <button
               type="button"
@@ -351,14 +422,16 @@ function App() {
               <Palette size={13} />
             </button>
           )}
-          <button
-            type="button"
-            class="sk-btn"
-            title={note.collapsed ? "展开" : "卷帘收起"}
-            onClick={toggleCollapse}
-          >
-            {note.collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-          </button>
+          {!note.collapsed && (
+            <button
+              type="button"
+              class={`sk-btn${note.locked ? " is-locked" : ""}`}
+              title={note.locked ? "已锁定只读（点击解锁编辑）" : "锁定只读（防误触）"}
+              onClick={toggleLocked}
+            >
+              {note.locked ? <Lock size={12} strokeWidth={2.3} /> : <LockOpen size={12} />}
+            </button>
+          )}
           <button
             type="button"
             class="sk-btn"
@@ -368,7 +441,7 @@ function App() {
               void openMenu(r.left, r.bottom + 2);
             }}
           >
-            <MoreHorizontal size={13} />
+            <MoreHorizontal size={14} />
           </button>
           <button
             type="button"
@@ -379,7 +452,7 @@ function App() {
               void Sticky.archive();
             }}
           >
-            <X size={13} />
+            <X size={14} />
           </button>
         </div>
       </header>
@@ -419,55 +492,18 @@ function App() {
 
       {!note.collapsed && (
         <div class="sk-body" onMouseDown={() => paletteOpen && setPaletteOpen(false)}>
-          {note.locked ? (
-            <div
-              class="sk-locked-view"
-              style={{ fontSize: `${note.fontSize}px` }}
-              onPointerDown={onDragPointerDown}
-              onPointerMove={onDragPointerMove}
-              onPointerUp={onDragPointerUp}
-              onPointerCancel={onDragPointerUp}
-            >
-              {text.trim() === "" ? (
-                <span class="sk-empty">已锁定（右键可解锁编辑）</span>
-              ) : (
-                text.split("\n").map((line, i) => {
-                  const m = CHECK_RE.exec(line);
-                  if (!m) {
-                    return (
-                      <div class="sk-line" key={i}>
-                        {line || "\u00a0"}
-                      </div>
-                    );
-                  }
-                  const done = m[2] !== " ";
-                  return (
-                    <div class={`sk-check-line${done ? " is-done" : ""}`} key={i}>
-                      <button
-                        type="button"
-                        class="sk-check-box"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleChecklistLine(i);
-                        }}
-                      >
-                        {done && <Check size={10} strokeWidth={3} />}
-                      </button>
-                      <span>{m[4] || "\u00a0"}</span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          ) : (
+          {showEditor ? (
             <textarea
               ref={editorRef}
               class="sk-editor"
               style={{ fontSize: `${note.fontSize}px` }}
               value={text}
-              placeholder="随手记点什么…（Esc 退出编辑，不会关闭）"
+              placeholder="支持 Markdown（如 **加粗**、- [ ] 待办）…"
               onInput={(e) => scheduleSaveText((e.target as HTMLTextAreaElement).value)}
-              onBlur={flushText}
+              onBlur={() => {
+                flushText();
+                if (textRef.current.trim() !== "") setEditing(false);
+              }}
               onKeyDown={(e) => {
                 if (e.isComposing || e.keyCode === 229) return;
                 if (e.key === "Escape") {
@@ -476,14 +512,84 @@ function App() {
                   return;
                 }
                 const mod = navigator.platform.startsWith("Mac") ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-                if (mod && e.shiftKey && e.key.toLowerCase() === "l") {
+                if (!mod) return;
+                const k = e.key.toLowerCase();
+                if (k === "b") {
                   e.preventDefault();
-                  toggleChecklistAtCursor();
+                  wrapSelection("**", "加粗");
+                } else if (k === "i") {
+                  e.preventDefault();
+                  wrapSelection("*", "斜体");
+                } else if (e.shiftKey && k === "x") {
+                  e.preventDefault();
+                  wrapSelection("~~", "删除线");
+                } else if (e.shiftKey && k === "l") {
+                  e.preventDefault();
+                  toggleLinePrefix("- [ ] ", /^\s*-\s*\[[ xX]\]\s+/);
                 }
               }}
             />
+          ) : (
+            <div
+              class={`sk-view${note.locked ? " is-locked" : ""}`}
+              style={{ fontSize: `${note.fontSize}px` }}
+              onPointerDown={note.locked ? onDragPointerDown : undefined}
+              onPointerMove={note.locked ? onDragPointerMove : undefined}
+              onPointerUp={note.locked ? onDragPointerUp : undefined}
+              onPointerCancel={note.locked ? onDragPointerUp : undefined}
+              onClick={(e) => {
+                if (note.locked) return;
+                if ((e.target as HTMLElement).closest("button")) return;
+                setEditing(true);
+              }}
+            >
+              {text.trim() === "" ? (
+                <span class="sk-empty">{note.locked ? "已锁定（点右上角锁解锁编辑）" : "点击开始记录…"}</span>
+              ) : (
+                <StickyMarkdown text={text} onToggleCheck={toggleChecklistLine} />
+              )}
+            </div>
           )}
         </div>
+      )}
+
+      {!note.collapsed && !note.locked && (
+        <footer class="sk-foot" onMouseDown={(e) => e.preventDefault()}>
+          <button type="button" class="sk-fmt-btn" title="加粗（Ctrl/⌘+B）" onClick={() => wrapSelection("**", "加粗")}>
+            <Bold size={14} strokeWidth={2.2} />
+          </button>
+          <button type="button" class="sk-fmt-btn" title="斜体（Ctrl/⌘+I）" onClick={() => wrapSelection("*", "斜体")}>
+            <Italic size={14} />
+          </button>
+          <button type="button" class="sk-fmt-btn" title="删除线（Ctrl/⌘+Shift+X）" onClick={() => wrapSelection("~~", "删除线")}>
+            <Strikethrough size={14} />
+          </button>
+          <button type="button" class="sk-fmt-btn" title="无序列表" onClick={() => toggleLinePrefix("- ", /^\s*[-*]\s+/)}>
+            <List size={15} />
+          </button>
+          <button type="button" class="sk-fmt-btn" title="待办清单（Ctrl/⌘+Shift+L）" onClick={() => toggleLinePrefix("- [ ] ", /^\s*-\s*\[[ xX]\]\s+/)}>
+            <ListTodo size={15} />
+          </button>
+          <span class="sk-spacer" />
+          <button
+            type="button"
+            class="sk-fmt-btn sk-font-btn"
+            title="缩小字号"
+            disabled={note.fontSize <= 12}
+            onClick={() => adjustFontSize(note.fontSize - 1)}
+          >
+            A-
+          </button>
+          <button
+            type="button"
+            class="sk-fmt-btn sk-font-btn"
+            title="放大字号"
+            disabled={note.fontSize >= 22}
+            onClick={() => adjustFontSize(note.fontSize + 1)}
+          >
+            A+
+          </button>
+        </footer>
       )}
 
       {hud && <div class="sk-toast">{hud}</div>}
