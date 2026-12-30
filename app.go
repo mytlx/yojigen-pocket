@@ -127,12 +127,17 @@ type App struct {
 	pendingURL string
 	isReady    bool
 
-	blurPaused    atomic.Bool
-	overlayMu     sync.Mutex
-	overlayWin    *mygo.Window
-	overlayTarget overlayTarget
-	overlayPinned atomic.Bool
-	overlayPasting atomic.Bool
+	blurPaused          atomic.Bool
+	overlayMu           sync.Mutex
+	overlayWin          *mygo.Window
+	overlayKind         string // "drawer" | "caret"
+	overlayTarget       overlayTarget
+	overlayPinned       atomic.Bool
+	overlayPasting      atomic.Bool
+	overlayResizing     atomic.Bool
+	overlayResizeOrigin mygo.Rectangle
+	overlayResizeWA     mygo.Rectangle
+	overlayResizeMode   string
 	quitting      atomic.Bool
 	lastHidden    atomic.Int64
 	panelInTool   atomic.Bool

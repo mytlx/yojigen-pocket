@@ -259,6 +259,9 @@ export interface ClipboardConfig {
   windowMode?: string;
   clickAction?: string;
   hideAfterPaste: boolean;
+  drawerWidth?: number;
+  caretWidth?: number;
+  caretHeight?: number;
 }
 
 export interface CommandInfo {
@@ -1926,6 +1929,12 @@ export const Clips = {
   list: bind<[string, string, number, number], ClipView[]>("Clips.List", (query: string, kind: string, since: number, until: number) => [query, kind, since, until]),
   /** OverlayPinned 返回剪贴板快捷浮窗当前是否被图钉钉住。 */
   overlayPinned: bind<[], boolean>("Clips.OverlayPinned", () => []),
+  /** OverlayResizeEnd 结束拖拽调整；save 为 true 时将尺寸持久化到配置，否则恢复拖动前尺寸。 */
+  overlayResizeEnd: bind<[boolean], void>("Clips.OverlayResizeEnd", (save: boolean) => [save]),
+  /** OverlayResizeMove 按拖动的边缘（n/s/w/e 或角）更新剪贴板快捷浮窗的位置和大小。 */
+  overlayResizeMove: bind<[string, number, number], void>("Clips.OverlayResizeMove", (edge: string, dx: number, dy: number) => [edge, dx, dy]),
+  /** OverlayResizeStart 开始拖拽调整剪贴板快捷浮窗的大小。 */
+  overlayResizeStart: bind<[], void>("Clips.OverlayResizeStart", () => []),
   /**
    * Paste 把一条粘贴到之前的窗口：
    *   - 在主窗口里会先收起自己；

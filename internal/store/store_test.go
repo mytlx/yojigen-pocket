@@ -561,20 +561,37 @@ func TestClipboardOverlayConfigNormalize(t *testing.T) {
 	if c1.Clipboard.WindowMode != "panel" || c1.Clipboard.ClickAction != "double" || !c1.Clipboard.HideAfterPaste {
 		t.Fatalf("剪贴板浮窗默认值不对：%+v", c1.Clipboard)
 	}
+	if c1.Clipboard.DrawerWidth != 360 || c1.Clipboard.CaretWidth != 360 || c1.Clipboard.CaretHeight != 460 {
+		t.Fatalf("剪贴板浮窗默认尺寸不对：%+v", c1.Clipboard)
+	}
 
-	c2, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"drawer-right","clickAction":"single","hideAfterPaste":false}}`))
+	c2, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"drawer-right","clickAction":"single","hideAfterPaste":false,"drawerWidth":420,"caretWidth":500,"caretHeight":600}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c2.Clipboard.WindowMode != "drawer-right" || c2.Clipboard.ClickAction != "single" || c2.Clipboard.HideAfterPaste {
 		t.Fatalf("显式配置应保留：%+v", c2.Clipboard)
 	}
+	if c2.Clipboard.DrawerWidth != 420 || c2.Clipboard.CaretWidth != 500 || c2.Clipboard.CaretHeight != 600 {
+		t.Fatalf("显式尺寸应保留：%+v", c2.Clipboard)
+	}
 
-	c3, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"bad","clickAction":"bad"}}`))
+	c3, err := ParseConfig([]byte(`{"clipboard":{"windowMode":"bad","clickAction":"bad","drawerWidth":100,"caretWidth":9999,"caretHeight":50}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c3.Clipboard.WindowMode != "panel" || c3.Clipboard.ClickAction != "double" || !c3.Clipboard.HideAfterPaste {
 		t.Fatalf("非法枚举应回退默认且缺失 hideAfterPaste 应为 true：%+v", c3.Clipboard)
+	}
+	if c3.Clipboard.DrawerWidth != 280 || c3.Clipboard.CaretWidth != 720 || c3.Clipboard.CaretHeight != 300 {
+		t.Fatalf("越界尺寸应被夹紧：%+v", c3.Clipboard)
+	}
+
+	c4, err := ParseConfig([]byte(`{"clipboard":{"drawerWidth":999,"caretWidth":100,"caretHeight":2000}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c4.Clipboard.DrawerWidth != 640 || c4.Clipboard.CaretWidth != 280 || c4.Clipboard.CaretHeight != 900 {
+		t.Fatalf("另一端越界尺寸应被夹紧：%+v", c4.Clipboard)
 	}
 }

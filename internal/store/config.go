@@ -152,9 +152,12 @@ type ClipboardConfig struct {
 	Paused         bool     `json:"paused,omitempty"`     // 手动暂停记录
 	MaskSensitive  bool     `json:"maskSensitive"`        // 命中敏感规则时默认打码显示
 	MaskRules      []string `json:"maskRules"`            // 启用的敏感规则 ID
-	WindowMode     string   `json:"windowMode,omitempty"` // panel（默认，主窗口）| drawer-right | drawer-left | caret
+	WindowMode     string   `json:"windowMode,omitempty"`  // panel（默认，主窗口）| drawer-right | drawer-left | caret
 	ClickAction    string   `json:"clickAction,omitempty"` // double（默认，单击选中双击粘贴）| single（单击直接粘贴）
-	HideAfterPaste bool     `json:"hideAfterPaste"`       // 粘贴后自动隐藏（默认 true）
+	HideAfterPaste bool     `json:"hideAfterPaste"`        // 粘贴后自动隐藏（默认 true）
+	DrawerWidth    int      `json:"drawerWidth,omitempty"` // 贴边抽屉宽度（280~640，默认 360）
+	CaretWidth     int      `json:"caretWidth,omitempty"`  // 光标浮窗宽度（280~720，默认 360）
+	CaretHeight    int      `json:"caretHeight,omitempty"` // 光标浮窗高度（300~900，默认 460）
 }
 
 // DefaultMaskRules 返回默认启用的全部敏感内容识别规则。
@@ -467,7 +470,7 @@ func DefaultConfig() *Config {
 		Modules:         DefaultModules(),
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
-		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules(), WindowMode: "panel", ClickAction: "double", HideAfterPaste: true},
+		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules(), WindowMode: "panel", ClickAction: "double", HideAfterPaste: true, DrawerWidth: 360, CaretWidth: 360, CaretHeight: 460},
 		Files:           FilesConfig{Roots: []string{"~/Desktop", "~/Documents", "~/Downloads"}, FindPreview: true, FindMeta: true, FindScope: "home"},
 		Interpreters:    map[string]string{},
 		URIAllowlist:    []string{},
@@ -584,6 +587,18 @@ func (c *Config) Normalize() {
 	default:
 		c.Clipboard.ClickAction = "double"
 	}
+	if c.Clipboard.DrawerWidth <= 0 {
+		c.Clipboard.DrawerWidth = d.Clipboard.DrawerWidth
+	}
+	c.Clipboard.DrawerWidth = clamp(c.Clipboard.DrawerWidth, 280, 640)
+	if c.Clipboard.CaretWidth <= 0 {
+		c.Clipboard.CaretWidth = d.Clipboard.CaretWidth
+	}
+	c.Clipboard.CaretWidth = clamp(c.Clipboard.CaretWidth, 280, 720)
+	if c.Clipboard.CaretHeight <= 0 {
+		c.Clipboard.CaretHeight = d.Clipboard.CaretHeight
+	}
+	c.Clipboard.CaretHeight = clamp(c.Clipboard.CaretHeight, 300, 900)
 	if c.Modules == nil {
 		c.Modules = map[string]Module{}
 	}

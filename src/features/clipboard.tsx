@@ -17,6 +17,7 @@ import {
   Link2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Palette,
   PauseCircle,
   Pin,
@@ -99,6 +100,11 @@ function sameItemIds(a: ClipView[] | null, b: ClipView[]): boolean {
  */
 export function ClipboardTool({ input, args, ctx }: FeatureProps) {
   const isOverlay = args?.mode === "overlay";
+  const [overlayMode, setOverlayMode] = useState(args?.om || "drawer-right");
+  const [overlayPinned, setOverlayPinned] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const isCaret = isOverlay && overlayMode === "caret";
+  const isDrawer = isOverlay && !isCaret;
   const mac = ctx.platform === "darwin";
   const chainKey = mac ? "⌘E" : "Ctrl+E";
   const sc = (shortcut: string) => shortcutLabel(shortcut, ctx.platform);
@@ -151,8 +157,12 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
     });
   }, []);
   useEffect(() => {
+    if (args?.om) setOverlayMode(args.om);
+  }, [args?.om]);
+  useEffect(() => {
     field.current?.focus();
     void Clips.paused().then(setPaused);
+    if (isOverlay) void Clips.overlayPinned().then(setOverlayPinned);
     void Launcher.config().then((c) => {
       setPaused(!!c.config.clipboard.paused);
       setClickAction(c.config.clipboard.clickAction === "single" ? "single" : "double");
@@ -167,13 +177,17 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
       setClickAction(c.config.clipboard.clickAction === "single" ? "single" : "double");
     });
     const offOverlay = isOverlay
-      ? events.overlayShown.on(() => {
+      ? events.overlayShown.on((e) => {
+          setOverlayMode(e.mode || "drawer-right");
+          setOverlayPinned(e.pinned);
+          setSearchOpen(false);
           allCache.current = null;
           lastIndex.current = 0;
           setQuery("");
           setLiteral("");
           setPeek(false);
           setSelectedId("");
+          setConfirmClear(false);
           want.current = { text: "", filter: want.current.filter, since: 0, until: 0 };
           load(true);
           if (scroller.current) scroller.current.scrollTop = 0;
@@ -190,7 +204,8 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
   useEffect(() => ctx.remember(query), [query]);
 
   const searching = text.trim() !== "";
-  const groups = useMemo(() => groupClips(items ?? [], new Date(), searching || filter === "favorite"), [items, searching, filter]);
+  const favoriteOnly = filter === "favorite";
+  const groups = useMemo(() => groupClips(items ?? [], new Date(), searching, favoriteOnly), [items, searching, favoriteOnly]);
   const flat = useMemo(() => groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.items)), [groups, collapsed]);
   const visibleGroups = useMemo(() => {
     let budget = renderLimit;
@@ -340,9 +355,22 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
   const stamp = useRef<(s: Stamp | null) => void>();
   const stampTimer = useRef<ReturnType<typeof setTimeout>>();
   const scrollFrame = useRef(0);
+  const toggleOverlayPin = () => {
+    const next = !overlayPinned;
+    setOverlayPinned(next);
+    void Clips.setOverlayPinned(next);
+  };
+  const openOverlayMenu = (e: MouseEvent) => {
+    showMenuAt(e, [
+      { label: paused ? "恢复记录" : "暂停记录", icon: paused ? <PlayCircle size={14} /> : <PauseCircle size={14} />, onSelect: togglePause },
+      { label: "清空历史（保留收藏）", icon: <Trash2 size={14} />, danger: true, disabled: !(items ?? []).some((it) => !it.favorite), onSelect: () => setConfirmClear(true) },
+      "-",
+      { label: "剪贴板设置", icon: <Settings2 size={14} />, onSelect: () => ctx.openSettings("sources:clipboard") },
+    ]);
+  };
   const byId = useMemo(() => new Map((items ?? []).map((it) => [it.id, it])), [items]);
-  const live = useRef({ byId, searching, totalFlat: flat.length, renderLimit });
-  live.current = { byId, searching, totalFlat: flat.length, renderLimit };
+  const live = useRef({ byId, favoriteOnly, totalFlat: flat.length, renderLimit });
+  live.current = { byId, favoriteOnly, totalFlat: flat.length, renderLimit };
   const updateStamp = () => {
     scrollFrame.current = 0;
     const box = scroller.current;
@@ -374,9 +402,9 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
         lo = mid + 1;
       } else hi = mid - 1;
     }
-    const { byId, searching } = live.current;
+    const { byId, favoriteOnly: favOnly } = live.current;
     const it = at >= 0 ? byId.get((cards[at] as HTMLElement).dataset.id ?? "") : undefined;
-    const label = it ? (it.favorite && !searching ? "收藏" : `${dayLabel(it.time, new Date())} ${clock(it.time)}`) : section.dataset.title;
+    const label = it ? (favOnly ? "收藏" : `${dayLabel(it.time, new Date())} ${clock(it.time)}`) : section.dataset.title;
     if (!label) return;
     const ratio = box.scrollTop / (box.scrollHeight - box.clientHeight);
     stamp.current?.({ label, top: 6 + ratio * (box.clientHeight - 40) });
@@ -436,6 +464,22 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
       }
       if (e.key.length === 1 && !cmd && !e.altKey) setPeek(false); // 直接打字：关掉预览，字照常进搜索框
     }
+    if (isCaret && cmd && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      e.stopPropagation();
+      setSearchOpen(true);
+      requestAnimationFrame(() => field.current?.focus());
+      return;
+    }
+    if (isCaret && !peek && e.key === "Escape" && (searchOpen || query)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery("");
+      setLiteral("");
+      setSearchOpen(false);
+      requestAnimationFrame(() => field.current?.focus());
+      return;
+    }
     if (e.key === "ArrowUp" || e.key === "ArrowDown" || ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (empty || peek || !inEditable))) {
       e.preventDefault();
       e.stopPropagation();
@@ -475,57 +519,212 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
 
   const singleClick = clickAction === "single";
   const filterLabel = filters.find((f) => f.value === (filter || "all"))!.label;
+  const caretSearching = isCaret && (searchOpen || !!query);
+  const timeChip = time && (
+    <span class="cb-time-chip" title={`只看${time.label}复制的；点 × 按字面搜「${debounced.trim()}」`}>
+      <CalendarDays size={12} />
+      {time.label}
+      <button
+        type="button"
+        aria-label="不按时间筛选"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setLiteral(debounced)}
+      >
+        <X size={11} />
+      </button>
+    </span>
+  );
+  const searchInput = (
+    <input
+      ref={field}
+      class={isCaret && !caretSearching ? "cb-sr-input" : "fx-search-input"}
+      placeholder={isOverlay ? "搜索剪贴板…" : "搜索剪贴板、备注或日期…"}
+      value={query}
+      spellcheck={false}
+      onCompositionStart={() => {
+        if (isCaret) setSearchOpen(true);
+      }}
+      onInput={(e) => {
+        const v = (e.target as HTMLInputElement).value;
+        setQuery(v);
+        if (isCaret && v) setSearchOpen(true);
+      }}
+    />
+  );
   return (
-    <div class={`fx-page cb${isOverlay ? " is-overlay" : ""}`}>
-      <div class="fx-toolbar">
-        <label class="fx-search">
-          <Search size={15} />
-          <input
-            ref={field}
-            class="fx-search-input"
-            placeholder="搜内容、备注、来源应用，也能搜「昨天」「12月5日」"
-            value={query}
-            spellcheck={false}
-            onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-          />
-          {time && (
-            <span class="cb-time-chip" title={`只看${time.label}复制的；点 × 按字面搜「${debounced.trim()}」`}>
-              <CalendarDays size={12} />
-              {time.label}
+    <div class={`fx-page cb${isOverlay ? " is-overlay" : ""}${isCaret ? " is-caret" : ""}${isDrawer ? " is-drawer" : ""}`}>
+      {isCaret ? (
+        <div class="cb-ov-bar" style={{ "--app-region": "drag" } as Record<string, string>}>
+          <label
+            class={caretSearching ? "fx-search cb-ov-search" : "cb-sr-wrap"}
+            style={{ "--app-region": "no-drag" } as Record<string, string>}
+          >
+            {caretSearching && <Search size={13} />}
+            {searchInput}
+            {caretSearching && timeChip}
+            {caretSearching && (
               <button
                 type="button"
-                aria-label="不按时间筛选"
+                class="cb-ov-clear"
+                title="收起搜索（Esc）"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setLiteral(debounced)}
+                onClick={() => {
+                  setQuery("");
+                  setLiteral("");
+                  setSearchOpen(false);
+                  requestAnimationFrame(() => field.current?.focus());
+                }}
               >
-                <X size={11} />
+                <X size={12} />
               </button>
-            </span>
+            )}
+          </label>
+          {!caretSearching && (
+            <>
+              <div class="cb-ov-tabs" role="tablist" style={{ "--app-region": "no-drag" } as Record<string, string>}>
+                {filters.map((f) => {
+                  const val = f.value === "all" ? "" : f.value;
+                  const on = filter === val;
+                  return (
+                    <button
+                      key={f.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      class={`cb-ov-tab${on ? " is-on" : ""}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => switchFilter(val)}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span class="fx-spacer" />
+            </>
           )}
-        </label>
-        <Seg value={(filter || "all") as Filter | "all"} options={filters} onChange={(k) => switchFilter(k === "all" ? "" : k)} />
-        <Btn small ghost={!paused} on={paused} icon title={paused ? "恢复剪贴板记录" : "暂停剪贴板记录"} onClick={togglePause}>
-          {paused ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
-        </Btn>
-        {confirmClear ? (
-          <span class="fx-inline">
-            收藏的会保留
-            <Btn small danger onClick={() => { setConfirmClear(false); void Clips.clear(); }}>
-              确定清空
-            </Btn>
-            <Btn small ghost onClick={() => setConfirmClear(false)}>
-              取消
-            </Btn>
-          </span>
-        ) : (
-          <Btn small ghost icon title="清空历史（收藏的会保留）" disabled={!(items ?? []).some((it) => !it.favorite)} onClick={() => setConfirmClear(true)}>
-            <Trash2 size={14} />
+          <div class="cb-ov-actions" style={{ "--app-region": "no-drag" } as Record<string, string>}>
+            {!caretSearching && (
+              <button
+                type="button"
+                class="cb-ov-btn"
+                title={`搜索（直接打字或 ${sc("mod+f")}）`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setSearchOpen(true);
+                  requestAnimationFrame(() => field.current?.focus());
+                }}
+              >
+                <Search size={13} />
+              </button>
+            )}
+            <button
+              type="button"
+              class={`cb-ov-btn${overlayPinned ? " is-on" : ""}`}
+              title={overlayPinned ? "取消钉住" : "临时钉住（失焦与粘贴后保持显示）"}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={toggleOverlayPin}
+            >
+              <Pin size={13} />
+            </button>
+            <button type="button" class="cb-ov-btn" title="更多操作" onMouseDown={(e) => e.preventDefault()} onClick={openOverlayMenu}>
+              <MoreHorizontal size={14} />
+            </button>
+            <button type="button" class="cb-ov-btn" title="关闭（Esc）" onMouseDown={(e) => e.preventDefault()} onClick={() => void Clips.hideOverlay()}>
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      ) : isDrawer ? (
+        <div class="cb-ov-bar is-drawer">
+          <div class="cb-ov-top">
+            <label class="fx-search cb-ov-search">
+              <Search size={13} />
+              {searchInput}
+              {timeChip}
+            </label>
+            <div class="cb-ov-actions">
+              <button
+                type="button"
+                class={`cb-ov-btn${overlayPinned ? " is-on" : ""}`}
+                title={overlayPinned ? "取消钉住" : "临时钉住（失焦与粘贴后保持显示）"}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleOverlayPin}
+              >
+                <Pin size={13} />
+              </button>
+              <button type="button" class="cb-ov-btn" title="更多操作" onMouseDown={(e) => e.preventDefault()} onClick={openOverlayMenu}>
+                <MoreHorizontal size={14} />
+              </button>
+              <button type="button" class="cb-ov-btn" title="关闭（Esc）" onMouseDown={(e) => e.preventDefault()} onClick={() => void Clips.hideOverlay()}>
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+          <div class="cb-ov-tabs is-drawer" role="tablist">
+            {filters.map((f) => {
+              const val = f.value === "all" ? "" : f.value;
+              const on = filter === val;
+              return (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  class={`cb-ov-tab${on ? " is-on" : ""}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => switchFilter(val)}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div class="fx-toolbar">
+          <label class="fx-search">
+            <Search size={15} />
+            {searchInput}
+            {timeChip}
+          </label>
+          <Seg value={(filter || "all") as Filter | "all"} options={filters} onChange={(k) => switchFilter(k === "all" ? "" : k)} />
+          <Btn small ghost={!paused} on={paused} icon title={paused ? "恢复剪贴板记录" : "暂停剪贴板记录"} onClick={togglePause}>
+            {paused ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
           </Btn>
-        )}
-        <Btn small ghost icon title="剪贴板设置" onClick={() => ctx.openSettings("sources:clipboard")}>
-          <Settings2 size={14} />
-        </Btn>
-      </div>
+          {confirmClear ? (
+            <span class="fx-inline">
+              收藏的会保留
+              <Btn small danger onClick={() => { setConfirmClear(false); void Clips.clear(); }}>
+                确定清空
+              </Btn>
+              <Btn small ghost onClick={() => setConfirmClear(false)}>
+                取消
+              </Btn>
+            </span>
+          ) : (
+            <Btn small ghost icon title="清空历史（收藏的会保留）" disabled={!(items ?? []).some((it) => !it.favorite)} onClick={() => setConfirmClear(true)}>
+              <Trash2 size={14} />
+            </Btn>
+          )}
+          <Btn small ghost icon title="剪贴板设置" onClick={() => ctx.openSettings("sources:clipboard")}>
+            <Settings2 size={14} />
+          </Btn>
+        </div>
+      )}
+
+      {isOverlay && confirmClear && (
+        <div class="cb-ov-confirm">
+          <span>清空历史（收藏保留）？</span>
+          <span class="fx-spacer" />
+          <Btn small danger onClick={() => { setConfirmClear(false); void Clips.clear(); }}>
+            确定
+          </Btn>
+          <Btn small ghost onClick={() => setConfirmClear(false)}>
+            取消
+          </Btn>
+        </div>
+      )}
 
       {paused && (
         <div class="cb-paused-bar">
@@ -570,7 +769,7 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
                     <div class="cb-grid">
                       {g.items.map((it) => {
                         const n = order?.get(it.id);
-                        return <Card key={it.id} it={it} selected={it === current} badge={n === undefined ? "" : `${indexMod}${n + 1}`} singleClick={singleClick} act={act} />;
+                        return <Card key={it.id} it={it} selected={it === current} badge={n === undefined ? "" : `${indexMod}${n + 1}`} singleClick={singleClick} compact={isOverlay} act={act} />;
                       })}
                     </div>
                   )}
@@ -582,19 +781,25 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
         </div>
       )}
 
-      <div class="fx-meta cb-foot">
-        <span>{flat.length} 条</span>
-        <span>
-          {singleClick ? "单击" : "双击/回车"}
-          {ctx.detached ? "复制" : "粘贴"}
-        </span>
-        <span>空格预览</span>
-        <span>{chainKey} 继续处理</span>
-        <span>{sc("mod+s")} 收藏</span>
-        <span>
-          {indexMod}1–9 直接{ctx.detached ? "复制" : "粘贴"}
-        </span>
-      </div>
+      {!isCaret && (
+        <div class="fx-meta cb-foot">
+          <span>{flat.length} 条</span>
+          <span>
+            {singleClick ? "单击" : "双击/回车"}
+            {ctx.detached ? "复制" : "粘贴"}
+          </span>
+          <span>空格预览</span>
+          {!isDrawer && (
+            <>
+              <span>{chainKey} 继续处理</span>
+              <span>{sc("mod+s")} 收藏</span>
+              <span>
+                {indexMod}1–9 直接{ctx.detached ? "复制" : "粘贴"}
+              </span>
+            </>
+          )}
+        </div>
+      )}
 
       {peek && current && (
         <Peek
@@ -760,11 +965,11 @@ interface CardActions {
 }
 
 /** 一张卡片。属性没变就不重画：选中另一张、按住 ⌘ 时只有相关的几张重画。纯 CSS 动效零 JS 开销。 */
-const Card = memo(function Card(props: { it: ClipView; selected: boolean; badge: string; singleClick: boolean; act: { current: CardActions } }) {
+const Card = memo(function Card(props: { it: ClipView; selected: boolean; badge: string; singleClick: boolean; compact: boolean; act: { current: CardActions } }) {
   const { it, act } = props;
   const look = lookOf(it);
-  // 图片按比例多占几行，宽屏截图、竖图都能看清。
-  const rows = look === "image" ? imageRows(it.w, it.h) : 2;
+  // 图片按比例多占几行，宽屏截图、竖图都能看清；浮窗紧凑模式下统一由 CSS 控高。
+  const rows = props.compact ? 2 : look === "image" ? imageRows(it.w, it.h) : 2;
   return (
     <div
       class={`cb-card is-${look}${props.selected ? " is-selected" : ""}${it.favorite ? " is-favorite" : ""}`}

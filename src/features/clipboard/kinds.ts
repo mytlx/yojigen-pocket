@@ -85,20 +85,26 @@ export function dayLabel(time: number, now: Date): string {
 }
 
 /**
- * 分组：收藏的在最前面；其余按复制的日子：今天、昨天、一周内每天一组，再早的每月一组。
- * 搜索时按匹配程度排，不按日子分（收藏的仍在前面）。
+ * 分组：
+ * - 全部等日常浏览视图严格按时间倒序（收藏留在原本时间位置，不再霸占顶部）；
+ * - 仅看「收藏」时平铺展示按时间倒序的收藏条目；
+ * - 搜索时将收藏排在最前，便于快速命中备注或长期保存的片段。
  */
-export function groupClips(items: ClipView[], now: Date, searching: boolean): Group[] {
-  const favorites = items.filter((it) => it.favorite);
-  const rest = items.filter((it) => !it.favorite);
+export function groupClips(items: ClipView[], now: Date, searching: boolean, favoriteOnly = false): Group[] {
+  if (favoriteOnly) {
+    return items.length ? [{ key: "favorite", title: "", items: [...items].sort((a, b) => b.time - a.time) }] : [];
+  }
   const groups: Group[] = [];
-  if (favorites.length) groups.push({ key: "favorite", title: "收藏", items: favorites });
   if (searching) {
+    const favorites = items.filter((it) => it.favorite);
+    const rest = items.filter((it) => !it.favorite);
+    if (favorites.length) groups.push({ key: "favorite", title: "收藏", items: favorites });
     if (rest.length) groups.push({ key: "found", title: favorites.length ? "其他" : "", items: rest });
     return groups;
   }
+  const ordered = [...items].sort((a, b) => b.time - a.time);
   const weekAgo = dayStart(now).getTime() - 6 * 86400000;
-  for (const it of rest) {
+  for (const it of ordered) {
     const d = new Date(it.time);
     let key: string;
     let title: string;

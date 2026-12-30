@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { ChevronDown, Pin, X } from "lucide-preact";
+import { ChevronDown, Pin } from "lucide-preact";
 import { Clips, Launcher, Windows, events, type WindowInfo } from "../mygo";
 import "../shared/tokens.css";
 import "../shared/motion.css";
@@ -53,7 +53,7 @@ function App() {
   const [top, setTop] = useState(false);
   const [version, setVersion] = useState(0); // 换了新输入时重新挂载功能页
   const [overlayMode, setOverlayMode] = useState(params.get("om") || "drawer-right");
-  const [overlayPinned, setOverlayPinned] = useState(false);
+  const [overlayResizing, setOverlayResizing] = useState(false);
   const [overlaySeq, setOverlaySeq] = useState(1);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const featureChain = useRef<(() => void) | null>(null);
@@ -87,9 +87,7 @@ function App() {
       applyUserStyles(assets);
       document.documentElement.dataset.window = stealth ? "stealth" : isOverlay ? "overlay" : "detached";
     })();
-    if (isOverlay) {
-      void Clips.overlayPinned().then(setOverlayPinned);
-    } else {
+    if (!isOverlay) {
       void Windows.list().then(setWindows);
       void Windows.current().then((w) => setMe(w.id));
       void Windows.isTop().then(setTop);
@@ -105,7 +103,6 @@ function App() {
       events.overlayShown.on((e) => {
         if (!isOverlay) return;
         setOverlayMode(e.mode || "drawer-right");
-        setOverlayPinned(e.pinned);
         setOverlaySeq(e.seq);
       }),
     ];
@@ -158,45 +155,18 @@ function App() {
 
   if (isOverlay) {
     const enterClass = overlaySeq % 2 === 0 ? "is-enter-b" : "is-enter-a";
-    const overlayView: ActiveView = { ...view, args: { ...view.args, mode: "overlay" } };
-    const togglePin = () => {
-      const next = !overlayPinned;
-      setOverlayPinned(next);
-      void Clips.setOverlayPinned(next);
-    };
+    const overlayView: ActiveView = { ...view, args: { ...view.args, mode: "overlay", om: overlayMode } };
     return (
-      <div class={`dt-overlay is-${overlayMode} ${enterClass}`}>
-        <header
-          class="dt-overlay-head"
-          style={overlayMode === "caret" ? ({ "--app-region": "drag" } as Record<string, string>) : undefined}
-        >
-          <div class="dt-overlay-title">
-            <Icon icon={view.icon} size={18} />
-            <span>{view.title}</span>
-          </div>
-          <span class="dt-spacer" />
-          <div class="dt-tools" style={{ "--app-region": "no-drag" } as Record<string, string>}>
-            <button
-              type="button"
-              class={`ui-btn is-small is-icon${overlayPinned ? " is-on" : ""}`}
-              title={overlayPinned ? "取消钉住（恢复失焦与粘贴后自动隐藏）" : "临时钉住（失焦与粘贴后保持显示）"}
-              onClick={togglePin}
-            >
-              <Pin size={14} />
-            </button>
-            <button
-              type="button"
-              class="ui-btn is-small is-icon"
-              title="关闭（Esc）"
-              onClick={() => void Clips.hideOverlay()}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        </header>
+      <div class={`dt-overlay is-${overlayMode} ${enterClass}${overlayResizing ? " is-resizing" : ""}`}>
         <main class="dt-overlay-body">
           <FeatureHost view={overlayView} ctx={ctx} fill />
         </main>
+        <OverlayResizeEdges
+          mode={overlayMode}
+          onStart={() => setOverlayResizing(true)}
+          onDone={() => setOverlayResizing(false)}
+          onCancel={() => setOverlayResizing(false)}
+        />
         {toast && (
           <div class={`dt-toast${toast.error ? " is-error" : ""}`} key={toast.text}>
             {toast.text}
@@ -255,5 +225,111 @@ function App() {
   );
 }
 
+
+const caretEdges = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
+
+/** 浮窗边缘缩放手柄：贴边模式只放开内侧边，光标模式放开四边四角。采用单通道合并防止高频 IPC 排队掉帧。 */
+function OverlayResizeEdges({ mode, onStart, onDone, onCancel }: { mode: string; onStart: () => void; onDone: () => void; onCancel: () => void }) {
+  const edges = mode === "drawer-right" ? (["w"] as const) : mode === "drawer-left" ? (["e"] as const) : caretEdges;
+  const drag = useRef<{
+    pointer: number;
+    edge: string;
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+    lastDx: number;
+    lastDy: number;
+    inFlight: boolean;
+    dirty: boolean;
+    ready?: Promise<void>;
+    pending?: Promise<unknown>;
+  }>();
+
+  const flushMove = (d: NonNullable<typeof drag.current>) => {
+    if (d.inFlight || !d.ready) return;
+    if (d.dx === d.lastDx && d.dy === d.lastDy) {
+      d.dirty = false;
+      return;
+    }
+    d.inFlight = true;
+    d.dirty = false;
+    const sentDx = d.dx;
+    const sentDy = d.dy;
+    d.lastDx = sentDx;
+    d.lastDy = sentDy;
+    const base = d.pending ?? d.ready;
+    const step = base.then(() => Clips.overlayResizeMove(d.edge, sentDx, sentDy));
+    d.pending = step;
+    void step.finally(() => {
+      d.inFlight = false;
+      if (drag.current === d && d.dirty) flushMove(d);
+    });
+  };
+
+  const finish = (save: boolean) => {
+    const d = drag.current;
+    drag.current = undefined;
+    if (!d || !d.ready) return;
+    const tail = d.pending ?? d.ready;
+    if (save && (d.dx || d.dy) && (d.dx !== d.lastDx || d.dy !== d.lastDy)) {
+      void tail
+        .then(() => Clips.overlayResizeMove(d.edge, d.dx, d.dy))
+        .then(() => Clips.overlayResizeEnd(true))
+        .then(onDone);
+    } else {
+      void tail.then(() => Clips.overlayResizeEnd(save)).then(save ? onDone : onCancel);
+    }
+  };
+
+  return (
+    <>
+      {edges.map((edge) => (
+        <div
+          key={edge}
+          class={`dt-edge is-${edge}`}
+          aria-hidden="true"
+          onPointerDown={(e) => {
+            if (e.button !== 0 || drag.current) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = {
+              pointer: e.pointerId,
+              edge,
+              x: e.screenX,
+              y: e.screenY,
+              dx: 0,
+              dy: 0,
+              lastDx: 0,
+              lastDy: 0,
+              inFlight: false,
+              dirty: false,
+            };
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d || d.pointer !== e.pointerId) return;
+            const nextDx = /[we]/.test(d.edge) ? Math.round(e.screenX - d.x) : 0;
+            const nextDy = /[ns]/.test(d.edge) ? Math.round(e.screenY - d.y) : 0;
+            if (nextDx === d.dx && nextDy === d.dy) return;
+            d.dx = nextDx;
+            d.dy = nextDy;
+            d.dirty = true;
+            if (!d.ready) {
+              if (Math.abs(d.dx) + Math.abs(d.dy) < 3) return;
+              onStart();
+              d.ready = Clips.overlayResizeStart();
+              d.pending = d.ready;
+            }
+            if (!d.inFlight) flushMove(d);
+          }}
+          onPointerUp={() => finish(true)}
+          onPointerCancel={() => finish(false)}
+          onLostPointerCapture={() => finish(false)}
+        />
+      ))}
+    </>
+  );
+}
 
 render(<App />, document.getElementById("app")!);

@@ -511,6 +511,21 @@ func (c *Clips) SetOverlayPinned(pinned bool) { c.a.setClipboardOverlayPinned(pi
 // OverlayPinned 返回剪贴板快捷浮窗当前是否被图钉钉住。
 func (c *Clips) OverlayPinned() bool { return c.a.overlayPinned.Load() }
 
+// OverlayResizeStart 开始拖拽调整剪贴板快捷浮窗的大小。
+func (c *Clips) OverlayResizeStart(ctx context.Context) {
+	c.a.overlayResizeStart(mygo.CallerWindow(ctx))
+}
+
+// OverlayResizeMove 按拖动的边缘（n/s/w/e 或角）更新剪贴板快捷浮窗的位置和大小。
+func (c *Clips) OverlayResizeMove(ctx context.Context, edge string, dx, dy int) {
+	c.a.overlayResizeMove(mygo.CallerWindow(ctx), edge, dx, dy)
+}
+
+// OverlayResizeEnd 结束拖拽调整；save 为 true 时将尺寸持久化到配置，否则恢复拖动前尺寸。
+func (c *Clips) OverlayResizeEnd(ctx context.Context, save bool) {
+	c.a.overlayResizeEnd(mygo.CallerWindow(ctx), save)
+}
+
 // Text 返回一条文字记录的完整内容。
 func (c *Clips) Text(id string) string {
 	e, _ := c.a.clipboard.Entry(id)
