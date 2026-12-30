@@ -528,6 +528,7 @@ const (
 // home 生成首页：常用在前，固定在后且拥有独立名额；具体展示几列几行由前端按窗口宽度决定。
 func (e *Engine) home(cfg *store.Config) []Item {
 	seen := map[string]bool{}
+	seenDedup := map[string]bool{}
 	var pins []Item
 	for _, en := range e.usage.Pins() {
 		if len(pins) >= homePinLimit || seen[en.ID] || e.off(cfg, en.ID) || moduleOff(cfg, sourceOf(en.ID)) {
@@ -537,7 +538,13 @@ func (e *Engine) home(cfg *store.Config) []Item {
 		if !ok {
 			continue
 		}
+		if it.Dedup != "" && seenDedup[it.Dedup] {
+			continue
+		}
 		seen[en.ID] = true
+		if it.Dedup != "" {
+			seenDedup[it.Dedup] = true
+		}
 		it.Pinned = true
 		pins = append(pins, e.decorate(cfg, it))
 	}
@@ -552,7 +559,13 @@ func (e *Engine) home(cfg *store.Config) []Item {
 		if !ok {
 			return
 		}
+		if it.Dedup != "" && seenDedup[it.Dedup] {
+			return
+		}
 		seen[en.ID] = true
+		if it.Dedup != "" {
+			seenDedup[it.Dedup] = true
+		}
 		it.Pinned = false
 		it = e.decorate(cfg, it)
 		if used {
@@ -571,7 +584,7 @@ func (e *Engine) home(cfg *store.Config) []Item {
 	}
 	// 第一次使用时给一组常用入口，不至于空荡荡。
 	if len(frequent)+len(pins) < 8 {
-		for _, id := range []string{"scope:clipboard", "self:settings", "self:new-command", "self:open-home", "scope:snippets"} {
+		for _, id := range []string{"features:clipboard", "self:settings", "self:new-command", "self:open-home", "features:snippets"} {
 			if len(frequent)+len(pins) >= 8 {
 				break
 			}

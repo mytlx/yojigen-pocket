@@ -698,6 +698,44 @@ func TestHomeSortModeSwitch(t *testing.T) {
 	}
 }
 
+type fakeDedupProvider struct {
+	id    string
+	items map[string]Item
+}
+
+func (f *fakeDedupProvider) Info() Info                      { return Info{ID: f.id, Title: f.id} }
+func (f *fakeDedupProvider) Search(context.Context, *Request) []Item { return nil }
+func (f *fakeDedupProvider) Resolve(id string) (Item, bool) {
+	it, ok := f.items[id]
+	return it, ok
+}
+
+func TestHomeDedupAcrossScopeAndFeature(t *testing.T) {
+	p := &fakeDedupProvider{
+		id: "mix",
+		items: map[string]Item{
+			"mix:scope":   {ID: "mix:scope", Title: "文本片段", Source: "mix", Dedup: "scope:snippets"},
+			"mix:feature": {ID: "mix:feature", Title: "文本片段", Source: "mix", Dedup: "scope:snippets"},
+			"mix:other":   {ID: "mix:other", Title: "其他", Source: "mix"},
+		},
+	}
+	e, _, _ := newEngine(t, p)
+	e.usage.Record("s", store.Entry{ID: "mix:scope", Title: "文本片段", Source: "mix"})
+	e.usage.Record("f", store.Entry{ID: "mix:feature", Title: "文本片段", Source: "mix"})
+	e.usage.Record("o", store.Entry{ID: "mix:other", Title: "其他", Source: "mix"})
+
+	b := homeBatch(e, t)
+	count := 0
+	for _, it := range b.Items {
+		if it.Title == "文本片段" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("同 Dedup 的首页项应只保留 1 条，实际 %d：%+v", count, b.Items)
+	}
+}
+
 func TestRecordUsageAndSecondaryOpenAction(t *testing.T) {
 	openView := &resolverProvider{item: Item{
 		ID:     "x:demo",
