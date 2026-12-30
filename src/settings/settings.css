@@ -323,7 +323,8 @@ body,
   padding-bottom: 0;
 }
 .st-content:has(.lg-console) > :not(.lg-console),
-.st-content:has(.ct-page) > :not(.ct-page) {
+.st-content:has(.ct-page) > :not(.ct-page),
+.st-content:has(.st-snippets) > :not(.st-snippets) {
   flex: none;
 }
 .st-banner {
@@ -1449,13 +1450,24 @@ button.st-kbd-link:hover {
 .st-snippet-toolbar .st-button {
   padding: 0 9px;
 }
+.st-snippet-group-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 0.5px solid var(--line);
+}
 .st-snippet-items {
   flex: 1;
   padding: 5px;
   overflow-y: auto;
 }
 .st-snippet {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   width: 100%;
   height: 32px;
   padding: 0 9px;
@@ -1463,10 +1475,17 @@ button.st-kbd-link:hover {
   border-radius: 8px;
   background: transparent;
   text-align: left;
-  white-space: nowrap;
+  cursor: default;
+}
+.st-snippet-item-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: default;
+  white-space: nowrap;
+}
+.st-snippet .st-tag {
+  flex: none;
+  margin-left: 0;
 }
 .st-snippet:hover {
   background: var(--hover);
@@ -1475,15 +1494,32 @@ button.st-kbd-link:hover {
   background: var(--sel-fill);
   font-weight: 500;
 }
+.st-snippet-head {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  border-bottom: 0.5px solid var(--line);
+}
 .st-snippet-name {
   flex: none;
+  min-width: 0;
   height: 42px;
   padding: 0 14px;
   border: 0;
-  border-bottom: 0.5px solid var(--line);
+  border-right: 0.5px solid var(--line);
   outline: 0;
   background: transparent;
   font-weight: 500;
+}
+.st-snippet-group-input {
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text-2);
 }
 .st-snippet-body {
   flex: 1;
@@ -1495,6 +1531,31 @@ button.st-kbd-link:hover {
   background: transparent;
   font-size: 13px;
   line-height: 1.6;
+}
+.st-snippet-vars {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px 14px;
+  border-top: 0.5px solid var(--line);
+}
+.st-snippet-var {
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: default;
+}
+.st-snippet-var:hover {
+  background: var(--sel-fill);
+  color: var(--text);
 }
 .st-snippet-foot {
   flex: none;

@@ -216,11 +216,13 @@ body,
 /* 拖拽缩放浮窗期间关闭卡片动画和滚动命中，确保流畅跟手 */
 .dt-overlay.is-resizing .cb-card,
 .dt-overlay.is-resizing .cb-card::before,
-.dt-overlay.is-resizing .cb-img img {
+.dt-overlay.is-resizing .cb-img img,
+.dt-overlay.is-resizing .sn-card {
   transition: none !important;
   animation: none !important;
 }
-.dt-overlay.is-resizing .cb-scroll {
+.dt-overlay.is-resizing .cb-scroll,
+.dt-overlay.is-resizing .sn-list {
   pointer-events: none;
 }
 @keyframes dt-enter-right-a {

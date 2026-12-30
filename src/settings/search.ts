@@ -320,11 +320,19 @@ export const SETTING_SEARCH_ENTRIES: SettingSearchEntry[] = [
     keywords: ["web", "google", "github", "baidu", "bing", "url", "搜索引擎", "网址模板", "兜底"],
   },
   {
+    id: "snippets:overlay",
+    section: "snippets",
+    sectionTitle: "文本片段",
+    title: "文本片段打开方式与操作（贴边抽屉 / 光标附近 / 单击双击）",
+    focusText: "打开方式",
+    keywords: ["snippets", "drawer", "caret", "overlay", "文本片段", "贴边", "抽屉", "光标", "浮窗", "单击", "双击", "自动隐藏"],
+  },
+  {
     id: "snippets:manage",
     section: "snippets",
     sectionTitle: "文本片段",
     title: "常用文本片段模板管理",
-    keywords: ["snippets", "template", "快捷短语", "文本模板", "常用语", "自动粘贴"],
+    keywords: ["snippets", "template", "快捷短语", "文本模板", "常用语", "自动粘贴", "分组", "变量", "cursor", "input", "动态参数", "新建片段"],
   },
   {
     id: "scripts:manage",

@@ -38,6 +38,7 @@ const DEDICATED_CATEGORIES = new Set(["内置模块", "脚本命令", "网页搜
 const HYBRID_MODULES: Record<string, { moduleID: string; sourceTarget: string }> = {
   "features:calc": { moduleID: "module:calc", sourceTarget: "calc" },
   "features:clipboard": { moduleID: "module:clipboard", sourceTarget: "clipboard" },
+  "features:snippets": { moduleID: "module:snippets", sourceTarget: "snippets" },
   "features:find": { moduleID: "module:files", sourceTarget: "files" },
 };
 
@@ -221,6 +222,9 @@ export function CatalogSection(props: SectionProps) {
     if (hybrid) {
       if (hybrid.sourceTarget === "clipboard") {
         return { label: "剪贴板浮窗、保留条数与隐私打码设置", run: () => navigate("clipboard") };
+      }
+      if (hybrid.sourceTarget === "snippets") {
+        return { label: "文本片段浮窗、分组与模板管理", run: () => navigate("snippets") };
       }
       const labels: Record<string, string> = {
         files: "Everything 路径与搜索目录设置",
