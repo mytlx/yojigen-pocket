@@ -843,11 +843,11 @@ export function App() {
     scope?.placeholder ??
     (payload
       ? payload.kind === "text"
-        ? "输入功能名来处理这段文字，例如 翻译、md5"
+        ? "输入功能处理文字，如 翻译、md5"
         : payload.kind === "image"
-          ? "输入功能名来处理这张图片，例如 识别、保存"
-          : "输入功能名来处理这些文件"
-      : "搜索应用、文件、命令，或者输入算式…");
+          ? "输入功能处理图片，如 识别、保存"
+          : "输入功能处理文件…"
+      : "搜索应用、文件或命令…");
   const showPreview = !!appearance?.showPreview && !isHome && !view;
   const showMeta = !!appearance?.showMeta && !isHome && !view;
   // 选中的是文件时，底栏给出预览区和属性区的开关。

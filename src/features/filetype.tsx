@@ -130,8 +130,8 @@ export function FileTypeTool({ args, ctx }: FeatureProps) {
       <div class="fx-page ft-empty">
         <Empty
           icon={<FileSearch size={40} strokeWidth={1.4} />}
-          title={busy ? "正在分析…" : "把文件拖进来，看看它到底是什么格式"}
-          desc={`只看内容，不看扩展名。没有扩展名、扩展名被改过、打不开的文件都可以试试；可以一次拖很多个，也可以拖整个文件夹。特征库里有 ${count || "几百"} 种格式。`}
+          title={busy ? "正在分析…" : "拖入文件以识别真实格式"}
+          desc={`按内容特征识别（内置 ${count || "几百"} 种格式），支持多选或文件夹`}
         >
           <Btn primary disabled={busy} onClick={() => void pick()}>
             <FilePlus size={15} /> 选择文件

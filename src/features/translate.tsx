@@ -9,6 +9,7 @@ import { Splitter } from "./json/splitter";
 import "./json/splitter.css";
 import { WordPopover, type Pick } from "./wordpop";
 import { dictCovers, guessLang, langsFor, pickWord, sentenceAt, swapLangs, wantsOnline, type Area } from "./translateflow";
+import { HelpTip } from "../shared/helptip";
 import { renderMarkdown } from "../shared/markdown";
 import { prepareSpeech, speak, stopSpeaking } from "../shared/speech";
 
@@ -522,6 +523,9 @@ export function TranslateTool({ input, args, ctx }: FeatureProps) {
           <option value="">自动选择服务</option>
           {services.map((s) => <option key={s.id} value={s.id}>{names[s.id]}{!s.ready ? "（未配置）" : !s.on ? "（已停用）" : ""}</option>)}
         </select>
+        <HelpTip
+          text={`单词优先查离线词典；${autoRun === "pause" ? "输入停顿后自动翻译，回车可立即触发" : autoRun === "paste" ? "粘贴自动翻译，手动输入按回车" : "按回车联网翻译"}。\nShift+回车换行。`}
+        />
         <Btn small ghost icon title="翻译设置" onClick={() => ctx.openSettings("translate")}>
           <Settings2 size={15} />
         </Btn>
@@ -537,7 +541,7 @@ export function TranslateTool({ input, args, ctx }: FeatureProps) {
           <textarea
             ref={area}
             class="ui-area fx-translate-src"
-            placeholder={`输入单词或句子。单词直接查离线词典；${autoRun === "pause" ? "句子停下来就翻译，也可以按回车" : autoRun === "paste" ? "粘贴的句子自动翻译，输入的按回车" : "按回车联网翻译"}（Shift+回车换行）`}
+            placeholder="输入或粘贴要翻译的内容…"
             value={text}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}

@@ -230,7 +230,7 @@ export function MacroTool({ ctx }: FeatureProps) {
       </aside>
       {!macro ? (
         <div class="fx-out fx-grow-1 fx-scratch-empty">
-          <Empty title="把重复的按键交给宏" desc="一串按键、组合键、文字和等待，存下来一键重放，可以绑全局快捷键。">
+          <Empty title="还没有宏" desc="编排按键、文字与等待，可绑定全局快捷键">
             <Btn primary onClick={() => void save(blank(), true)}>
               <Plus size={14} /> 新建宏
             </Btn>

@@ -232,7 +232,7 @@ export function ReaderTool({ ctx }: FeatureProps) {
           </Btn>
         </div>
         {books.length === 0 ? (
-          <Empty icon={<Icon icon="svg:book-open" size={52} />} title="书库还是空的" desc="添加 txt 或 epub，也可以直接把文件拖进来。之后可以分离成不起眼的小窗，用老板键一键藏起来。">
+          <Empty icon={<Icon icon="svg:book-open" size={52} />} title="书库还是空的" desc="添加或拖入 txt / epub 文件">
             <Btn primary onClick={() => void importPaths()}>
               <BookPlus size={15} /> 添加书籍
             </Btn>

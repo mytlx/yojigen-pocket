@@ -60,7 +60,7 @@ export function WinToolsPage({ input, ctx }: FeatureProps) {
           <input
             ref={field}
             class="fx-search-input"
-            placeholder="搜原名或说明：services、环境变量、磁盘、fwq…"
+            placeholder="搜索工具名、命令或拼音…"
             value={query}
             spellcheck={false}
             onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
@@ -83,7 +83,7 @@ export function WinToolsPage({ input, ctx }: FeatureProps) {
       </div>
       {!available && <div class="fx-banner">这些工具只在 Windows 上能打开。在这台电脑上可以查名字和用途。</div>}
       {shown.length === 0 ? (
-        <Empty title="没有找到匹配的工具" desc="试试原名（如 services.msc）、中文名或拼音首字母" />
+        <Empty title="没有找到匹配的工具" desc="试试原名、中文名或拼音首字母" />
       ) : (
         <div class="fx-out fx-grow-1 fx-scroll fx-tool-list" ref={list}>
           {shown.map((t, i) => (

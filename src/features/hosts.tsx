@@ -59,7 +59,7 @@ function Editor({ value, onChange, readOnly, label }: { value: string; onChange?
           spellcheck={false}
           autocomplete="off"
           wrap="off"
-          placeholder={readOnly ? "" : "10.0.0.1  api.example.com\n\n每行一个 IP，后面跟一个或几个域名；# 后面是注释"}
+          placeholder={readOnly ? "" : "10.0.0.1  api.example.com（# 注释）"}
           onInput={(e) => onChange?.((e.target as HTMLTextAreaElement).value)}
           onKeyDown={(e) => {
             if (e.key === "/" && (e.metaKey || e.ctrlKey)) {

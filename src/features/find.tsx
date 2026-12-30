@@ -4,6 +4,7 @@ import {
   PanelRight, Plus, Scissors, ScanText, Search, Settings2, Shield, ShieldAlert, TextSelect, Trash2, X,
 } from "lucide-preact";
 import { Finder, Settings, type FileHit, type FinderInfo } from "../mygo";
+import { HelpTip } from "../shared/helptip";
 import { Icon } from "../shared/icons";
 import { FilePreview } from "../shared/filepreview";
 import { menuOpen, showMenu, showMenuAt, type MenuEntry } from "../shared/menu";
@@ -458,12 +459,19 @@ export function FindTool({ input, args, ctx }: FeatureProps) {
           <input
             ref={field}
             class="fx-search-input"
-            placeholder={state.engine === "everything" ? "文件名，支持 Everything 语法：*.pdf  ext:docx  size:>10mb  dm:today" : "文件名，支持通配符：报告*.pdf   多个词用空格隔开"}
+            placeholder="搜索文件名…"
             value={query}
             spellcheck={false}
             onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
           />
           {state.busy && <span class="ui-spinner" />}
+          <HelpTip
+            text={
+              state.engine === "everything"
+                ? "支持 Everything 语法：\n*.pdf  ext:docx  size:>10mb  dm:today"
+                : "支持通配符（如 报告*.pdf），多个关键词用空格隔开"
+            }
+          />
           {state.engine && <span class="fx-find-engine" title={state.note}>{engineNames[state.engine] ?? state.engine}</span>}
         </label>
         <Btn

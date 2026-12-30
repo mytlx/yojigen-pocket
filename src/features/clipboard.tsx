@@ -742,12 +742,12 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
           title={query ? "没有找到" : filter === "favorite" ? "还没有收藏的内容" : filter ? `还没有复制过${filterLabel}` : "还没有剪贴板历史"}
           desc={
             time
-              ? `${time.label}没有复制过${text.trim() ? `和「${text.trim()}」有关的内容` : filter ? filterLabel : "东西"}`
+              ? `${time.label}没有匹配的记录`
               : query
-                ? "换个词试试，也可以搜备注和来源应用的名字"
+                ? "试试换个关键词、备注或应用名"
                 : filter === "favorite"
-                  ? `右键选「收藏」或按 ${sc("mod+s")}。收藏的内容不会被自动清理，也不占历史的条数，还可以写备注，方便以后搜`
-                  : "复制过的文字、图片和文件会出现在这里"
+                  ? `右键或按 ${sc("mod+s")} 收藏，不会被自动清理`
+                  : "复制的内容会出现在这里"
           }
         />
       ) : (
