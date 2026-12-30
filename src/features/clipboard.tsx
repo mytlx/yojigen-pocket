@@ -205,13 +205,14 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
 
   const searching = text.trim() !== "";
   const favoriteOnly = filter === "favorite";
+  const isShut = (g: { key: string; title: string }) => Boolean(g.title) && collapsed.has(g.key);
   const groups = useMemo(() => groupClips(items ?? [], new Date(), searching, favoriteOnly), [items, searching, favoriteOnly]);
-  const flat = useMemo(() => groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.items)), [groups, collapsed]);
+  const flat = useMemo(() => groups.flatMap((g) => (isShut(g) ? [] : g.items)), [groups, collapsed]);
   const visibleGroups = useMemo(() => {
     let budget = renderLimit;
     const out: { key: string; title: string; total: number; items: ClipView[] }[] = [];
     for (const g of groups) {
-      const shut = collapsed.has(g.key);
+      const shut = isShut(g);
       if (shut) {
         out.push({ key: g.key, title: g.title, total: g.items.length, items: [] });
         continue;
@@ -754,7 +755,7 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
         <div class="cb-scroll-wrap">
           <div class="cb-scroll fx-scroll" ref={scroller} onScroll={onScroll}>
             {visibleGroups.map((g) => {
-              const shut = collapsed.has(g.key);
+              const shut = isShut(g);
               return (
                 <section key={g.key} class={`cb-group${shut ? " is-collapsed" : ""}`} data-title={g.title}>
                   {g.title && (
@@ -805,6 +806,7 @@ export function ClipboardTool({ input, args, ctx }: FeatureProps) {
         <Peek
           it={current}
           ctx={ctx}
+          compact={isOverlay}
           position={`${index + 1} / ${flat.length}`}
           onClose={() => setPeek(false)}
           onUse={() => use(current)}
@@ -1113,6 +1115,7 @@ function CardBody({ it, look }: { it: ClipView; look: Look }) {
 function Peek(props: {
   it: ClipView;
   ctx: FeatureCtx;
+  compact?: boolean;
   position: string;
   onClose: () => void;
   onUse: () => void;
@@ -1123,7 +1126,7 @@ function Peek(props: {
   onRemove: () => void;
   onMenu: (e: MouseEvent) => void;
 }) {
-  const { it, ctx } = props;
+  const { it, ctx, compact } = props;
   const look = lookOf(it);
   const [full, setFull] = useState<string | null>(null);
   const [actual, setActual] = useState(false);
@@ -1275,65 +1278,92 @@ function Peek(props: {
           )}
         </div>
         <div class="cb-peek-foot">
-          <span class="fx-meta">← → 上一条、下一条</span>
-          <span class="fx-spacer" />
-          {it.kind === "text" && it.masked && revealed && (
-            <Btn small ghost onClick={() => setRevealed(false)}>
-              <EyeOff size={14} /> 隐藏
-            </Btn>
-          )}
-          {it.cleanUrl && (
-            <Btn small ghost onClick={() => void Clips.copyText(it.cleanUrl!).then(() => ctx.toast("已复制清洗后的链接"))}>
-              <Link2 size={14} /> 去追踪复制
-            </Btn>
-          )}
-          {it.timestamp && (
-            <Btn small ghost onClick={() => void Clips.copyText(it.timestamp!).then(() => ctx.toast("已复制本地时间"))}>
-              <CalendarDays size={14} /> 复制时间
-            </Btn>
-          )}
-          {it.kind === "text" && (
-            <Btn small ghost icon title={`继续处理（${ctx.platform === "darwin" ? "⌘E" : "Ctrl+E"} 带回主搜索框）`} onClick={() => ctx.chain(text)}>
-              <Forward size={14} />
-            </Btn>
-          )}
-          {it.kind === "text" && (
-            <Btn small ghost icon title={it.masked ? "取消打码" : "设为打码"} on={it.masked} onClick={props.onToggleMask}>
-              {it.masked ? <Eye size={14} /> : <EyeOff size={14} />}
-            </Btn>
-          )}
-          {(it.kind === "image" || (it.kind === "text" && !it.masked)) && (
-            <Btn
-              small
-              ghost
-              icon
-              title="贴图到屏幕（Snipaste 悬浮置顶）"
-              onClick={() =>
-                void PinShot.pinClip(it.id).then(
-                  () => ctx.toast("已贴图到屏幕"),
-                  (e: Error) => ctx.toast(e.message, true),
-                )
-              }
-            >
-              <Pin size={14} />
-            </Btn>
-          )}
-          <Btn small ghost icon title={it.favorite ? "取消收藏" : "收藏"} on={it.favorite} onClick={props.onFavorite}>
-            {it.favorite ? <StarOff size={14} /> : <Star size={14} />}
-          </Btn>
-          <Btn small ghost icon title={it.note ? "修改备注" : "写备注"} onClick={props.onNote}>
-            <StickyNote size={14} />
-          </Btn>
-          <Btn small ghost icon title="删除" onClick={props.onRemove}>
-            <Trash2 size={14} />
-          </Btn>
-          <Btn small onClick={props.onCopy}>
-            <Copy size={14} /> 复制
-          </Btn>
-          {!ctx.detached && (
-            <Btn small primary onClick={props.onUse}>
-              <ClipboardPaste size={14} /> 粘贴
-            </Btn>
+          {!compact && <span class="fx-meta">← → 上一条、下一条</span>}
+          {!compact && <span class="fx-spacer" />}
+          {compact ? (
+            <>
+              <Btn small ghost icon title={it.favorite ? "取消收藏" : "收藏"} on={it.favorite} onClick={props.onFavorite}>
+                {it.favorite ? <StarOff size={14} /> : <Star size={14} />}
+              </Btn>
+              <button type="button" class="ui-btn is-small is-ghost is-icon" title="更多操作" onClick={props.onMenu}>
+                <MoreHorizontal size={15} />
+              </button>
+              {it.kind === "text" && it.masked && revealed && (
+                <Btn small ghost onClick={() => setRevealed(false)}>
+                  <EyeOff size={14} /> 隐藏
+                </Btn>
+              )}
+              <span class="fx-spacer" />
+              <Btn small onClick={props.onCopy}>
+                <Copy size={14} /> 复制
+              </Btn>
+              {!ctx.detached && (
+                <Btn small primary onClick={props.onUse}>
+                  <ClipboardPaste size={14} /> 粘贴
+                </Btn>
+              )}
+            </>
+          ) : (
+            <>
+              {it.kind === "text" && it.masked && revealed && (
+                <Btn small ghost onClick={() => setRevealed(false)}>
+                  <EyeOff size={14} /> 隐藏
+                </Btn>
+              )}
+              {it.cleanUrl && (
+                <Btn small ghost onClick={() => void Clips.copyText(it.cleanUrl!).then(() => ctx.toast("已复制清洗后的链接"))}>
+                  <Link2 size={14} /> 去追踪复制
+                </Btn>
+              )}
+              {it.timestamp && (
+                <Btn small ghost onClick={() => void Clips.copyText(it.timestamp!).then(() => ctx.toast("已复制本地时间"))}>
+                  <CalendarDays size={14} /> 复制时间
+                </Btn>
+              )}
+              {it.kind === "text" && (
+                <Btn small ghost icon title={`继续处理（${ctx.platform === "darwin" ? "⌘E" : "Ctrl+E"} 带回主搜索框）`} onClick={() => ctx.chain(text)}>
+                  <Forward size={14} />
+                </Btn>
+              )}
+              {it.kind === "text" && (
+                <Btn small ghost icon title={it.masked ? "取消打码" : "设为打码"} on={it.masked} onClick={props.onToggleMask}>
+                  {it.masked ? <Eye size={14} /> : <EyeOff size={14} />}
+                </Btn>
+              )}
+              {(it.kind === "image" || (it.kind === "text" && !it.masked)) && (
+                <Btn
+                  small
+                  ghost
+                  icon
+                  title="贴图到屏幕（Snipaste 悬浮置顶）"
+                  onClick={() =>
+                    void PinShot.pinClip(it.id).then(
+                      () => ctx.toast("已贴图到屏幕"),
+                      (e: Error) => ctx.toast(e.message, true),
+                    )
+                  }
+                >
+                  <Pin size={14} />
+                </Btn>
+              )}
+              <Btn small ghost icon title={it.favorite ? "取消收藏" : "收藏"} on={it.favorite} onClick={props.onFavorite}>
+                {it.favorite ? <StarOff size={14} /> : <Star size={14} />}
+              </Btn>
+              <Btn small ghost icon title={it.note ? "修改备注" : "写备注"} onClick={props.onNote}>
+                <StickyNote size={14} />
+              </Btn>
+              <Btn small ghost icon title="删除" onClick={props.onRemove}>
+                <Trash2 size={14} />
+              </Btn>
+              <Btn small onClick={props.onCopy}>
+                <Copy size={14} /> 复制
+              </Btn>
+              {!ctx.detached && (
+                <Btn small primary onClick={props.onUse}>
+                  <ClipboardPaste size={14} /> 粘贴
+                </Btn>
+              )}
+            </>
           )}
         </div>
       </div>
