@@ -232,30 +232,29 @@ export function AIModelSettings({ config, update, flash }: SectionProps) {
       description="统一管理所有 API 密钥与模型，翻译、精读、识图可按需选用和排序"
       help="扁平结构：每条记录就是一个可直接调用的模型。同一家服务商想配多个模型时，点卡片上的「复制」会自动带过去密钥。"
       actions={
-        <Button primary={adding || providers.length === 0} onClick={() => setAdding(!adding)}>
-          {adding ? "收起" : "添加模型"}
-        </Button>
+        providers.length > 0 && (
+          <Button primary={!adding} onClick={() => setAdding(!adding)}>
+            {adding ? "收起" : "添加模型"}
+          </Button>
+        )
+      }
+      before={
+        (adding || providers.length === 0) && (
+          <div class="st-card st-ai-presets">
+            <div class="st-row-desc">{providers.length === 0 ? "选择模板添加第一个 AI 模型：" : "选择模板新建条目："}</div>
+            <div class="st-ai-preset-grid">
+              {presets.map((p) => (
+                <button key={p.label} type="button" class="st-ai-preset-card" onClick={() => addFromPreset(p)}>
+                  <strong>{p.label}</strong>
+                  <span>{p.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )
       }
     >
-      {(adding || providers.length === 0) && (
-        <div class="st-ai-presets">
-          <div class="st-row-desc">选择模板新建条目：</div>
-          <div class="st-ai-preset-grid">
-            {presets.map((p) => (
-              <button key={p.label} type="button" class="st-ai-preset-card" onClick={() => addFromPreset(p)}>
-                <strong>{p.label}</strong>
-                <span>{p.hint}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {providers.length === 0 && !adding && (
-        <div class="st-empty">还没有添加 AI 模型，点右上角「添加模型」开始配置。</div>
-      )}
-
-      {providers.map((p) => {
+      {providers.length > 0 && providers.map((p) => {
         const shown = openID === p.id;
         const status = aiReadyLabel(p, keys);
         const test = tests[p.id];

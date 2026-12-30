@@ -229,23 +229,25 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
         actions={
           <span class="st-inline">
             <Button onClick={() => navigate("ai")}>管理 AI 模型</Button>
-            <Button primary={pickingSvc} disabled={unusedSvcAI.length === 0} onClick={() => setPickingSvc(!pickingSvc)}>
+            <Button primary={!pickingSvc} disabled={unusedSvcAI.length === 0} onClick={() => setPickingSvc(!pickingSvc)}>
               {pickingSvc ? "收起" : "添加模型"}
             </Button>
           </span>
         }
+        before={
+          pickingSvc && unusedSvcAI.length > 0 && (
+            <div class="st-card st-picker-card">
+              <span class="st-row-desc">从 AI 模型池添加：</span>
+              {unusedSvcAI.map((p) => (
+                <button key={p.id} type="button" class="st-picker-item" onClick={() => addServiceAI(p.id)}>
+                  <span>{p.name}</span>
+                  <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>
+                </button>
+              ))}
+            </div>
+          )
+        }
       >
-        {pickingSvc && unusedSvcAI.length > 0 && (
-          <div class="st-picker-bar">
-            <span class="st-row-desc">从 AI 模型池添加：</span>
-            {unusedSvcAI.map((p) => (
-              <button key={p.id} type="button" class="st-picker-item" onClick={() => addServiceAI(p.id)}>
-                <span>{p.name}</span>
-                <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>
-              </button>
-            ))}
-          </div>
-        )}
         {aiProviders.length === 0 && (
           <div class="st-notice">
             <span>
@@ -328,23 +330,25 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
         actions={
           <span class="st-inline">
             <Button onClick={() => navigate("ai")}>管理 AI 模型</Button>
-            <Button primary={pickingStudy} disabled={unusedStudyAI.length === 0} onClick={() => setPickingStudy(!pickingStudy)}>
+            <Button primary={!pickingStudy} disabled={unusedStudyAI.length === 0} onClick={() => setPickingStudy(!pickingStudy)}>
               {pickingStudy ? "收起" : "添加模型"}
             </Button>
           </span>
         }
+        before={
+          pickingStudy && unusedStudyAI.length > 0 && (
+            <div class="st-card st-picker-card">
+              <span class="st-row-desc">选择要用于精读的模型：</span>
+              {unusedStudyAI.map((p) => (
+                <button key={p.id} type="button" class="st-picker-item" onClick={() => addStudyAI(p.id)}>
+                  <span>{p.name}</span>
+                  <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>
+                </button>
+              ))}
+            </div>
+          )
+        }
       >
-        {pickingStudy && unusedStudyAI.length > 0 && (
-          <div class="st-picker-bar">
-            <span class="st-row-desc">选择要用于精读的模型：</span>
-            {unusedStudyAI.map((p) => (
-              <button key={p.id} type="button" class="st-picker-item" onClick={() => addStudyAI(p.id)}>
-                <span>{p.name}</span>
-                <span class="st-tag">{aiKindLabel[p.kind] ?? p.kind}</span>
-              </button>
-            ))}
-          </div>
-        )}
         {studyList.length === 0 ? (
           <Row
             label="自动模式"

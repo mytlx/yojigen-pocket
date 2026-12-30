@@ -65,7 +65,7 @@ export function OcrSettings({ info, config, update, navigate }: SectionProps) {
           <span class="st-inline">
             <Button onClick={() => navigate("ai")}>管理 AI 模型</Button>
             <Button
-              primary={picking}
+              primary={!picking}
               disabled={!canAddSystem && unusedAI.length === 0}
               onClick={() => setPicking(!picking)}
             >
@@ -75,7 +75,7 @@ export function OcrSettings({ info, config, update, navigate }: SectionProps) {
         </Row>
 
         {picking && (canAddSystem || unusedAI.length > 0) && (
-          <div class="st-picker-bar">
+          <div class="st-picker-inset">
             <span class="st-row-desc">选择要加入的引擎：</span>
             {canAddSystem && (
               <button type="button" class="st-picker-item" onClick={() => addEngine("system")}>

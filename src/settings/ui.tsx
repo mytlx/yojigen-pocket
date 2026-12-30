@@ -10,13 +10,15 @@ export function Section({
   description,
   help,
   actions,
+  before,
   children,
 }: {
   title?: string;
   description?: string;
   help?: string;
   actions?: ComponentChildren;
-  children: ComponentChildren;
+  before?: ComponentChildren;
+  children?: ComponentChildren;
 }) {
   return (
     <section class="st-section">
@@ -36,7 +38,8 @@ export function Section({
           {actions && <div class="st-section-actions">{actions}</div>}
         </div>
       )}
-      <div class="st-card">{children}</div>
+      {before}
+      {children && <div class="st-card">{children}</div>}
     </section>
   );
 }
