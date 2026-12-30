@@ -60,7 +60,7 @@ func TestYoudaoRequest(t *testing.T) {
 	YoudaoEndpoint = srv.URL
 	cfg := store.DefaultConfig().Translate
 	cfg.YoudaoAppKey = "app"
-	res, err := Translate(context.Background(), cfg, func(string) string { return "secret" }, Request{Text: "apple", To: "auto", Provider: "youdao"}, Hooks{})
+	res, err := Translate(context.Background(), store.AIConfig{}, cfg, func(string) string { return "secret" }, Request{Text: "apple", To: "auto", Provider: "youdao"}, Hooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestYoudaoError(t *testing.T) {
 	YoudaoEndpoint = srv.URL
 	cfg := store.DefaultConfig().Translate
 	cfg.YoudaoAppKey = "app"
-	_, err := Translate(context.Background(), cfg, func(string) string { return "secret" }, Request{Text: "x", Provider: "youdao"}, Hooks{})
+	_, err := Translate(context.Background(), store.AIConfig{}, cfg, func(string) string { return "secret" }, Request{Text: "x", Provider: "youdao"}, Hooks{})
 	if err == nil || !strings.Contains(err.Error(), "签名") {
 		t.Errorf("应说明错误原因：%v", err)
 	}
@@ -95,16 +95,20 @@ func TestBaiduRequest(t *testing.T) {
 	BaiduEndpoint = srv.URL
 	cfg := store.DefaultConfig().Translate
 	cfg.BaiduAppID = "id"
-	res, err := Translate(context.Background(), cfg, func(string) string { return "key" }, Request{Text: "a\nb", To: "ja", Provider: "baidu"}, Hooks{})
+	res, err := Translate(context.Background(), store.AIConfig{}, cfg, func(string) string { return "key" }, Request{Text: "a\nb", To: "ja", Provider: "baidu"}, Hooks{})
 	if err != nil || res.Text != "第一行\n第二行" {
 		t.Errorf("%+v %v", res, err)
 	}
 }
 
 func TestMissingKeys(t *testing.T) {
-	for _, p := range []string{"claude", "openai", "youdao", "baidu"} {
+	ai := store.AIConfig{Providers: []store.AIProvider{
+		{ID: "cl", Name: "Claude", Kind: llm.Claude, Model: "claude-opus-5-5"},
+		{ID: "oa", Name: "OpenAI", Kind: llm.OpenAI, BaseURL: "https://api.openai.com/v1", Model: "gpt-4o-mini"},
+	}}
+	for _, p := range []string{"cl", "oa", "youdao", "baidu"} {
 		cfg := store.DefaultConfig().Translate
-		_, err := Translate(context.Background(), cfg, func(string) string { return "" }, Request{Text: "hi", Provider: p}, Hooks{})
+		_, err := Translate(context.Background(), ai, cfg, func(string) string { return "" }, Request{Text: "hi", Provider: p}, Hooks{})
 		if err == nil || !strings.Contains(err.Error(), "设置") {
 			t.Errorf("%s 未配置时应提示去设置：%v", p, err)
 		}
@@ -126,9 +130,9 @@ func TestOpenAICompatibleStreaming(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := store.DefaultConfig().Translate
-	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL + "/v1", Model: "test-model"}
+	ai := store.AIConfig{Providers: []store.AIProvider{{ID: "oa1", Name: "OpenAI", Kind: llm.OpenAI, BaseURL: srv.URL + "/v1", Model: "test-model"}}}
 	var parts []string
-	res, err := Translate(context.Background(), cfg, func(string) string { return "sk-test" }, Request{Text: "hello, world", Provider: llm.OpenAI}, Hooks{Delta: func(s string) { parts = append(parts, s) }})
+	res, err := Translate(context.Background(), ai, cfg, func(string) string { return "sk-test" }, Request{Text: "hello, world", Provider: "oa1"}, Hooks{Delta: func(s string) { parts = append(parts, s) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,8 +148,8 @@ func TestOpenAICompatibleError(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := store.DefaultConfig().Translate
-	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL, Model: "m"}
-	_, err := Translate(context.Background(), cfg, func(string) string { return "k" }, Request{Text: "hi", Provider: llm.OpenAI}, Hooks{})
+	ai := store.AIConfig{Providers: []store.AIProvider{{ID: "oa1", Name: "OpenAI", Kind: llm.OpenAI, BaseURL: srv.URL, Model: "m"}}}
+	_, err := Translate(context.Background(), ai, cfg, func(string) string { return "k" }, Request{Text: "hi", Provider: "oa1"}, Hooks{})
 	if err == nil || !strings.Contains(err.Error(), "invalid api key") {
 		t.Errorf("应带上接口的错误信息：%v", err)
 	}
@@ -177,9 +181,9 @@ func TestClaudeStreaming(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := store.DefaultConfig().Translate
-	cfg.Claude.BaseURL = srv.URL
+	ai := store.AIConfig{Providers: []store.AIProvider{{ID: "cl1", Name: "Claude", Kind: llm.Claude, BaseURL: srv.URL, Model: store.DefaultClaudeModel}}}
 	var parts []string
-	res, err := Translate(context.Background(), cfg, func(string) string { return "sk-ant-test" }, Request{Text: "hello world", Provider: llm.Claude}, Hooks{Delta: func(s string) { parts = append(parts, s) }})
+	res, err := Translate(context.Background(), ai, cfg, func(string) string { return "sk-ant-test" }, Request{Text: "hello world", Provider: "cl1"}, Hooks{Delta: func(s string) { parts = append(parts, s) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,11 +234,18 @@ func TestServiceOrder(t *testing.T) {
 	defer bd.Close()
 	YoudaoEndpoint, BaiduEndpoint = yd.URL, bd.URL
 
+	ai := store.AIConfig{
+		Migrated: true,
+		Providers: []store.AIProvider{
+			{ID: "oa1", Name: "OpenAI 1", Kind: llm.OpenAI, BaseURL: "https://a/v1", Model: "gpt-4o-mini"},
+			{ID: "cl1", Name: "Claude", Kind: llm.Claude, Model: "claude-opus-5-5"},
+		},
+	}
 	cfg := store.DefaultConfig().Translate
 	cfg.YoudaoAppKey, cfg.BaiduAppID = "app", "id"
-	cfg.Services = []store.TranslateService{{ID: "openai", On: true}, {ID: "youdao", On: true}, {ID: "baidu", On: true}, {ID: "claude", On: false}}
+	cfg.Services = []store.TranslateService{{ID: "oa1", On: true}, {ID: "youdao", On: true}, {ID: "baidu", On: true}, {ID: "cl1", On: false}}
 	keys := func(name string) string {
-		if name == KeyOpenAI {
+		if name == store.AIKeyName("oa1") {
 			return "" // 排在最前，但没填密钥
 		}
 		return "k"
@@ -242,7 +253,7 @@ func TestServiceOrder(t *testing.T) {
 	var started []string
 	run := func() (Result, error) {
 		started = nil
-		return Translate(context.Background(), cfg, keys, Request{Text: "apple"}, Hooks{Start: func(p string) { started = append(started, p) }})
+		return Translate(context.Background(), ai, cfg, keys, Request{Text: "apple"}, Hooks{Start: func(p string) { started = append(started, p) }})
 	}
 	if res, err := run(); err != nil || res.Text != "有道的译文" || res.Provider != "youdao" || len(res.Failed) != 0 || len(started) != 1 {
 		t.Errorf("没填密钥的应当跳过：%+v %v %v", res, err, started)
@@ -264,11 +275,12 @@ func TestServiceOrder(t *testing.T) {
 		t.Errorf("超时应当换下一个：%+v %v", res, err)
 	}
 
-	cfg.Services = []store.TranslateService{{ID: "openai", On: true}, {ID: "youdao", On: false}, {ID: "baidu", On: false}, {ID: "claude", On: false}}
+	cfg.Services = []store.TranslateService{{ID: "oa1", On: true}, {ID: "youdao", On: false}, {ID: "baidu", On: false}, {ID: "cl1", On: false}}
 	if _, err := run(); err != ErrServiceOff {
 		t.Errorf("填好的都关着时要说清楚：%v", err)
 	}
-	cfg.YoudaoAppKey, cfg.BaiduAppID, cfg.Claude.Model = "", "", ""
+	cfg.YoudaoAppKey, cfg.BaiduAppID = "", ""
+	ai.Providers = nil
 	if _, err := run(); err != ErrNoService {
 		t.Errorf("都没填时应当提示去设置：%v", err)
 	}
@@ -279,8 +291,8 @@ func TestQwenMT(t *testing.T) {
 	var got map[string]any
 	srv := chat(t, &got, "我", "我看", "我看到")
 	cfg := store.DefaultConfig().Translate
-	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL, Model: "qwen-mt-plus"}
-	res, err := Translate(context.Background(), cfg, func(string) string { return "k" }, Request{Text: "I see", Provider: llm.OpenAI}, Hooks{})
+	ai := store.AIConfig{Providers: []store.AIProvider{{ID: "mt", Name: "Qwen MT", Kind: llm.OpenAI, BaseURL: srv.URL, Model: "qwen-mt-plus"}}}
+	res, err := Translate(context.Background(), ai, cfg, func(string) string { return "k" }, Request{Text: "I see", Provider: "mt"}, Hooks{})
 	if err != nil || res.Text != "我看到" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -299,13 +311,16 @@ func TestStudy(t *testing.T) {
 	cfg := store.DefaultConfig().Translate
 	none := func(string) string { return "" }
 	perceive := StudyRequest{Text: "perceive"}
-	if _, err := Study(context.Background(), cfg, none, perceive, nil); err != ErrNoStudyModel {
+	if _, err := Study(context.Background(), store.AIConfig{}, cfg, none, perceive, nil); err != ErrNoStudyModel {
 		t.Errorf("没有大模型时应当提示去设置：%v", err)
 	}
-	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL, Model: "qwen-mt-plus"}
-	cfg.Study = store.StudyConfig{Provider: "openai", Model: "qwen-max"}
+	ai := store.AIConfig{Providers: []store.AIProvider{
+		{ID: "mt", Name: "MT", Kind: llm.OpenAI, BaseURL: srv.URL, Model: "qwen-mt-plus"},
+		{ID: "max", Name: "Max", Kind: llm.OpenAI, BaseURL: srv.URL, Model: "qwen-max"},
+	}}
+	cfg.Study = store.StudyConfig{Providers: []string{"max"}}
 	var out strings.Builder
-	model, err := Study(context.Background(), cfg, only(KeyOpenAI), perceive, func(s string) { out.WriteString(s) })
+	model, err := Study(context.Background(), ai, cfg, only(store.AIKeyName("max")), perceive, func(s string) { out.WriteString(s) })
 	if err != nil || model != "qwen-max" || got["model"] != "qwen-max" || out.String() != "## 释义\n感知" {
 		t.Errorf("%q %v %q", model, err, out.String())
 	}
@@ -315,8 +330,12 @@ func TestStudy(t *testing.T) {
 	// 自动：排在前面的接口用不了，换下一个。
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer bad.Close()
-	cfg.Study, cfg.Claude.BaseURL, cfg.OpenAI.Model = store.StudyConfig{Provider: "auto"}, bad.URL, "qwen-max"
-	if model, err := Study(context.Background(), cfg, func(string) string { return "k" }, perceive, func(string) {}); err != nil || model != "qwen-max" {
+	ai.Providers = []store.AIProvider{
+		{ID: "cl", Name: "Claude", Kind: llm.Claude, BaseURL: bad.URL, Model: store.DefaultClaudeModel},
+		{ID: "max", Name: "Max", Kind: llm.OpenAI, BaseURL: srv.URL, Model: "qwen-max"},
+	}
+	cfg.Study = store.StudyConfig{}
+	if model, err := Study(context.Background(), ai, cfg, func(string) string { return "k" }, perceive, func(string) {}); err != nil || model != "qwen-max" {
 		t.Errorf("应当换到下一个模型：%q %v", model, err)
 	}
 	for text, want := range map[string]bool{"perceive": true, "look forward to": true, "画蛇添足": true, "He left.\nShe stayed.": false, "我今天去了一趟银行": false, "The quick brown fox jumps over": false} {
@@ -337,52 +356,50 @@ func only(names ...string) Keys {
 }
 
 func TestStudyModels(t *testing.T) {
-	base := store.DefaultConfig().Translate
-	base.OpenAI = store.LLMConfig{BaseURL: "https://a/v1", Model: "deepseek-chat"}
-	off := []store.TranslateService{{ID: "baidu", On: true}, {ID: "openai"}, {ID: "claude"}, {ID: "youdao"}}
-	both := only(KeyClaude, KeyOpenAI)
+	baseAI := store.AIConfig{
+		Migrated: true,
+		Providers: []store.AIProvider{
+			{ID: "cl", Name: "Claude", Kind: llm.Claude, Model: "claude-opus-5-5"},
+			{ID: "oa", Name: "DeepSeek", Kind: llm.OpenAI, BaseURL: "https://a/v1", Model: "deepseek-chat"},
+			{ID: "gem", Name: "Gemini", Kind: llm.Gemini, Model: "gemini-2.5-flash"},
+		},
+	}
+	both := only(store.AIKeyName("cl"), store.AIKeyName("oa"))
 	for _, c := range []struct {
 		name string
-		edit func(*store.TranslateConfig)
+		edit func(*store.AIConfig, *store.TranslateConfig)
 		keys Keys
 		want string // 能用的模型，按顺序
 		err  string // 或者错误里要有的话
 	}{
-		{name: "自动：按翻译服务的优先级", keys: both, want: "claude:claude-opus-5-5 openai:deepseek-chat"},
-		{name: "自动：翻译服务里关掉了也能用", edit: func(c *store.TranslateConfig) { c.Services = off }, keys: both, want: "openai:deepseek-chat claude:claude-opus-5-5"},
-		{name: "自动：跳过翻译专用模型", edit: func(c *store.TranslateConfig) { c.OpenAI.Model = "Qwen-MT-Plus" }, keys: both, want: "claude:claude-opus-5-5"},
-		{name: "自动：只有翻译专用模型", edit: func(c *store.TranslateConfig) { c.OpenAI.Model = "qwen-mt-plus" }, keys: only(KeyOpenAI), err: "翻译专用模型"},
+		{name: "自动：按 AI 模型池顺序", keys: both, want: "claude:claude-opus-5-5 openai:deepseek-chat"},
+		{name: "自动：包含 Gemini", keys: only(store.AIKeyName("gem")), want: "gemini:gemini-2.5-flash"},
+		{name: "自动：跳过翻译专用模型", edit: func(ai *store.AIConfig, _ *store.TranslateConfig) { ai.Providers[1].Model = "Qwen-MT-Plus" }, keys: both, want: "claude:claude-opus-5-5"},
+		{name: "自动：只有翻译专用模型", edit: func(ai *store.AIConfig, _ *store.TranslateConfig) { ai.Providers[1].Model = "qwen-mt-plus" }, keys: only(store.AIKeyName("oa")), err: "翻译专用模型"},
 		{name: "自动：都没填", keys: only(KeyBaidu), err: ErrNoStudyModel.Error()},
-		{name: "自动：没有选单独的接口，不用它的密钥", keys: only(KeyStudy), err: ErrNoStudyModel.Error()},
-		{name: "指定：换一个模型", edit: func(c *store.TranslateConfig) {
-			c.OpenAI.Model, c.Study = "qwen-mt-plus", store.StudyConfig{Provider: "openai", Model: "qwen-max"}
-		}, keys: both, want: "openai:qwen-max"},
-		{name: "指定：和翻译共用了翻译专用模型", edit: func(c *store.TranslateConfig) { c.OpenAI.Model, c.Study.Provider = "qwen-mt-flash", "openai" }, keys: both, err: "qwen-mt-flash 是翻译专用模型"},
-		{name: "指定：没有接口地址", edit: func(c *store.TranslateConfig) { c.OpenAI.BaseURL, c.Study.Provider = "", "openai" }, keys: both, err: "没有填接口地址"},
-		{name: "指定：没有密钥", edit: func(c *store.TranslateConfig) { c.Study.Provider = "claude" }, keys: only(KeyOpenAI), err: "没有填密钥"},
-		{name: "单独的接口：翻译用 qwen-mt，精读用另一家", edit: func(c *store.TranslateConfig) {
-			c.OpenAI.Model = "qwen-mt-plus"
-			c.Study = store.StudyConfig{Provider: "own", Model: "不该用到", Own: store.StudyAPI{Kind: "openai", LLMConfig: store.LLMConfig{BaseURL: "https://b/v1", Model: "big"}}}
-		}, keys: only(KeyOpenAI, KeyStudy), want: "openai:big"},
-		{name: "单独的接口：Claude 可以不填地址", edit: func(c *store.TranslateConfig) {
-			c.Study = store.StudyConfig{Provider: "own", Own: store.StudyAPI{Kind: "claude", LLMConfig: store.LLMConfig{Model: "claude-opus-5-5"}}}
-		}, keys: only(KeyStudy), want: "claude:claude-opus-5-5"},
-		{name: "单独的接口：没填全，不悄悄改用翻译的", edit: func(c *store.TranslateConfig) { c.Study.Provider = "own" }, keys: both, err: "没有填接口地址、模型、密钥"},
+		{name: "指定顺序：按精读列表顺序", edit: func(_ *store.AIConfig, tc *store.TranslateConfig) { tc.Study.Providers = []string{"oa", "cl"} }, keys: both, want: "openai:deepseek-chat claude:claude-opus-5-5"},
+		{name: "指定：翻译专用模型报错", edit: func(ai *store.AIConfig, tc *store.TranslateConfig) {
+			ai.Providers[1].Model = "qwen-mt-flash"
+			tc.Study.Providers = []string{"oa"}
+		}, keys: both, err: "qwen-mt-flash 是翻译专用模型"},
+		{name: "指定：没有接口地址", edit: func(ai *store.AIConfig, tc *store.TranslateConfig) {
+			ai.Providers[1].BaseURL = ""
+			tc.Study.Providers = []string{"oa"}
+		}, keys: both, err: "没有填接口地址"},
+		{name: "指定：没有密钥", edit: func(_ *store.AIConfig, tc *store.TranslateConfig) { tc.Study.Providers = []string{"cl"} }, keys: only(store.AIKeyName("oa")), err: "没有填密钥"},
 	} {
-		cfg := base
+		ai := store.AIConfig{Migrated: baseAI.Migrated, Providers: slices.Clone(baseAI.Providers)}
+		cfg := store.DefaultConfig().Translate
 		if c.edit != nil {
-			c.edit(&cfg)
+			c.edit(&ai, &cfg)
 		}
-		models, err := StudyModels(cfg, c.keys)
+		models, err := StudyModels(ai, cfg, c.keys)
 		var got []string
 		for _, m := range models {
 			got = append(got, m.Provider+":"+m.Model)
 		}
 		if strings.Join(got, " ") != c.want || (err == nil) != (c.err == "") || (err != nil && !strings.Contains(err.Error(), c.err)) {
 			t.Errorf("%s：得到 %v %v", c.name, got, err)
-		}
-		if cfg.Study.Provider == "own" && len(models) == 1 && models[0].APIKey != KeyStudy {
-			t.Errorf("%s：要用精读自己的密钥，用了 %s", c.name, models[0].APIKey)
 		}
 	}
 }
@@ -427,8 +444,9 @@ func TestStudyWithContext(t *testing.T) {
 	var got map[string]any
 	srv := chat(t, &got, "- **在这句话里**：河岸")
 	cfg := store.DefaultConfig().Translate
-	cfg.Study = store.StudyConfig{Provider: "own", Own: store.StudyAPI{Kind: "openai", LLMConfig: store.LLMConfig{BaseURL: srv.URL, Model: "big"}}}
-	model, err := Study(context.Background(), cfg, only(KeyStudy), StudyRequest{Text: "bank", Context: "We sat on the bank of the river.", To: "zh", Concise: true}, func(string) {})
+	ai := store.AIConfig{Providers: []store.AIProvider{{ID: "big", Name: "Big", Kind: llm.OpenAI, BaseURL: srv.URL, Model: "big"}}}
+	cfg.Study = store.StudyConfig{Providers: []string{"big"}}
+	model, err := Study(context.Background(), ai, cfg, only(store.AIKeyName("big")), StudyRequest{Text: "bank", Context: "We sat on the bank of the river.", To: "zh", Concise: true}, func(string) {})
 	messages, _ := got["messages"].([]any)
 	if err != nil || model != "big" || len(messages) != 2 {
 		t.Fatalf("%q %v %v", model, err, got)

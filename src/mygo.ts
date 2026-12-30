@@ -4,6 +4,21 @@ import { bind, event, type Channel } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AIConfig {
+  providers: AIProvider[];
+  migrated?: boolean;
+}
+
+export interface AIProvider {
+  id: string;
+  name: string;
+  kind: string;
+  baseUrl?: string;
+  model: string;
+  vision?: boolean;
+  noThink?: boolean;
+}
+
 export interface Action {
   type: ActionType;
   title?: string;
@@ -323,6 +338,7 @@ export interface Config {
   disabledPlugins: string[];
   detachOnHotkey: Record<string, boolean>;
   hotkeyInput: Record<string, string>;
+  ai: AIConfig;
   translate: TranslateConfig;
   speech: SpeechConfig;
   ocr: OCRConfig;
@@ -809,7 +825,8 @@ export interface ModuleInfo {
 }
 
 export interface OCRConfig {
-  engine: string;
+  engines?: string[];
+  engine?: string;
   language: string;
   capture?: string;
   captureInstant?: boolean;
@@ -1095,6 +1112,9 @@ export interface Sense {
 /** ServiceState 是一个翻译服务的状态。填好了又开着的才参与自动选择。 */
 export interface ServiceState {
   id: string;
+  name: string;
+  /** openai | claude | gemini | youdao | baidu */
+  kind: string;
   /** 开关开着 */
   on: boolean;
   /** 密钥和必填项填好了 */
@@ -1264,7 +1284,8 @@ export interface StudyAPI {
 }
 
 export interface StudyConfig {
-  provider: string;
+  providers?: string[];
+  provider?: string;
   model?: string;
   own: StudyAPI;
 }
@@ -1642,6 +1663,22 @@ export const Translator = {
   test: bind<[string], string>("Translator.Test", (provider: string) => [provider]),
   /** Translate 翻译文字；大模型的译文边生成边推送。没有指定服务时按设置里的优先级依次试。 */
   translate: bind<[Request, Channel<TranslateEvent>], void>("Translator.Translate", (req: Request, out: Channel<TranslateEvent>) => [req, out]),
+} as const;
+
+/** AI 是统一的 AI 模型池服务，管理各模型的系统凭据密钥、拉取可用模型列表和连通性测试。 */
+export const AI = {
+  /** CopyKey 在系统凭据管理器中把源模型条目的 API 密钥复制给新条目。 */
+  copyKey: bind<[string, string], void>("AI.CopyKey", (fromID: string, toID: string) => [fromID, toID]),
+  /** DeleteKey 删除指定 AI 模型条目在系统凭据管理器中的 API 密钥。 */
+  deleteKey: bind<[string], void>("AI.DeleteKey", (id: string) => [id]),
+  /** FetchModels 从指定 AI 模型条目对应的服务商接口拉取可用模型列表。 */
+  fetchModels: bind<[string], string[]>("AI.FetchModels", (id: string) => [id]),
+  /** KeyStatus 返回每个 AI 模型条目是否已保存 API 密钥（不返回密钥内容本身）。 */
+  keyStatus: bind<[], Record<string, boolean>>("AI.KeyStatus", () => []),
+  /** SetKey 保存或清除指定 AI 模型条目的 API 密钥（存储在系统凭据管理器里）。 */
+  setKey: bind<[string, string], void>("AI.SetKey", (id: string, value: string) => [id, value]),
+  /** Test 测试指定 AI 模型条目的连通性，返回耗时和简短响应。 */
+  test: bind<[string], string>("AI.Test", (id: string) => [id]),
 } as const;
 
 /** Dictionary 是离线词典。 */

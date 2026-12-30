@@ -161,6 +161,7 @@ func (a *App) ready() {
 		}
 	}
 	a.config = store.NewConfigStore(a.paths.Config)
+	a.migrateAIConfig()
 	a.configureLog()
 	logInfo("app", "启动 Yojigen Pocket %s（%s/%s）", a.version, runtime.GOOS, runtime.GOARCH)
 	logDebug("app", "用户目录：%s", a.paths.Home)

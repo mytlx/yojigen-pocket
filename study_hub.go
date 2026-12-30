@@ -59,7 +59,7 @@ func newStudyID() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (h *studyHub) start(cfg store.TranslateConfig, keys translate.Keys, req translate.StudyRequest) string {
+func (h *studyHub) start(ai store.AIConfig, cfg store.TranslateConfig, keys translate.Keys, req translate.StudyRequest) string {
 	id := newStudyID()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	job := &studyJob{
@@ -89,7 +89,7 @@ func (h *studyHub) start(cfg store.TranslateConfig, keys translate.Keys, req tra
 
 	go func() {
 		defer cancel()
-		model, err := translate.Study(ctx, cfg, keys, req, func(delta string) {
+		model, err := translate.Study(ctx, ai, cfg, keys, req, func(delta string) {
 			if delta == "" {
 				return
 			}

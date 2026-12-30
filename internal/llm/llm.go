@@ -28,6 +28,7 @@ import (
 const (
 	Claude = "claude"
 	OpenAI = "openai"
+	Gemini = "gemini"
 )
 
 // Config 是一次调用用到的接口设置。
@@ -75,7 +76,7 @@ type Request struct {
 }
 
 // ErrNotConfigured 表示还没有填写密钥或模型。
-var ErrNotConfigured = errors.New("还没有配置大模型接口：请在「设置 → 翻译」（或「文字识别」）里填写")
+var ErrNotConfigured = errors.New("还没有配置大模型接口：请在「设置 → AI 模型」里填写")
 
 // HTTPClient 是所有接口请求共用的客户端，走全局网络代理设置。测试时可替换。
 var HTTPClient = &http.Client{Transport: netcfg.Transport()}
@@ -93,6 +94,8 @@ func Stream(ctx context.Context, cfg Config, req Request, onDelta func(string)) 
 		return streamClaude(ctx, cfg, req, onDelta)
 	case OpenAI:
 		return streamOpenAI(ctx, cfg, req, onDelta)
+	case Gemini:
+		return streamGemini(ctx, cfg, req, onDelta)
 	}
 	return "", fmt.Errorf("不支持的接口：%s", cfg.Provider)
 }
@@ -359,6 +362,126 @@ func streamOpenAI(ctx context.Context, cfg Config, req Request, onDelta func(str
 		if trimmed := strings.TrimSpace(s); trimmed != "" && !strings.HasPrefix(trimmed, "<think>") {
 			out.WriteString(s)
 			onDelta(s)
+		}
+	}
+	if err := sc.Err(); err != nil && ctx.Err() == nil {
+		return out.String(), err
+	}
+	return out.String(), ctx.Err()
+}
+
+func streamGemini(ctx context.Context, cfg Config, req Request, onDelta func(string)) (string, error) {
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if base == "" {
+		base = "https://generativelanguage.googleapis.com"
+	}
+	parts := make([]map[string]any, 0, 2)
+	if len(req.ImagePNG) > 0 {
+		parts = append(parts, map[string]any{
+			"inline_data": map[string]string{
+				"mime_type": "image/png",
+				"data":      base64.StdEncoding.EncodeToString(req.ImagePNG),
+			},
+		})
+	}
+	parts = append(parts, map[string]any{"text": req.Text})
+	payload := map[string]any{
+		"contents": []map[string]any{{"role": "user", "parts": parts}},
+	}
+	if req.System != "" {
+		payload["system_instruction"] = map[string]any{
+			"parts": []map[string]any{{"text": req.System}},
+		}
+	}
+	if cfg.NoThink {
+		payload["generationConfig"] = map[string]any{
+			"thinkingConfig": map[string]any{"thinkingBudget": 0},
+		}
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	endpoint := fmt.Sprintf("%s/v1beta/models/%s:streamGenerateContent?alt=sse", base, url.PathEscape(cfg.Model))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-goog-api-key", cfg.APIKey)
+	resp, err := HTTPClient.Do(httpReq)
+	if err != nil {
+		return "", fmt.Errorf("连接失败：%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		var e struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "", errors.New("Gemini 密钥无效或没有权限")
+		case http.StatusNotFound:
+			return "", errors.New("找不到这个模型，检查模型名称")
+		case http.StatusTooManyRequests:
+			return "", errors.New("请求太频繁或额度不足，稍后再试")
+		}
+		if resp.StatusCode >= 500 {
+			return "", errors.New("Gemini 服务暂时不可用，稍后再试")
+		}
+		if e.Error.Message != "" {
+			return "", fmt.Errorf("接口返回 %d：%s", resp.StatusCode, e.Error.Message)
+		}
+		return "", fmt.Errorf("接口返回 %d：%s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	var out strings.Builder
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		data = strings.TrimSpace(data)
+		if data == "" || data == "[DONE]" {
+			continue
+		}
+		var chunk struct {
+			Candidates []struct {
+				Content struct {
+					Parts []struct {
+						Text    string `json:"text"`
+						Thought bool   `json:"thought"`
+					} `json:"parts"`
+				} `json:"content"`
+			} `json:"candidates"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte(data), &chunk) != nil {
+			continue
+		}
+		if chunk.Error != nil {
+			return out.String(), errors.New(chunk.Error.Message)
+		}
+		for _, cand := range chunk.Candidates {
+			for _, p := range cand.Content.Parts {
+				if p.Thought || p.Text == "" {
+					continue
+				}
+				out.WriteString(p.Text)
+				onDelta(p.Text)
+			}
 		}
 	}
 	if err := sc.Err(); err != nil && ctx.Err() == nil {

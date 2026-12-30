@@ -595,3 +595,55 @@ func TestClipboardOverlayConfigNormalize(t *testing.T) {
 		t.Fatalf("另一端越界尺寸应被夹紧：%+v", c4.Clipboard)
 	}
 }
+
+func TestAIConfigNormalizeAndOrders(t *testing.T) {
+	c, err := ParseConfig([]byte(`{
+		"ai": {
+			"migrated": true,
+			"providers": [
+				{"id": "ollama", "name": "", "kind": "openai", "baseUrl": " http://localhost:11434/v1 ", "model": " qwen3:1.7b ", "noThink": true},
+				{"id": "ollama", "name": "dup", "kind": "claude", "model": "x"},
+				{"id": " ", "name": "empty"},
+				{"id": "gem", "name": "Gemini", "kind": "gemini", "model": "gemini-2.5-flash", "vision": true},
+				{"id": "bad", "kind": "unknown", "model": "m1"}
+			]
+		},
+		"translate": {
+			"services": [
+				{"id": "ollama", "on": true},
+				{"id": "deleted-ai", "on": true},
+				{"id": "gem", "on": false},
+				{"id": "ollama", "on": false}
+			],
+			"study": {"providers": ["gem", "missing", "ollama", "gem"]}
+		},
+		"ocr": {
+			"engines": ["gem", "missing", "system", "gem"]
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.AI.Providers) != 3 {
+		t.Fatalf("应去重并过滤空 ID，得到 %+v", c.AI.Providers)
+	}
+	if c.AI.Providers[0].Name != "qwen3:1.7b" || c.AI.Providers[0].BaseURL != "http://localhost:11434/v1" {
+		t.Fatalf("ollama 规范化不对：%+v", c.AI.Providers[0])
+	}
+	if c.AI.Providers[2].Kind != "openai" || c.AI.Providers[2].Name != "m1" {
+		t.Fatalf("非法 kind 应回退 openai：%+v", c.AI.Providers[2])
+	}
+	var svcIDs []string
+	for _, s := range c.Translate.Services {
+		svcIDs = append(svcIDs, s.ID)
+	}
+	if got := strings.Join(svcIDs, ","); got != "ollama,gem,youdao,baidu" {
+		t.Fatalf("翻译服务顺序不对：%s", got)
+	}
+	if got := strings.Join(c.Translate.Study.Providers, ","); got != "gem,ollama" {
+		t.Fatalf("精读顺序不对：%s", got)
+	}
+	if got := strings.Join(c.OCR.EffectiveEngines(c.AI), ","); got != "gem,system" {
+		t.Fatalf("OCR 引擎顺序不对：%s", got)
+	}
+}

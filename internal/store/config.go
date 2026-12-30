@@ -224,11 +224,44 @@ type TranslateService struct {
 	On bool   `json:"on"`
 }
 
-// StudyConfig 是 AI 精读的设置。可以和翻译共用接口，也可以单独填一套：翻译用一家，精读用另一家。
+// AIConfig 是统一的 AI 模型池配置，供翻译、AI 精读、文字识别等所有 AI 功能共用。
+type AIConfig struct {
+	Providers []AIProvider `json:"providers"`
+	Migrated  bool         `json:"migrated,omitempty"`
+}
+
+// AIProvider 是一个扁平的可调用 AI 模型条目。API 密钥保存在系统凭据管理器里，键名为 AIKeyName(ID)。
+type AIProvider struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // openai | claude | gemini
+	BaseURL string `json:"baseUrl,omitempty"`
+	Model   string `json:"model"`
+	Vision  bool   `json:"vision,omitempty"`
+	NoThink bool   `json:"noThink,omitempty"`
+}
+
+// AIKeyName 返回指定 AI 模型条目在系统凭据管理器中的键名。
+func AIKeyName(id string) string {
+	return "ai." + id
+}
+
+// Find 按 ID 查找 AI 模型条目。
+func (a AIConfig) Find(id string) (AIProvider, bool) {
+	for _, p := range a.Providers {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return AIProvider{}, false
+}
+
+// StudyConfig 是 AI 精读的设置。Providers 为空时自动按 AI 模型池顺序挑选可用对话模型。
 type StudyConfig struct {
-	Provider string   `json:"provider"`        // auto | claude | openai：共用翻译的接口和密钥；own：用 Own
-	Model    string   `json:"model,omitempty"` // 共用 claude 或 openai 时可以换一个模型，留空和翻译一样
-	Own      StudyAPI `json:"own"`
+	Providers []string `json:"providers,omitempty"` // 指定的 AI 模型 ID 列表（按优先级）
+	Provider  string   `json:"provider,omitempty"`  // 旧配置字段，仅用于首次迁移
+	Model     string   `json:"model,omitempty"`     // 旧配置字段，仅用于首次迁移
+	Own       StudyAPI `json:"own"`                 // 旧配置字段，仅用于首次迁移
 }
 
 // StudyAPI 是 AI 精读单独的接口，密钥也单独存（translate.study）。
@@ -237,23 +270,37 @@ type StudyAPI struct {
 	LLMConfig
 }
 
-// translateServices 是支持的翻译服务，也是默认的顺序。
-var translateServices = []string{"claude", "openai", "youdao", "baidu"}
+// traditionalTranslateServices 是传统非 AI 翻译服务。
+var traditionalTranslateServices = []string{"youdao", "baidu"}
 
-// ServiceOrder 返回整理好的优先级：去掉不认识的和重复的，补上缺的。
-// 旧配置没有这一项，原来选的那个排第一。
-func (t TranslateConfig) ServiceOrder() []TranslateService {
+// ServiceOrder 返回整理好的翻译服务优先级：保留有效的 AI 模型池条目与传统服务（有道、百度），
+// 去掉重复与已不存在的项，并确保传统服务始终存在于列表末尾。
+func (t TranslateConfig) ServiceOrder(ai AIConfig) []TranslateService {
 	list := t.Services
 	if len(list) == 0 && t.Provider != "" {
 		list = []TranslateService{{ID: t.Provider, On: true}}
 	}
-	out := make([]TranslateService, 0, len(translateServices))
-	for _, s := range list {
-		if slices.Contains(translateServices, s.ID) && !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == s.ID }) {
-			out = append(out, s)
+	valid := func(id string) bool {
+		if slices.Contains(traditionalTranslateServices, id) {
+			return true
 		}
+		if _, ok := ai.Find(id); ok {
+			return true
+		}
+		// 迁移前暂保留旧的 claude / openai 顺序，交给 migrateAIConfig 映射。
+		if !ai.Migrated && (id == "claude" || id == "openai") {
+			return true
+		}
+		return false
 	}
-	for _, id := range translateServices {
+	out := make([]TranslateService, 0, len(list)+len(traditionalTranslateServices))
+	for _, s := range list {
+		if !valid(s.ID) || slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == s.ID }) {
+			continue
+		}
+		out = append(out, s)
+	}
+	for _, id := range traditionalTranslateServices {
 		if !slices.ContainsFunc(out, func(o TranslateService) bool { return o.ID == id }) {
 			out = append(out, TranslateService{ID: id, On: true})
 		}
@@ -298,12 +345,35 @@ func DefaultEdgeVoices() map[string]string {
 
 // OCRConfig 是截图识别设置。
 type OCRConfig struct {
-	Engine   string `json:"engine"`   // system | claude | openai（大模型接口复用翻译里的设置）
-	Language string `json:"language"` // 系统识别的语言：zh（中文+英文）| en | ja | ko
+	Engines  []string `json:"engines,omitempty"` // 按优先级排列的识别引擎：system 或 AI 模型 ID
+	Engine   string   `json:"engine,omitempty"`  // 旧配置字段，仅用于首次迁移
+	Language string   `json:"language"`          // 系统识别的语言：zh（中文+英文）| en | ja | ko
 	// Capture 是截图的方式：builtin（自己的框选界面）| system（系统自带的）；空的时候 Windows 用自己的，macOS 用系统的。
 	Capture string `json:"capture,omitempty"`
 	// CaptureInstant 松开鼠标就完成，不用再按回车确认。
 	CaptureInstant bool `json:"captureInstant,omitempty"`
+}
+
+// EffectiveEngines 返回整理后的识别引擎优先级（去重、过滤失效 ID）；为空时默认 ["system"]。
+func (o OCRConfig) EffectiveEngines(ai AIConfig) []string {
+	var out []string
+	for _, id := range o.Engines {
+		id = strings.TrimSpace(id)
+		if id == "" || slices.Contains(out, id) {
+			continue
+		}
+		if id == "system" {
+			out = append(out, id)
+			continue
+		}
+		if _, ok := ai.Find(id); ok {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"system"}
+	}
+	return out
 }
 
 // SelectionConfig 是「带入选中的文字」设置。
@@ -399,6 +469,7 @@ type Config struct {
 	DisabledPlugins []string            `json:"disabledPlugins"` // 停用的扩展：不加载、不占快捷键、窗口和后端进程都关掉
 	DetachOnHotkey  map[string]bool     `json:"detachOnHotkey"`  // 这些命令按直达热键时直接以独立窗口打开
 	HotkeyInput     map[string]string   `json:"hotkeyInput"`     // 这些命令按直达热键时带入的内容：selection（默认）| clipboard | both | none
+	AI              AIConfig            `json:"ai"`
 	Translate       TranslateConfig     `json:"translate"`
 	Speech          SpeechConfig        `json:"speech"`
 	OCR             OCRConfig           `json:"ocr"`
@@ -479,6 +550,7 @@ func DefaultConfig() *Config {
 		DisabledPlugins: []string{},
 		DetachOnHotkey:  map[string]bool{},
 		HotkeyInput:     map[string]string{},
+		AI:              AIConfig{Providers: []AIProvider{}},
 		Speech: SpeechConfig{
 			Word: "youdao", Sentence: "edge", Accent: "us",
 			Edge:   EdgeTTS{Mode: "auto", Command: "edge-tts", Voices: DefaultEdgeVoices()},
@@ -737,9 +809,53 @@ func (c *Config) Normalize() {
 			delete(c.HotkeyInput, id)
 		}
 	}
+	// 先整理 AI 模型池，再整理依赖它的翻译、精读和 OCR 顺序。
+	if c.AI.Providers == nil {
+		c.AI.Providers = []AIProvider{}
+	} else {
+		seenAI := map[string]bool{}
+		cleaned := make([]AIProvider, 0, len(c.AI.Providers))
+		for _, p := range c.AI.Providers {
+			p.ID = strings.TrimSpace(p.ID)
+			if p.ID == "" || seenAI[p.ID] {
+				continue
+			}
+			seenAI[p.ID] = true
+			p.Name = strings.TrimSpace(p.Name)
+			p.BaseURL = strings.TrimSpace(p.BaseURL)
+			p.Model = strings.TrimSpace(p.Model)
+			switch p.Kind {
+			case "openai", "claude", "gemini":
+			default:
+				p.Kind = "openai"
+			}
+			if p.Name == "" {
+				if p.Model != "" {
+					p.Name = p.Model
+				} else {
+					p.Name = p.ID
+				}
+			}
+			cleaned = append(cleaned, p)
+		}
+		c.AI.Providers = cleaned
+	}
 	t := &c.Translate
-	t.Services = t.ServiceOrder()
+	t.Services = t.ServiceOrder(c.AI)
 	t.Provider = t.Services[0].ID
+	if len(t.Study.Providers) > 0 {
+		var sp []string
+		for _, id := range t.Study.Providers {
+			id = strings.TrimSpace(id)
+			if id == "" || slices.Contains(sp, id) {
+				continue
+			}
+			if _, ok := c.AI.Find(id); ok {
+				sp = append(sp, id)
+			}
+		}
+		t.Study.Providers = sp
+	}
 	switch t.Study.Provider {
 	case "claude", "openai", "own":
 	default:
@@ -769,6 +885,9 @@ func (c *Config) Normalize() {
 	case "system", "claude", "openai":
 	default:
 		c.OCR.Engine = "system"
+	}
+	if len(c.OCR.Engines) > 0 {
+		c.OCR.Engines = c.OCR.EffectiveEngines(c.AI)
 	}
 	switch c.OCR.Language {
 	case "zh", "en", "ja", "ko":

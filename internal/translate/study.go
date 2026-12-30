@@ -24,48 +24,40 @@ type StudyRequest struct {
 }
 
 // ErrNoStudyModel 表示没有能用来精读的大模型。
-var ErrNoStudyModel = errors.New("AI 精读要用大模型：请在「设置 → 翻译」里填好 Claude 或 OpenAI 兼容接口，也可以给精读单独填一套")
+var ErrNoStudyModel = errors.New("AI 精读要用大模型：请在「设置 → AI 模型」里添加并配置一个模型")
 
 // StudyModels 列出 AI 精读能用的接口和模型，从前往后试。没有能用的时候，错误里说明缺什么。
 //
-// 设置里指定了就只有那一个。自动时按翻译服务的优先级找填好的大模型：翻译服务的开关只管翻译，
-// 关掉的照样能精读；跳过讲不了语法的翻译专用模型。
-func StudyModels(cfg store.TranslateConfig, keys Keys) ([]llm.Config, error) {
-	shared := func(id string) llm.Config {
-		if id == llm.OpenAI {
-			return llm.Config{Provider: id, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, APIKey: keys(KeyOpenAI), NoThink: cfg.OpenAI.NoThink}
-		}
-		return llm.Config{Provider: llm.Claude, BaseURL: cfg.Claude.BaseURL, Model: cfg.Claude.Model, APIKey: keys(KeyClaude)}
-	}
-	one := func(c llm.Config) ([]llm.Config, error) {
-		if err := usable(c); err != nil {
-			return nil, err
-		}
-		return []llm.Config{c}, nil
-	}
-	switch id := cfg.Study.Provider; id {
-	case "own":
-		own := cfg.Study.Own
-		return one(llm.Config{Provider: own.Kind, BaseURL: own.BaseURL, Model: own.Model, APIKey: keys(KeyStudy), NoThink: own.NoThink})
-	case llm.Claude, llm.OpenAI:
-		c := shared(id)
-		if cfg.Study.Model != "" {
-			c.Model = cfg.Study.Model
-		}
-		return one(c)
-	}
+// 当 cfg.Study.Providers 非空时按该顺序选用；为空时自动按 AI 模型池顺序挑选可用对话模型（跳过翻译专用模型）。
+func StudyModels(ai store.AIConfig, cfg store.TranslateConfig, keys Keys) ([]llm.Config, error) {
 	var out []llm.Config
 	reason := ErrNoStudyModel
-	for _, s := range cfg.ServiceOrder() {
-		if (s.ID != llm.Claude && s.ID != llm.OpenAI) || !Configured(cfg, keys, s.ID) {
-			continue
-		}
-		c := shared(s.ID)
+	tryAdd := func(p store.AIProvider) {
+		c := LLMConfigFor(p, keys)
 		if err := usable(c); err != nil {
 			reason = err
-			continue
+			return
 		}
 		out = append(out, c)
+	}
+	if len(cfg.Study.Providers) > 0 {
+		for _, id := range cfg.Study.Providers {
+			p, ok := ai.Find(id)
+			if !ok {
+				continue
+			}
+			tryAdd(p)
+		}
+		if len(out) == 0 {
+			return nil, reason
+		}
+		return out, nil
+	}
+	for _, p := range ai.Providers {
+		if !Configured(ai, cfg, keys, p.ID) {
+			continue
+		}
+		tryAdd(p)
 	}
 	if len(out) == 0 {
 		return nil, reason
@@ -87,9 +79,9 @@ func usable(c llm.Config) error {
 	}
 	switch {
 	case len(missing) > 0:
-		return fmt.Errorf("AI 精读用的接口还没有填%s：请在「设置 → 翻译」里补上", strings.Join(missing, "、"))
+		return fmt.Errorf("AI 精读用的模型还没有填%s：请在「设置 → AI 模型」里补上", strings.Join(missing, "、"))
 	case isQwenMT(c.Model):
-		return fmt.Errorf("%s 是翻译专用模型，讲不了词义和语法：请在「设置 → 翻译」的 AI 精读里换一个模型，或者单独填一套接口", c.Model)
+		return fmt.Errorf("%s 是翻译专用模型，讲不了词义和语法：请在「设置 → 翻译」的 AI 精读里换一个模型", c.Model)
 	}
 	return nil
 }
@@ -198,11 +190,11 @@ func studyPrompt(req StudyRequest) (system, text string) {
 }
 
 // Study 用大模型细讲一个词或一段文字，Markdown 逐段交给 onDelta。只在用户点了之后才调用。
-func Study(ctx context.Context, cfg store.TranslateConfig, keys Keys, req StudyRequest, onDelta func(string)) (model string, err error) {
+func Study(ctx context.Context, ai store.AIConfig, cfg store.TranslateConfig, keys Keys, req StudyRequest, onDelta func(string)) (model string, err error) {
 	if strings.TrimSpace(req.Text) == "" {
 		return "", errors.New("没有要精读的内容")
 	}
-	models, err := StudyModels(cfg, keys)
+	models, err := StudyModels(ai, cfg, keys)
 	if err != nil {
 		return "", err
 	}

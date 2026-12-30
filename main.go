@@ -42,6 +42,7 @@ func main() {
 	mygo.Bind(&Settings{a: a})
 	mygo.Bind(&Windows{a: a})
 	mygo.Bind(&Translator{a: a})
+	mygo.Bind(&AI{a: a})
 	mygo.Bind(&Dictionary{a: a})
 	mygo.Bind(&Hosts{a: a})
 	mygo.Bind(&OCR{a: a})

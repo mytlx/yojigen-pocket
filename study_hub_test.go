@@ -32,12 +32,12 @@ func TestStudyHubFollowAndRelay(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	ai := store.AIConfig{Providers: []store.AIProvider{{ID: "oa1", Name: "Ollama", Kind: "openai", BaseURL: srv.URL + "/v1", Model: "qwen3:1.7b", NoThink: true}}}
 	cfg := store.DefaultConfig().Translate
-	cfg.Study.Provider = "openai"
-	cfg.OpenAI = store.LLMConfig{BaseURL: srv.URL + "/v1", Model: "qwen3:1.7b", NoThink: true}
+	cfg.Study.Providers = []string{"oa1"}
 
 	hub := newStudyHub()
-	id := hub.start(cfg, func(string) string { return "" }, translate.StudyRequest{Text: "hello", From: "en", To: "zh"})
+	id := hub.start(ai, cfg, func(string) string { return "" }, translate.StudyRequest{Text: "hello", From: "en", To: "zh"})
 
 	// 第一个订阅者在流式进行中离开（模拟主窗口分离销毁）。
 	ctx1, cancel1 := context.WithCancel(context.Background())

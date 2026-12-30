@@ -28,7 +28,6 @@ import (
 	"github.com/egoist/mygo"
 
 	"yojigen-pocket/internal/core"
-	"yojigen-pocket/internal/llm"
 	"yojigen-pocket/internal/ocr"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
@@ -416,16 +415,6 @@ func cleanupOld(dir string, keep int) {
 	}
 }
 
-func (a *App) llmConfig(provider string) llm.Config {
-	t := a.config.Get().Translate
-	switch provider {
-	case llm.OpenAI:
-		return llm.Config{Provider: llm.OpenAI, BaseURL: t.OpenAI.BaseURL, Model: t.OpenAI.Model, APIKey: a.secret(translate.KeyOpenAI), NoThink: t.OpenAI.NoThink}
-	default:
-		return llm.Config{Provider: llm.Claude, BaseURL: t.Claude.BaseURL, Model: t.Claude.Model, APIKey: a.secret(translate.KeyClaude)}
-	}
-}
-
 // secretStore 存放密钥。端到端测试的构建换成内存里的，不碰用户真实的钥匙串。
 type secretStore interface {
 	Get(name string) ([]byte, error)
@@ -444,11 +433,47 @@ func (a *App) secret(name string) string {
 }
 
 func (a *App) recognize(ctx context.Context, path string) (ocr.Result, error) {
-	cfg := a.config.Get().OCR
-	return ocr.Recognize(ctx, path, ocr.Options{
-		Engine: cfg.Engine, Language: cfg.Language, Model: a.llmConfig(cfg.Engine),
-		TempDir: filepath.Join(a.paths.Cache, "ocr"),
-	})
+	cfg := a.config.Get()
+	engines := cfg.OCR.EffectiveEngines(cfg.AI)
+	var lastErr error
+	for i, id := range engines {
+		var opts ocr.Options
+		if id == "system" {
+			opts = ocr.Options{
+				Engine:   "system",
+				Language: cfg.OCR.Language,
+				TempDir:  filepath.Join(a.paths.Cache, "ocr"),
+			}
+		} else if p, ok := cfg.AI.Find(id); ok {
+			opts = ocr.Options{
+				Engine:   p.Kind,
+				Language: cfg.OCR.Language,
+				Model:    a.aiLLMConfig(p),
+				TempDir:  filepath.Join(a.paths.Cache, "ocr"),
+			}
+		} else {
+			continue
+		}
+		res, err := ocr.Recognize(ctx, path, opts)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return ocr.Result{}, ctx.Err()
+		}
+		if i < len(engines)-1 {
+			name := "系统离线"
+			if id != "system" {
+				name = translate.ProviderName(cfg.AI, id)
+			}
+			logWarn("ocr", "%s 识别失败，切换下一个引擎：%v", name, err)
+		}
+	}
+	if lastErr != nil {
+		return ocr.Result{}, lastErr
+	}
+	return ocr.Result{}, errors.New("没有可用的文字识别引擎")
 }
 
 var errScreenPermission = errors.New("没有「屏幕录制」权限，截不到其他应用的窗口。请在「系统设置 → 隐私与安全性 → 屏幕录制」里允许 Yojigen Pocket，然后重启本应用")
