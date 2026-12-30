@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
 	"yojigen-pocket/internal/store"
@@ -475,7 +476,7 @@ func (c *Clips) Paste(ctx context.Context, id string) (bool, error) {
 				c.a.overlayPasting.Store(false)
 			}()
 			if hide {
-				c.a.hideClipboardOverlay(false)
+				c.a.hideOverlay(false)
 			}
 			c.a.restoreOverlayTarget(target)
 			time.Sleep(55 * time.Millisecond)
@@ -503,10 +504,10 @@ func (c *Clips) Paste(ctx context.Context, id string) (bool, error) {
 }
 
 // HideOverlay 关闭（隐藏复用）剪贴板快捷浮窗并把焦点还回之前的窗口。
-func (c *Clips) HideOverlay() { c.a.hideClipboardOverlay(true) }
+func (c *Clips) HideOverlay() { c.a.hideOverlay(true) }
 
 // SetOverlayPinned 切换剪贴板快捷浮窗的临时图钉状态（钉住后失焦与粘贴都不自动隐藏）。
-func (c *Clips) SetOverlayPinned(pinned bool) { c.a.setClipboardOverlayPinned(pinned) }
+func (c *Clips) SetOverlayPinned(pinned bool) { c.a.setOverlayPinned(pinned) }
 
 // OverlayPinned 返回剪贴板快捷浮窗当前是否被图钉钉住。
 func (c *Clips) OverlayPinned() bool { return c.a.overlayPinned.Load() }
@@ -594,6 +595,118 @@ func (c *Clips) SaveImage(ctx context.Context, id string) (string, error) {
 	}
 	return dst, store.WriteFileAtomic(dst, data)
 }
+
+// --- 文本片段 ---
+
+// Snippets 是文本片段页与设置页的服务。
+type Snippets struct{ a *App }
+
+// List 按关键词与分组列出文本片段。
+func (s *Snippets) List(query, group string) []providers.Snippet {
+	return s.a.snippets.Filter(query, group)
+}
+
+// Groups 返回去重排序后的非空子目录分组列表。
+func (s *Snippets) Groups() []string { return s.a.snippets.Groups() }
+
+// Fields 返回片段中的动态参数字段定义。
+func (s *Snippets) Fields(id string) []core.Field { return s.a.snippets.Fields(id) }
+
+// Save 新建或更新指定分组下的片段，返回保存后的新 ID。
+func (s *Snippets) Save(oldID, group, name, body string) (string, error) {
+	id, err := s.a.snippets.SaveInGroup(oldID, group, name, body)
+	if err == nil {
+		ResultsChanged.Broadcast(struct{}{})
+	}
+	return id, err
+}
+
+// Delete 删除文本片段并清理空分组目录。
+func (s *Snippets) Delete(id string) error {
+	err := s.a.snippets.Delete(id)
+	if err == nil {
+		ResultsChanged.Broadcast(struct{}{})
+	}
+	return err
+}
+
+// Copy 展开变量与动态参数并复制到剪贴板。
+func (s *Snippets) Copy(id string, args map[string]string) error {
+	sn, ok := s.a.snippets.Get(id)
+	if !ok {
+		return errors.New("找不到这个片段")
+	}
+	text, _ := providers.ExpandTemplateWith(sn.Body, s.a.host.ReadClipboardText(), args)
+	s.a.host.CopyText(text)
+	return nil
+}
+
+// Paste 展开变量与动态参数后复制并粘贴回原焦点窗口（含 {cursor} 光标回移）。
+func (s *Snippets) Paste(ctx context.Context, id string, args map[string]string) (bool, error) {
+	sn, ok := s.a.snippets.Get(id)
+	if !ok {
+		return false, errors.New("找不到这个片段")
+	}
+	text, cursorBack := providers.ExpandTemplateWith(sn.Body, s.a.host.ReadClipboardText(), args)
+	s.a.host.CopyText(text)
+	w := mygo.CallerWindow(ctx)
+	if w == nil {
+		return false, nil
+	}
+	if s.a.isOverlayWindow(w) {
+		hide := s.a.config.Get().Snippets.HideAfterPaste && !s.a.overlayPinned.Load()
+		s.a.overlayMu.Lock()
+		target := s.a.overlayTarget
+		s.a.overlayMu.Unlock()
+		s.a.overlayPasting.Store(true)
+		go func() {
+			defer func() {
+				time.Sleep(180 * time.Millisecond)
+				s.a.overlayPasting.Store(false)
+			}()
+			if hide {
+				s.a.hideOverlay(false)
+			}
+			s.a.restoreOverlayTarget(target)
+			time.Sleep(55 * time.Millisecond)
+			var err error
+			if target.kind == "panel" || target.kind == "detached" {
+				err = platform.SendPasteHere()
+			} else {
+				err = s.a.host.PasteToFront()
+			}
+			if err != nil {
+				s.a.host.Notify("已复制到剪贴板", "无法自动粘贴："+err.Error())
+				return
+			}
+			if cursorBack > 0 {
+				providers.MoveCaretLeft(cursorBack)
+			}
+		}()
+		return true, nil
+	}
+	if w.ID() != s.a.panel.ID() {
+		return false, nil
+	}
+	s.a.host.HidePanel()
+	if err := s.a.host.PasteToFront(); err != nil {
+		s.a.host.Notify("已复制到剪贴板", "无法自动粘贴："+err.Error())
+		return false, nil
+	}
+	if cursorBack > 0 {
+		go providers.MoveCaretLeft(cursorBack)
+	}
+	return true, nil
+}
+
+// HideOverlay 关闭快捷浮窗并还原焦点。
+func (s *Snippets) HideOverlay() { s.a.hideOverlay(true) }
+
+// SetOverlayPinned 切换快捷浮窗图钉状态。
+func (s *Snippets) SetOverlayPinned(pinned bool) { s.a.setOverlayPinned(pinned) }
+
+// OverlayPinned 返回快捷浮窗是否被图钉钉住。
+func (s *Snippets) OverlayPinned() bool { return s.a.overlayPinned.Load() }
 
 // --- Windows 工具 ---
 

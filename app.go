@@ -129,8 +129,8 @@ type App struct {
 
 	blurPaused          atomic.Bool
 	overlayMu           sync.Mutex
-	overlayWin          *mygo.Window
-	overlayKind         string // "drawer" | "caret"
+	overlaySlots        map[string]*overlaySlot
+	overlayActive       string
 	overlayTarget       overlayTarget
 	overlayPinned       atomic.Bool
 	overlayPasting      atomic.Bool
@@ -138,6 +138,7 @@ type App struct {
 	overlayResizeOrigin mygo.Rectangle
 	overlayResizeWA     mygo.Rectangle
 	overlayResizeMode   string
+	overlayResizeFeat   string
 	quitting      atomic.Bool
 	lastHidden    atomic.Int64
 	panelInTool   atomic.Bool
@@ -1422,7 +1423,7 @@ func resolveHotkeyInput(mode string, readSelection, readClipboard func() string)
 // 剪贴板历史本身不应反向模拟 Ctrl+C 碰剪贴板；其余不接收文本 input 的功能也没必要触发等待和模拟复制。
 func featureSkipsDefaultSelection(feature string) bool {
 	switch feature {
-	case "clipboard", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random":
+	case "clipboard", "snippets", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random":
 		return true
 	}
 	return false
@@ -1454,10 +1455,13 @@ func (a *App) runByHotkey(id string) {
 		}
 		it, ok := a.engine.Resolve(id)
 		isView := ok && len(it.Actions) > 0 && it.Actions[0].Type == core.ActionView && it.Actions[0].View != nil
-		if isView && id == "features:clipboard" && cfg.Clipboard.WindowMode != "" && cfg.Clipboard.WindowMode != "panel" {
-			a.recordUsage(it.ID)
-			a.toggleClipboardOverlay()
-			return
+		if isView && (id == "features:clipboard" || id == "features:snippets") {
+			feat := strings.TrimPrefix(id, "features:")
+			if a.overlayWindowMode(feat) != "panel" {
+				a.recordUsage(it.ID)
+				a.toggleOverlay(feat)
+				return
+			}
 		}
 		// 功能页和脚本：按该快捷键的带入设置读取选中的文字或剪贴板文字。
 		// 功能页直接填进输入框；脚本可以用 {selection} 和 POCKET_SELECTION 拿到。

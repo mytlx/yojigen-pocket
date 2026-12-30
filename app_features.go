@@ -90,7 +90,7 @@ func (r DetachRequest) key() string {
 
 // detach 把功能页分离成独立窗口。同一个功能已经有窗口时，切过去并换上新的输入。
 // featureWidths 是需要更宽窗口的功能页分离出来时的宽度。
-var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
+var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "snippets": 820, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
 
 // 独立窗口最小的宽和高。拖主窗口边缘时也只能缩到这么小。
 const detachedMinWidth, detachedMinHeight = 420, 300
@@ -125,7 +125,7 @@ func (a *App) endResize() {
 }
 
 // modulePages 是有独立页面的内置模块：模块 ID → 功能页的 ID。
-var modulePages = map[string]string{"calc": "features:calc", "clipboard": "features:clipboard", "files": "features:find"}
+var modulePages = map[string]string{"calc": "features:calc", "clipboard": "features:clipboard", "snippets": "features:snippets", "files": "features:find"}
 
 // openModule 带着模块的前缀打开搜索框（没有独立页面的模块）。
 func (a *App) openModule(name string) {
@@ -255,8 +255,8 @@ func (a *App) detach(req DetachRequest) (int, error) {
 		case <-time.After(3 * time.Second):
 		}
 	}
-	// 单独弹出剪贴板独立窗口时，若主窗口正停留在翻译等工具页，不要把它顶没。
-	if !(req.Feature == "clipboard" && a.panelInTool.Load()) {
+	// 单独弹出剪贴板/文本片段独立窗口时，若主窗口正停留在翻译等工具页，不要把它顶没。
+	if !((req.Feature == "clipboard" || req.Feature == "snippets") && a.panelInTool.Load()) {
 		a.hidePanel()
 	}
 	a.updatePolicy()
@@ -992,11 +992,11 @@ func (a *App) openItem(id string, detached bool) error {
 	}
 	if len(it.Actions) > 0 && it.Actions[0].Type == core.ActionView && it.Actions[0].View != nil {
 		v := it.Actions[0].View
-		if !detached && it.ID == "features:clipboard" {
-			mode := a.config.Get().Clipboard.WindowMode
-			if mode != "" && mode != "panel" {
+		if !detached && (it.ID == "features:clipboard" || it.ID == "features:snippets") {
+			feat := strings.TrimPrefix(it.ID, "features:")
+			if a.overlayWindowMode(feat) != "panel" {
 				a.recordUsage(it.ID)
-				a.toggleClipboardOverlay()
+				a.toggleOverlay(feat)
 				return nil
 			}
 		}

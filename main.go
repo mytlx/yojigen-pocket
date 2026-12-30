@@ -55,6 +55,7 @@ func main() {
 	mygo.Bind(&Finder{a: a})
 	mygo.Bind(&Calc{a: a})
 	mygo.Bind(&Clips{a: a})
+	mygo.Bind(&Snippets{a: a})
 	mygo.Bind(&WinTools{a: a})
 	mygo.Bind(&Speech{a: a})
 	mygo.Bind(&Auto{a: a})

@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -23,6 +24,17 @@ type OverlayShowEvent struct {
 type overlayTarget struct {
 	kind  string // "panel" | "detached" | "external"
 	winID int
+}
+
+type overlaySlot struct {
+	win  *mygo.Window
+	kind string // "drawer" | "caret"
+}
+
+type overlayGeom struct {
+	DrawerWidth int
+	CaretWidth  int
+	CaretHeight int
 }
 
 var overlaySeq atomic.Int64
@@ -85,7 +97,7 @@ func overlayCaretSize(wa mygo.Rectangle, wantW, wantH int) (int, int) {
 
 // calcOverlayBounds 根据浮窗模式、屏幕工作区、锚点坐标和持久化尺寸计算浮窗位置与大小。
 // 贴边模式 0px 严丝合缝贴齐工作区；光标模式保留 12px 边距并在底部不足时翻转到锚点上方。
-func calcOverlayBounds(mode string, wa mygo.Rectangle, anchor mygo.Point, cfg store.ClipboardConfig) mygo.Rectangle {
+func calcOverlayBounds(mode string, wa mygo.Rectangle, anchor mygo.Point, cfg overlayGeom) mygo.Rectangle {
 	switch mode {
 	case "drawer-left":
 		w := overlayDrawerWidth(wa, cfg.DrawerWidth)
@@ -218,20 +230,65 @@ func (a *App) restoreOverlayTarget(target overlayTarget) {
 	}
 }
 
-func (a *App) ensureClipboardOverlay(mode string) *mygo.Window {
+func (a *App) overlayWindowMode(feature string) string {
+	cfg := a.config.Get()
+	var mode string
+	if feature == "snippets" {
+		mode = cfg.Snippets.WindowMode
+	} else {
+		mode = cfg.Clipboard.WindowMode
+	}
+	switch mode {
+	case "drawer-right", "drawer-left", "caret":
+		return mode
+	default:
+		return "panel"
+	}
+}
+
+func (a *App) overlayMeta(feature, mode string) (title, pageURL string, geom overlayGeom) {
+	cfg := a.config.Get()
+	icon := "svg:clipboard"
+	title = "剪贴板历史"
+	geom = overlayGeom{
+		DrawerWidth: cfg.Clipboard.DrawerWidth,
+		CaretWidth:  cfg.Clipboard.CaretWidth,
+		CaretHeight: cfg.Clipboard.CaretHeight,
+	}
+	if feature == "snippets" {
+		title = "文本片段"
+		icon = "svg:snippet"
+		geom = overlayGeom{
+			DrawerWidth: cfg.Snippets.DrawerWidth,
+			CaretWidth:  cfg.Snippets.CaretWidth,
+			CaretHeight: cfg.Snippets.CaretHeight,
+		}
+	}
+	q := url.Values{}
+	q.Set("f", feature)
+	q.Set("m", "overlay")
+	q.Set("om", mode)
+	q.Set("t", title)
+	q.Set("i", icon)
+	return title, "/feature.html?" + q.Encode(), geom
+}
+
+func (a *App) ensureOverlay(feature, mode string) *mygo.Window {
 	kind := overlayKindForMode(mode)
 	var old *mygo.Window
 	a.overlayMu.Lock()
-	if a.overlayWin != nil && !a.overlayWin.IsDestroyed() {
-		if a.overlayKind == kind {
-			win := a.overlayWin
+	if a.overlaySlots == nil {
+		a.overlaySlots = map[string]*overlaySlot{}
+	}
+	if slot := a.overlaySlots[feature]; slot != nil && slot.win != nil && !slot.win.IsDestroyed() {
+		if slot.kind == kind {
+			win := slot.win
 			a.overlayMu.Unlock()
 			return win
 		}
 		// 贴边（直角）与光标（圆角）之间切换时重建浮窗，确保原生 CornerRadius 匹配。
-		old = a.overlayWin
-		a.overlayWin = nil
-		a.overlayKind = ""
+		old = slot.win
+		delete(a.overlaySlots, feature)
 	}
 	a.overlayMu.Unlock()
 	if old != nil {
@@ -241,14 +298,15 @@ func (a *App) ensureClipboardOverlay(mode string) *mygo.Window {
 	cfg := a.config.Get()
 	glass := platform.GlassSupported()
 	anchor, wa := overlayAnchorPoint()
-	b := calcOverlayBounds(mode, wa, anchor, cfg.Clipboard)
+	title, pageURL, geom := a.overlayMeta(feature, mode)
+	b := calcOverlayBounds(mode, wa, anchor, geom)
 	radius := 0
 	if kind == "caret" {
 		radius = panelRadius
 	}
 	opts := mygo.WindowOptions{
-		Title:         "剪贴板历史",
-		URL:           "/feature.html?f=clipboard&m=overlay&om=" + mode + "&t=%E5%89%AA%E8%B4%B4%E6%9D%BF%E5%8E%86%E5%8F%B2&i=svg%3Aclipboard",
+		Title:         title,
+		URL:           pageURL,
 		X:             b.X,
 		Y:             b.Y,
 		Width:         b.Width,
@@ -273,7 +331,7 @@ func (a *App) ensureClipboardOverlay(mode string) *mygo.Window {
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting.Load() && a.isOverlayWindow(win) {
 			e.PreventDefault()
-			a.hideClipboardOverlay(true)
+			a.hideOverlay(true)
 		}
 	})
 	win.OnBlur(func() {
@@ -285,49 +343,74 @@ func (a *App) ensureClipboardOverlay(mode string) *mygo.Window {
 				return
 			}
 			a.overlayMu.Lock()
-			cur := a.overlayWin
+			active := a.overlayActive
+			slot := a.overlaySlots[feature]
 			a.overlayMu.Unlock()
-			if cur != nil && !cur.IsDestroyed() && cur.IsVisible() && !cur.IsFocused() {
-				a.hideClipboardOverlay(false)
+			if active == feature && slot != nil && slot.win != nil && !slot.win.IsDestroyed() && slot.win.IsVisible() && !slot.win.IsFocused() {
+				a.hideOverlay(false)
 			}
 		})
 	})
 
 	a.overlayMu.Lock()
-	a.overlayWin = win
-	a.overlayKind = kind
+	if a.overlaySlots == nil {
+		a.overlaySlots = map[string]*overlaySlot{}
+	}
+	a.overlaySlots[feature] = &overlaySlot{win: win, kind: kind}
 	a.overlayMu.Unlock()
 	return win
 }
 
-func (a *App) toggleClipboardOverlay() {
+func (a *App) toggleOverlay(feature string) {
 	a.overlayMu.Lock()
-	win := a.overlayWin
+	active := a.overlayActive
+	slot := a.overlaySlots[feature]
 	a.overlayMu.Unlock()
-	if win != nil && !win.IsDestroyed() && win.IsVisible() && win.IsFocused() {
-		a.hideClipboardOverlay(true)
+	if active == feature && slot != nil && slot.win != nil && !slot.win.IsDestroyed() && slot.win.IsVisible() && slot.win.IsFocused() {
+		a.hideOverlay(true)
 		return
 	}
-	a.showClipboardOverlay()
+	a.showOverlay(feature)
 }
 
-func (a *App) showClipboardOverlay() {
-	mode := a.config.Get().Clipboard.WindowMode
-	if mode == "" || mode == "panel" {
+func (a *App) showOverlay(feature string) {
+	mode := a.overlayWindowMode(feature)
+	if mode == "panel" {
 		mode = "drawer-right"
 	}
-	target := a.captureOverlayTarget()
 	a.overlayMu.Lock()
-	a.overlayTarget = target
+	prevActive := a.overlayActive
+	var toHide []*mygo.Window
+	for k, slot := range a.overlaySlots {
+		if k != feature && slot != nil && slot.win != nil && !slot.win.IsDestroyed() && slot.win.IsVisible() {
+			toHide = append(toHide, slot.win)
+		}
+	}
 	a.overlayMu.Unlock()
+
+	// 若之前没有活跃浮窗，才记录原焦点目标；浮窗之间直接切换时保留最初目标。
+	if prevActive == "" {
+		target := a.captureOverlayTarget()
+		a.overlayMu.Lock()
+		a.overlayTarget = target
+		a.overlayMu.Unlock()
+	}
 
 	// 浮窗打开期间暂停主窗口的失焦隐藏，绝不把翻译等主窗口顶没。
 	a.blurPaused.Store(true)
 
-	clipCfg := a.config.Get().Clipboard
-	win := a.ensureClipboardOverlay(mode)
+	// 先置活跃标记再隐藏另一浮窗，避免另一浮窗失焦回调误关当前浮窗。
+	a.overlayMu.Lock()
+	a.overlayActive = feature
+	a.overlayMu.Unlock()
+	for _, w := range toHide {
+		w.Hide()
+	}
+
+	_, _, geom := a.overlayMeta(feature, mode)
+	win := a.ensureOverlay(feature, mode)
 	anchor, wa := overlayAnchorPoint()
-	b := calcOverlayBounds(mode, wa, anchor, clipCfg)
+	b := calcOverlayBounds(mode, wa, anchor, geom)
 	win.SetBounds(b)
 	win.SetAlwaysOnTop(true)
 	ev := OverlayShowEvent{
@@ -341,13 +424,19 @@ func (a *App) showClipboardOverlay() {
 	mygo.App.Focus()
 }
 
-func (a *App) hideClipboardOverlay(restoreFocus bool) {
+func (a *App) hideOverlay(restoreFocus bool) {
 	a.overlayMu.Lock()
-	win := a.overlayWin
+	var toHide []*mygo.Window
+	for _, slot := range a.overlaySlots {
+		if slot != nil && slot.win != nil && !slot.win.IsDestroyed() && slot.win.IsVisible() {
+			toHide = append(toHide, slot.win)
+		}
+	}
+	a.overlayActive = ""
 	target := a.overlayTarget
 	a.overlayMu.Unlock()
-	if win != nil && !win.IsDestroyed() && win.IsVisible() {
-		win.Hide()
+	for _, w := range toHide {
+		w.Hide()
 	}
 	a.blurPaused.Store(false)
 	if restoreFocus {
@@ -355,22 +444,32 @@ func (a *App) hideClipboardOverlay(restoreFocus bool) {
 	}
 }
 
-func (a *App) isOverlayWindow(w *mygo.Window) bool {
+func (a *App) overlayFeatureOf(w *mygo.Window) (string, bool) {
 	if w == nil {
-		return false
+		return "", false
 	}
 	a.overlayMu.Lock()
-	win := a.overlayWin
-	a.overlayMu.Unlock()
-	return win != nil && !win.IsDestroyed() && w.ID() == win.ID()
+	defer a.overlayMu.Unlock()
+	for feat, slot := range a.overlaySlots {
+		if slot != nil && slot.win != nil && !slot.win.IsDestroyed() && w.ID() == slot.win.ID() {
+			return feat, true
+		}
+	}
+	return "", false
 }
 
-func (a *App) setClipboardOverlayPinned(pinned bool) {
+func (a *App) isOverlayWindow(w *mygo.Window) bool {
+	_, ok := a.overlayFeatureOf(w)
+	return ok
+}
+
+func (a *App) setOverlayPinned(pinned bool) {
 	a.overlayPinned.Store(pinned)
 }
 
 func (a *App) overlayResizeStart(win *mygo.Window) {
-	if !a.isOverlayWindow(win) {
+	feat, ok := a.overlayFeatureOf(win)
+	if !ok {
 		return
 	}
 	origin := win.Bounds()
@@ -380,14 +479,15 @@ func (a *App) overlayResizeStart(win *mygo.Window) {
 	if wa.Width <= 0 || wa.Height <= 0 {
 		wa = d.Bounds
 	}
-	mode := a.config.Get().Clipboard.WindowMode
-	if mode == "" || mode == "panel" {
+	mode := a.overlayWindowMode(feat)
+	if mode == "panel" {
 		mode = "drawer-right"
 	}
 	a.overlayMu.Lock()
 	a.overlayResizeOrigin = origin
 	a.overlayResizeWA = wa
 	a.overlayResizeMode = mode
+	a.overlayResizeFeat = feat
 	a.overlayMu.Unlock()
 	a.overlayResizing.Store(true)
 }
@@ -412,6 +512,7 @@ func (a *App) overlayResizeEnd(win *mygo.Window, save bool) {
 	a.overlayMu.Lock()
 	origin := a.overlayResizeOrigin
 	mode := a.overlayResizeMode
+	feat := a.overlayResizeFeat
 	a.overlayMu.Unlock()
 	if !save {
 		win.SetBounds(origin)
@@ -419,6 +520,15 @@ func (a *App) overlayResizeEnd(win *mygo.Window, save bool) {
 	}
 	b := win.Bounds()
 	_ = a.config.Update(func(c *store.Config) {
+		if feat == "snippets" {
+			if mode == "caret" {
+				c.Snippets.CaretWidth = b.Width
+				c.Snippets.CaretHeight = b.Height
+			} else {
+				c.Snippets.DrawerWidth = b.Width
+			}
+			return
+		}
 		if mode == "caret" {
 			c.Clipboard.CaretWidth = b.Width
 			c.Clipboard.CaretHeight = b.Height

@@ -160,6 +160,16 @@ type ClipboardConfig struct {
 	CaretHeight    int      `json:"caretHeight,omitempty"` // 光标浮窗高度（300~900，默认 460）
 }
 
+// SnippetsConfig 是文本片段窗口与交互设置。
+type SnippetsConfig struct {
+	WindowMode     string `json:"windowMode,omitempty"`  // panel（默认，主窗口）| drawer-right | drawer-left | caret
+	ClickAction    string `json:"clickAction,omitempty"` // double（默认，单击选中双击粘贴）| single（单击直接粘贴）
+	HideAfterPaste bool   `json:"hideAfterPaste"`        // 粘贴后自动隐藏（默认 true）
+	DrawerWidth    int    `json:"drawerWidth,omitempty"` // 贴边抽屉宽度（280~640，默认 360）
+	CaretWidth     int    `json:"caretWidth,omitempty"`  // 光标浮窗宽度（280~720，默认 360）
+	CaretHeight    int    `json:"caretHeight,omitempty"` // 光标浮窗高度（300~900，默认 460）
+}
+
 // DefaultMaskRules 返回默认启用的全部敏感内容识别规则。
 func DefaultMaskRules() []string {
 	return []string{"api_key", "jwt", "otp", "bank_card", "id_card", "phone"}
@@ -460,6 +470,7 @@ type Config struct {
 	// Keywords 是用户自己定的关键词：命令 ID → 关键词列表，代替这一项自带的。没有的项用自带的。
 	Keywords        map[string][]string `json:"keywords,omitempty"`
 	Clipboard       ClipboardConfig     `json:"clipboard"`
+	Snippets        SnippetsConfig      `json:"snippets"`
 	Files           FilesConfig         `json:"files"`
 	Interpreters    map[string]string   `json:"interpreters"` // 扩展名 → 解释器
 	URIAllowlist    []string            `json:"uriAllowlist"` // 允许通过 URI 直接执行的命令 ID
@@ -542,6 +553,7 @@ func DefaultConfig() *Config {
 		Hotkeys:         map[string]string{},
 		Disabled:        []string{},
 		Clipboard:       ClipboardConfig{MaxItems: 1000, MaxDays: 30, Images: true, IgnoreApps: ignore, MaskSensitive: true, MaskRules: DefaultMaskRules(), WindowMode: "panel", ClickAction: "double", HideAfterPaste: true, DrawerWidth: 360, CaretWidth: 360, CaretHeight: 460},
+		Snippets:        SnippetsConfig{WindowMode: "panel", ClickAction: "double", HideAfterPaste: true, DrawerWidth: 360, CaretWidth: 360, CaretHeight: 460},
 		Files:           FilesConfig{Roots: []string{"~/Desktop", "~/Documents", "~/Downloads"}, FindPreview: true, FindMeta: true, FindScope: "home"},
 		Interpreters:    map[string]string{},
 		URIAllowlist:    []string{},
@@ -671,6 +683,28 @@ func (c *Config) Normalize() {
 		c.Clipboard.CaretHeight = d.Clipboard.CaretHeight
 	}
 	c.Clipboard.CaretHeight = clamp(c.Clipboard.CaretHeight, 300, 900)
+	switch c.Snippets.WindowMode {
+	case "panel", "drawer-right", "drawer-left", "caret":
+	default:
+		c.Snippets.WindowMode = "panel"
+	}
+	switch c.Snippets.ClickAction {
+	case "double", "single":
+	default:
+		c.Snippets.ClickAction = "double"
+	}
+	if c.Snippets.DrawerWidth <= 0 {
+		c.Snippets.DrawerWidth = d.Snippets.DrawerWidth
+	}
+	c.Snippets.DrawerWidth = clamp(c.Snippets.DrawerWidth, 280, 640)
+	if c.Snippets.CaretWidth <= 0 {
+		c.Snippets.CaretWidth = d.Snippets.CaretWidth
+	}
+	c.Snippets.CaretWidth = clamp(c.Snippets.CaretWidth, 280, 720)
+	if c.Snippets.CaretHeight <= 0 {
+		c.Snippets.CaretHeight = d.Snippets.CaretHeight
+	}
+	c.Snippets.CaretHeight = clamp(c.Snippets.CaretHeight, 300, 900)
 	if c.Modules == nil {
 		c.Modules = map[string]Module{}
 	}
@@ -985,6 +1019,7 @@ func ParseConfig(data []byte) (*Config, error) {
 		Web        json.RawMessage            `json:"web"`
 		WebPresets *int                       `json:"webPresets"`
 		Clipboard  map[string]json.RawMessage `json:"clipboard"`
+		Snippets   map[string]json.RawMessage `json:"snippets"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, describeJSONError(data, err)
@@ -1005,6 +1040,9 @@ func ParseConfig(data []byte) (*Config, error) {
 	}
 	if _, has := raw.Clipboard["hideAfterPaste"]; !has {
 		c.Clipboard.HideAfterPaste = true
+	}
+	if _, has := raw.Snippets["hideAfterPaste"]; !has {
+		c.Snippets.HideAfterPaste = true
 	}
 	switch {
 	case raw.Web == nil:

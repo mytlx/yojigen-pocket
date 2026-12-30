@@ -329,6 +329,7 @@ export interface Config {
   disabled: string[];
   keywords?: Record<string, string[]>;
   clipboard: ClipboardConfig;
+  snippets: SnippetsConfig;
   files: FilesConfig;
   interpreters: Record<string, string>;
   uriAllowlist: string[];
@@ -1154,9 +1155,22 @@ export interface ShotInfo {
 }
 
 export interface Snippet {
+  id: string;
   name: string;
+  group?: string;
   body: string;
   path: string;
+  hasFields?: boolean;
+  hasCursor?: boolean;
+}
+
+export interface SnippetsConfig {
+  windowMode?: string;
+  clickAction?: string;
+  hideAfterPaste: boolean;
+  drawerWidth?: number;
+  caretWidth?: number;
+  caretHeight?: number;
 }
 
 export interface Source {
@@ -1999,6 +2013,30 @@ export const Clips = {
   toggleFavorite: bind<[string], boolean>("Clips.ToggleFavorite", (id: string) => [id]),
   /** ToggleMask 切换单条记录的打码状态，返回切换后是否打码。 */
   toggleMask: bind<[string], boolean>("Clips.ToggleMask", (id: string) => [id]),
+} as const;
+
+/** Snippets 是文本片段页与设置页的服务。 */
+export const Snippets = {
+  /** Copy 展开变量与动态参数并复制到剪贴板。 */
+  copy: bind<[string, Record<string, string>], void>("Snippets.Copy", (id: string, args: Record<string, string>) => [id, args]),
+  /** Delete 删除文本片段并清理空分组目录。 */
+  delete: bind<[string], void>("Snippets.Delete", (id: string) => [id]),
+  /** Fields 返回片段中的动态参数字段定义。 */
+  fields: bind<[string], Field[]>("Snippets.Fields", (id: string) => [id]),
+  /** Groups 返回去重排序后的非空子目录分组列表。 */
+  groups: bind<[], string[]>("Snippets.Groups", () => []),
+  /** HideOverlay 关闭快捷浮窗并还原焦点。 */
+  hideOverlay: bind<[], void>("Snippets.HideOverlay", () => []),
+  /** List 按关键词与分组列出文本片段。 */
+  list: bind<[string, string], Snippet[]>("Snippets.List", (query: string, group: string) => [query, group]),
+  /** OverlayPinned 返回快捷浮窗是否被图钉钉住。 */
+  overlayPinned: bind<[], boolean>("Snippets.OverlayPinned", () => []),
+  /** Paste 展开变量与动态参数后复制并粘贴回原焦点窗口（含 {cursor} 光标回移）。 */
+  paste: bind<[string, Record<string, string>], boolean>("Snippets.Paste", (id: string, args: Record<string, string>) => [id, args]),
+  /** Save 新建或更新指定分组下的片段，返回保存后的新 ID。 */
+  save: bind<[string, string, string, string], string>("Snippets.Save", (oldID: string, group: string, name: string, body: string) => [oldID, group, name, body]),
+  /** SetOverlayPinned 切换快捷浮窗图钉状态。 */
+  setOverlayPinned: bind<[boolean], void>("Snippets.SetOverlayPinned", (pinned: boolean) => [pinned]),
 } as const;
 
 /** WinTools 是 Windows 工具页的服务。 */

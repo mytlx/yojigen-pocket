@@ -4,13 +4,11 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-
-	"yojigen-pocket/internal/store"
 )
 
 func TestCalcOverlayBounds(t *testing.T) {
 	wa := mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1040}
-	cfg := store.ClipboardConfig{DrawerWidth: 360, CaretWidth: 360, CaretHeight: 460}
+	cfg := overlayGeom{DrawerWidth: 360, CaretWidth: 360, CaretHeight: 460}
 
 	// 贴边模式：0px 真贴边，高度铺满工作区
 	right := calcOverlayBounds("drawer-right", wa, mygo.Point{X: 500, Y: 500}, cfg)
@@ -23,7 +21,7 @@ func TestCalcOverlayBounds(t *testing.T) {
 		t.Fatalf("drawer-left 应 0px 贴齐左上左下：%+v", left)
 	}
 
-	custom := store.ClipboardConfig{DrawerWidth: 480, CaretWidth: 420, CaretHeight: 520}
+	custom := overlayGeom{DrawerWidth: 480, CaretWidth: 420, CaretHeight: 520}
 	rightCustom := calcOverlayBounds("drawer-right", wa, mygo.Point{}, custom)
 	if rightCustom.Width != 480 || rightCustom.X != 1440 || rightCustom.Y != 0 || rightCustom.Height != 1040 {
 		t.Fatalf("drawer-right 自定义宽度不对：%+v", rightCustom)
