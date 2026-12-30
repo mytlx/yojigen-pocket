@@ -263,18 +263,19 @@
   color: var(--tip-text, #17181b);
 }
 
-/* 问号帮助图标（shared/helptip.tsx）：收起长说明，悬停或聚焦立即弹出气泡。 */
+/* 信息提示图标（shared/helptip.tsx）：收起长说明，悬停或聚焦立即弹出气泡。 */
 .ui-help {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 17px;
-  height: 17px;
-  margin-left: 4px;
-  vertical-align: -3px;
+  width: 18px;
+  height: 18px;
+  margin: -2px 0 -2px 3px;
+  vertical-align: -0.18em;
   border-radius: 50%;
   color: var(--text-3);
-  cursor: help;
+  cursor: default;
   outline: none;
   transition: color 120ms ease, background-color 120ms ease;
 }

@@ -28,10 +28,10 @@ export function Section({
             {title ? (
               <h2>
                 {title}
-                <HelpTip text={help} />
+                <HelpTip text={help} size={13} />
               </h2>
             ) : (
-              help && <HelpTip text={help} />
+              help && <HelpTip text={help} size={13} />
             )}
             {description && <p>{description}</p>}
           </div>

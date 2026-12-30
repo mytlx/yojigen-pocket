@@ -354,6 +354,8 @@ body,
   margin: 0;
 }
 .st-section-head h2 {
+  display: flex;
+  align-items: center;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -396,7 +398,13 @@ body,
   min-width: 0;
 }
 .st-row-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   font-weight: 500;
+}
+span.st-row-label {
+  display: inline-flex;
 }
 .st-row-title-line {
   display: flex;
