@@ -65,7 +65,7 @@ export function ProxySettings({ config, update }: SectionProps) {
   return (
     <>
       <Section title="网络代理" description={proxySummary(proxy)}>
-        <Row label="代理模式">
+        <Row label="代理模式" description="修改后立即生效，无需重启">
           <Segmented
             value={proxy.mode || "system"}
             options={[
@@ -157,8 +157,7 @@ export function ProxySettings({ config, update }: SectionProps) {
         )}
         <Row
           label="连通性测试"
-          description={result ? <span class={result.ok ? "st-proxy-ok" : "st-row-error"}>{result.text}</span> : undefined}
-          help="向 Cloudflare 探针发起请求，检测当前代理是否可用。"
+          description={result ? <span class={result.ok ? "st-proxy-ok" : "st-row-error"}>{result.text}</span> : "通过 Cloudflare 探针检测当前代理是否可用"}
         >
           <Button onClick={() => void runTest()} disabled={testing}>
             {testing ? "测试中…" : "测试连接"}

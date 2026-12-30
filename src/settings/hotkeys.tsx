@@ -510,15 +510,20 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         {info.platform === "windows" && (
           <Row
             label="低级键盘钩子（Win 键增强）"
-            help="默认关闭，可在此处或托盘切换。开启后可接管 Win+V 等系统占用的快捷键、直接录制 Win 组合键，并在按键测试中回显 Win / PrtSc。玩带内核反作弊的网游前建议关闭。"
+            description="接管 Win+V 等系统热键，支持录制 Win 组合键"
+            help="默认关闭，可在此处或托盘切换。开启后也能在按键测试中回显 Win / PrtSc。玩带内核反作弊的网游前建议关闭。"
           >
             <Toggle label="低级键盘钩子" checked={!!config.winKeyHook} onChange={(v) => update((c) => (c.winKeyHook = v))} />
           </Row>
         )}
         <Row
           label="唤出 Yojigen Pocket"
-          description={config.hotkey ? blockedHint("main") : undefined}
-          help="在任何地方按下它，打开或隐藏主窗口。"
+          description={
+            <>
+              在任何地方按下以打开或隐藏主窗口
+              {config.hotkey && blockedHint("main")}
+            </>
+          }
           error={view.hotkeyErrors?.main}
         >
           <Hotkey value={config.hotkey} platform={info.platform} onChange={(v) => void set("main", v)} />
@@ -527,7 +532,7 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
 
       <Section
         title="直达快捷键"
-        help="给功能、内置模块、扩展、脚本或摸鱼阅读绑定全局快捷键，跳过搜索直接执行。点「添加」搜出要绑定的项。"
+        description="绑定全局快捷键，跳过搜索直接执行功能或命令"
         actions={<Button primary={adding} onClick={() => setAdding(!adding)}>{adding ? "收起" : "添加"}</Button>}
       >
         {adding && (
@@ -571,8 +576,8 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         sectionRef={blockSectionRef}
       />
 
-      <Section title="窗口内按键" help="仅在 Pocket 窗口内生效，不占用全局快捷键。">
-        <Row label="分离成独立窗口" help="在功能页内按下，将其拆为独立窗口。">
+      <Section title="窗口内按键" description="仅在 Pocket 窗口内生效，不占全局快捷键">
+        <Row label="分离成独立窗口" description="在功能页内按下，拆分为独立窗口">
           <Hotkey value={config.keys.detach} platform={info.platform} onChange={(v) => void set("window:detach", v)} />
         </Row>
       </Section>

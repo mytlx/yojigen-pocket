@@ -300,13 +300,14 @@ export function Logs({ config, update }: SectionProps) {
       <Section title="记录">
         <Row
           label="保存到日志文件"
-          help="写入本机日志文件，重启后仍可查看；单文件满 2 MB 自动轮转，最多约 6 MB。关闭时仅保留本次运行日志。"
+          description="写入本机日志以便重启后查看（单文件 2 MB 轮转，上限约 6 MB）"
         >
           <Toggle label="保存到日志文件" checked={config.diagnosticLogging} onChange={(v) => update((c) => (c.diagnosticLogging = v))} />
         </Row>
         <Row
           label="详细日志"
-          help="额外记录调试信息（选词方式、执行动作、快捷键数量等），排查问题时开启。不会记录你选中或输入的内容。"
+          description="排查问题时开启，不记录选中或输入内容"
+          help="额外记录选词方式、执行动作、快捷键数量等调试信息。"
         >
           <Toggle label="详细日志" checked={config.debugLogging} onChange={(v) => update((c) => (c.debugLogging = v))} />
         </Row>

@@ -207,7 +207,7 @@ export function About({ info, config, update, arg, flash, navigate }: SectionPro
           )}
         </div>
 
-        <Row label="自动检查更新">
+        <Row label="自动检查更新" description="定期在后台检查新版本">
           <Toggle
             label="自动检查更新"
             checked={config.update.autoCheck}
@@ -216,7 +216,7 @@ export function About({ info, config, update, arg, flash, navigate }: SectionPro
         </Row>
 
         {config.update.autoCheck && (
-          <Row label="检查频率" help="启动后延迟检查，并按此周期在后台静默检查。">
+          <Row label="检查频率" description="按周期静默检查">
             <Segmented
               value={String(config.update.intervalHours || 24)}
               options={[
@@ -230,7 +230,7 @@ export function About({ info, config, update, arg, flash, navigate }: SectionPro
         )}
 
         {mode === "self" && (
-          <Row label="后台自动下载" help="发现新版本后静默下载并安装，下次启动时生效。">
+          <Row label="后台自动下载" description="发现新版本后静默安装，下次启动生效">
             <Toggle
               label="后台自动下载"
               checked={config.update.autoDownload}
@@ -239,7 +239,7 @@ export function About({ info, config, update, arg, flash, navigate }: SectionPro
           </Row>
         )}
 
-        <Row label="更新通道" help="稳定版仅接收正式发布；测试版可体验预发布版本（Beta / RC）。">
+        <Row label="更新通道" description="稳定版仅正式发布；测试版含 Beta / RC">
           <Segmented
             value={config.update.channel === "beta" ? "beta" : "stable"}
             options={[
@@ -303,7 +303,7 @@ export function About({ info, config, update, arg, flash, navigate }: SectionPro
       </Section>
 
       <Section title="重置">
-        <Row label="清空使用记录" help="排序回到初始状态，已固定项目会保留。">
+        <Row label="清空使用记录" description="重置排序统计，已固定项保留">
           <Button
             onClick={() => {
               void Settings.clearUsage();
@@ -313,7 +313,7 @@ export function About({ info, config, update, arg, flash, navigate }: SectionPro
             {cleared ? "已清空" : "清空"}
           </Button>
         </Row>
-        <Row label="恢复默认设置" help="脚本、扩展和片段不受影响。">
+        <Row label="恢复默认设置" description="脚本、扩展和片段不受影响">
           {confirmReset ? (
             <span class="st-inline">
               <Button onClick={() => setConfirmReset(false)}>取消</Button>

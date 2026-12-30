@@ -29,7 +29,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
     <>
       <Section
         title="截图识别文字"
-        help="支持框选屏幕、粘贴或拖入图片。系统离线识别免费快速；大模型识别对复杂排版、小字和艺术字更准。"
+        description="系统离线识别免费快速；大模型对复杂排版与小字更准"
       >
         <Row label="识别引擎">
           <Segmented
@@ -44,7 +44,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
         </Row>
 
         {engine === "system" && (
-          <Row label="识别的语言" help="仅用于系统离线识别；中文模式同时识别英文和数字。">
+          <Row label="识别的语言" description="仅用于系统离线识别，中文模式含英文和数字">
             <Segmented
               value={config.ocr.language as "zh" | "en" | "ja" | "ko"}
               options={[
@@ -60,12 +60,12 @@ export function OcrSettings({ info, config, update }: SectionProps) {
 
         <Row
           label="截图方式"
-          help={
+          description={
             builtin
-              ? "自带（Snipaste 风格）：冻结画面、窗口吸附、9 倍放大镜取色、标注工具、一键贴图/复制/保存/OCR/翻译。"
+              ? "Snipaste 风格：标注、取色、贴图、OCR 与翻译"
               : info.platform === "windows"
-                ? "系统：调用 Windows 截图工具，完成后自动返回识别。"
-                : "系统：调用 macOS 框选截图（按空格选窗口），松开即完成。"
+                ? "调用 Windows 自带截图工具"
+                : "调用 macOS 自带框选截图"
           }
         >
           <Segmented
@@ -78,7 +78,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
           />
         </Row>
         {builtin && (
-          <Row label="松开鼠标就完成" help="框选后直接识别，不显示工具条。">
+          <Row label="松开鼠标就完成" description="框选后直接识别，不显示工具条">
             <Toggle checked={!!config.ocr.captureInstant} onChange={(v) => update((c) => (c.ocr.captureInstant = v))} />
           </Row>
         )}
@@ -103,7 +103,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
         {info.platform === "windows" && engine === "system" && (
           <Row
             label="离线语言包"
-            help="离线识别需在 Windows「时间和语言 → 语言」中为中文安装「光学字符识别」组件。"
+            description="Windows 离线识别需在系统语言设置中安装「光学字符识别」"
           />
         )}
       </Section>
@@ -111,15 +111,15 @@ export function OcrSettings({ info, config, update }: SectionProps) {
       {engine === "claude" && (
         <Section
           title="Claude 视觉接口"
-          help="与「翻译」共用同一份 Claude 接口配置和钥匙串密钥。"
+          description="与「翻译」共用同一份配置与密钥"
         >
-          <Row label="API 密钥" help="在 console.anthropic.com 创建。">
+          <Row label="API 密钥" description="在 console.anthropic.com 创建">
             <SecretField name={KEY.claude} saved={!!keys[KEY.claude]} onSaved={refreshKeys} placeholder="sk-ant-…" />
           </Row>
-          <Row label="模型" help="需支持图片输入（如 claude-opus-5-5 或 claude-haiku-5-5）。">
+          <Row label="模型" description="需支持图片输入（如 claude-opus-5-5）">
             <Text value={t.claude.model} width={240} mono onChange={(v) => setTranslate((x) => (x.claude.model = v.trim()))} />
           </Row>
-          <Row label="接口地址" help="留空使用官方地址；使用代理或转发服务时填写。">
+          <Row label="接口地址" description="留空使用官方地址">
             <Text
               value={t.claude.baseUrl ?? ""}
               width={240}
@@ -134,9 +134,9 @@ export function OcrSettings({ info, config, update }: SectionProps) {
       {engine === "openai" && (
         <Section
           title="OpenAI 兼容视觉接口"
-          help="需选择支持视觉（Vision）的模型（如 gpt-4o、qwen-vl-max）；与「翻译」共用同一份配置与密钥。"
+          description="与「翻译」共用同一份配置与密钥"
         >
-          <Row label="接口地址" help="兼容 OpenAI 的多模态接口地址（含本地 Ollama 等）。">
+          <Row label="接口地址" description="兼容 OpenAI 的多模态接口地址（含 Ollama）">
             <Text
               value={t.openai.baseUrl ?? ""}
               width={280}
@@ -145,7 +145,7 @@ export function OcrSettings({ info, config, update }: SectionProps) {
               onChange={(v) => setTranslate((x) => (x.openai.baseUrl = v.trim()))}
             />
           </Row>
-          <Row label="模型" help="填支持视觉的模型名称，例如 gpt-4o 或 qwen-vl-plus。">
+          <Row label="模型" description="填写支持视觉的模型名（如 gpt-4o、qwen-vl-max）">
             <Text
               value={t.openai.model}
               width={240}

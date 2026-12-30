@@ -53,7 +53,8 @@ export function WebSearch({ config, update, navigate }: SectionProps) {
       )}
       <Section
         title="网页搜索"
-        help="输入「关键词 空格 内容」直接搜索（如 g hello）。多个关键词用空格隔开；网址含 {q} 为搜索模板，不含则为别名。开启「列在最后」会在结果末尾始终显示该搜索引擎。"
+        description="输入「关键词 空格 内容」搜索，网址中 {q} 为查询词"
+        help="多个关键词用空格隔开；网址不含 {q} 时作为别名打开；开启「列在最后」会在结果末尾始终显示该条目。"
         actions={
           <Button
             primary

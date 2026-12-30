@@ -72,7 +72,7 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
   const c = config.clipboard;
   return (
     <>
-      <Section title="搜索来源" help="关掉不用的来源。前缀是专属入口（如输入「cb 关键词」只搜剪贴板），多个前缀用空格隔开。">
+      <Section title="搜索来源" description="配置来源开关、专属前缀（空格分隔）与排序权重" help="前缀是来源的专属入口，例如输入「cb 关键词」只搜剪贴板。">
         <div class="st-table-head st-modules-grid">
           <span>来源</span>
           <span>前缀</span>
@@ -180,7 +180,7 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
       </Section>
 
       {offInternal.length > 0 && (
-        <Section title="已关闭的内部来源" help="功能、扩展、脚本各自的开关在道具库和扩展里；整个关闭后它们下面的项都搜不到。">
+        <Section title="已关闭的内部来源" description="功能、扩展、脚本各自的开关在道具库和扩展里">
           {offInternal.map((m) => (
             <Row key={m.id} label={m.title} description={m.description}>
               <Button onClick={() => update((x) => (x.modules[m.id]!.enabled = true))}>恢复</Button>
@@ -190,17 +190,17 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
       )}
 
       <Section title="结果排序与数量">
-        <Row label="最多显示">
+        <Row label="最多显示" description="单次查询最多返回条数">
           <NumberInput value={config.maxResults} min={10} max={200} onChange={(v) => update((x) => (x.maxResults = v))} />
         </Row>
-        <Row label="使用习惯的半衰期" help="多久未用，该结果的排序加分减半。">
+        <Row label="使用习惯的半衰期" description="多久未用后排序加分减半">
           <Slider value={config.halfLifeDays} min={1} max={90} unit=" 天" onChange={(v) => update((x) => (x.halfLifeDays = v))} />
         </Row>
       </Section>
 
       <div id="source-panel-clipboard" class={focusTarget === "clipboard" ? "ct-focus-panel" : undefined}>
-        <Section title="剪贴板历史" help="仅保存在本机。带「不要记录」标记的内容（如密码管理器复制的密码）不会入库。">
-        <Row label="打开方式" help="贴边抽屉和光标附近以独立浮窗唤出，不会顶掉主窗口里的翻译等页面。">
+        <Section title="剪贴板历史" description="仅保存在本机，密码管理器等私密内容不会入库">
+        <Row label="打开方式" description="贴边抽屉和光标附近以独立浮窗唤出，不顶掉主窗口">
           <Segmented
             value={c.windowMode || "panel"}
             options={[
@@ -212,7 +212,7 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
             onChange={(v) => update((x) => (x.clipboard.windowMode = v))}
           />
         </Row>
-        <Row label="点击条目">
+        <Row label="点击条目" description="鼠标点击剪贴板卡片时的行为">
           <Segmented
             value={c.clickAction || "double"}
             options={[
@@ -222,7 +222,7 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
             onChange={(v) => update((x) => (x.clipboard.clickAction = v))}
           />
         </Row>
-        <Row label="粘贴后自动隐藏" help="关闭后贴边抽屉和光标浮窗在粘贴后保持显示，也可点右上角图钉临时钉住。">
+        <Row label="粘贴后自动隐藏" description="关闭后浮窗粘贴完保持显示，也可点图钉临时钉住">
           <Toggle label="粘贴后自动隐藏" checked={c.hideAfterPaste} onChange={(v) => update((x) => (x.clipboard.hideAfterPaste = v))} />
         </Row>
         <Row label="最多保留">
@@ -238,10 +238,10 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
         <Row label="记录图片">
           <Toggle label="记录图片" checked={c.images} onChange={(v) => update((x) => (x.clipboard.images = v))} />
         </Row>
-        <Row label="暂停记录">
+        <Row label="暂停记录" description="开启后不再记录新复制的内容">
           <Toggle label="暂停记录" checked={!!c.paused} onChange={(v) => update((x) => (x.clipboard.paused = v))} />
         </Row>
-        <Row label="敏感内容自动打码" help="仅打码界面显示，粘贴或复制仍是原始内容；单条可右键单独开关。">
+        <Row label="敏感内容自动打码" description="仅脱敏显示，粘贴或复制仍为原文" help="单条记录也可在右键菜单中单独开关打码。">
           <Toggle label="敏感内容自动打码" checked={c.maskSensitive} onChange={(v) => update((x) => (x.clipboard.maskSensitive = v))} />
         </Row>
         {c.maskSensitive && (
@@ -287,14 +287,14 @@ export function Sources({ info, config, update, arg, navigate }: SectionProps) {
       <div id="source-panel-files" class={focusTarget === "files" ? "ct-focus-panel" : undefined}>
         <Section
           title="文件搜索"
-          help={
+          description={
             info.platform === "windows"
-              ? "优先使用 Everything（需安装 Everything 与 es.exe），支持其全部语法。未安装时只搜下方备用目录。"
-              : "优先使用系统 Spotlight 搜索；不可用时只搜下方备用目录。"
+              ? "优先使用 Everything（es.exe），未安装时搜下方目录"
+              : "优先使用系统 Spotlight，不可用时搜下方目录"
           }
         >
         {info.platform === "windows" && (
-          <Row label="es.exe 路径" help="留空自动查找；可下拉选择、浏览或手动填写路径。">
+          <Row label="es.exe 路径" description="留空自动查找，也可选择或手动填写">
             <EverythingPath config={config} update={update} />
           </Row>
         )}

@@ -91,8 +91,8 @@ export function SpeechSettings({ config, update }: SectionProps) {
 
   return (
     <>
-      <Section title="发音" help="朗读引擎与翻译服务相互独立，可自由搭配。">
-        <Row label="单个英文单词" help="词典真人发音，查不到或连不上时自动切换备用引擎，最终回退至句子引擎。">
+      <Section title="发音" description="朗读引擎与翻译服务独立，可自由搭配">
+        <Row label="单个英文单词" description="词典真人发音，失败自动切换备用或句子引擎">
           <span class="st-inline">
             <Segmented
               value={s.word as "youdao" | "google" | "sentence"}
@@ -118,7 +118,7 @@ export function SpeechSettings({ config, update }: SectionProps) {
             />
           </Row>
         )}
-        <Row label="句子和长文本" help="Edge 语音自然免费但需联网；系统语音离线可用但偏生硬。">
+        <Row label="句子和长文本" description="Edge 语音自然免费（需联网）；系统语音离线可用">
           <span class="st-inline">
             <Segmented
               value={s.sentence as "edge" | "system" | "openai" | "kokoro"}
@@ -133,7 +133,7 @@ export function SpeechSettings({ config, update }: SectionProps) {
             {testButton(s.sentence)}
           </span>
         </Row>
-        <Row label="语速">
+        <Row label="语速" description="0% 为正常速度">
           <Slider value={s.rate} min={-50} max={100} step={5} unit="%" onChange={(v) => set((x) => (x.rate = v))} />
         </Row>
         {test.note && <div class={test.note.error ? "st-test-error" : "st-test-ok"}>{test.note.text}</div>}
@@ -141,7 +141,7 @@ export function SpeechSettings({ config, update }: SectionProps) {
 
       {s.sentence === "edge" && (
         <>
-          <Section title="Edge 语音的音色" help="按语言分别选择。音色名如 zh-CN-XiaoxiaoNeural；含 Multilingual 的支持多语言。">
+          <Section title="Edge 语音的音色" description="按语言选择音色（带 Multilingual 支持多语言）">
             <Row label="全部音色" description={voiceNote?.text} error={voiceNote?.error ? voiceNote.text : undefined}>
               <Button onClick={() => void loadVoices()}>获取音色列表</Button>
             </Row>
@@ -173,9 +173,10 @@ export function SpeechSettings({ config, update }: SectionProps) {
 
           <Section
             title="Edge 语音的连接方式"
-            help="微软会不定期调整非公开校验。支持在线更新/手改内置参数，或改用社区维护的外部 edge-tts 命令。"
+            description="内置参数可在线更新，也可改用外部 edge-tts 命令"
+            help="微软会不定期调整非公开校验，内置失败时可更新参数或使用社区维护的 edge-tts。"
           >
-            <Row label="怎么连" help="自动：先用内置实现，失败后回退外部命令。">
+            <Row label="怎么连" description="自动模式优先内置，失败回退外部命令">
               <Segmented
                 value={(s.edge.mode || "auto") as "auto" | "builtin" | "command"}
                 options={[
@@ -228,7 +229,7 @@ export function SpeechSettings({ config, update }: SectionProps) {
       )}
 
       {s.sentence === "openai" && (
-        <Section title="语音接口" help="兼容 OpenAI 的语音合成接口（/audio/speech），密钥与翻译分开保存。">
+        <Section title="语音接口" description="兼容 OpenAI 的语音合成接口（/audio/speech），密钥独立保存">
           <Row label="接口地址">
             <Text value={s.openai.baseUrl ?? ""} width={300} mono placeholder="https://api.openai.com/v1" onChange={(v) => set((x) => (x.openai.baseUrl = v.trim()))} />
           </Row>
@@ -261,15 +262,16 @@ export function SpeechSettings({ config, update }: SectionProps) {
       {s.sentence === "kokoro" && (
         <Section
           title="本地 Kokoro"
-          help="开源本地语音模型（如 Kokoro-FastAPI），提供 OpenAI 兼容接口，免密钥、不联网；未部署时回退系统语音。"
+          description="开源本地语音模型（OpenAI 兼容接口），免密钥不联网"
+          help="通过 Kokoro-FastAPI 等项目部署后填入地址即可；未部署时回退系统语音。"
         >
-          <Row label="接口地址" help="Kokoro-FastAPI 默认为 http://127.0.0.1:8880/v1。">
+          <Row label="接口地址" description="Kokoro-FastAPI 默认 http://127.0.0.1:8880/v1">
             <Text value={s.kokoro.baseUrl ?? ""} width={300} mono placeholder="http://127.0.0.1:8880/v1" onChange={(v) => set((x) => (x.kokoro.baseUrl = v.trim()))} />
           </Row>
           <Row label="模型">
             <Text value={s.kokoro.model ?? ""} width={220} mono placeholder="kokoro" onChange={(v) => set((x) => (x.kokoro.model = v.trim()))} />
           </Row>
-          <Row label="音色" help="如 af_heart（英女）、zf_xiaobei（中女）；可用 + 混合，如 af_heart+zf_xiaobei。">
+          <Row label="音色" description="如 af_heart、zf_xiaobei，可用 + 混合">
             <Text value={s.kokoro.voice ?? ""} width={220} mono placeholder="af_heart" onChange={(v) => set((x) => (x.kokoro.voice = v.trim()))} />
           </Row>
         </Section>
