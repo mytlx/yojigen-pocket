@@ -1433,6 +1433,8 @@ export const Launcher = {
   popupMenu: bind<[MenuEntry[], number, number], number>("Launcher.PopupMenu", (entries: MenuEntry[], x: number, y: number) => [entries, x, y]),
   /** Query 执行一次查询，结果分批推送。新查询会取消上一次。 */
   query: bind<[QueryRequest, Channel<Batch>], void>("Launcher.Query", (req: QueryRequest, out: Channel<Batch>) => [req, out]),
+  /** RecordUsage 记录一次前端内部跳转打开的功能页，使之计入首页排序。 */
+  recordUsage: bind<[string], void>("Launcher.RecordUsage", (id: string) => [id]),
   /** ReorderPins 按首页上拖好的顺序保存固定的几项。 */
   reorderPins: bind<[string[]], void>("Launcher.ReorderPins", (ids: string[]) => [ids]),
   /** Resize 让主窗口跟随页面内容的大小。 */

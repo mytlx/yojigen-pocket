@@ -1417,6 +1417,7 @@ func (a *App) runByHotkey(id string) {
 		if name, isModule := strings.CutPrefix(id, "module:"); isModule {
 			page, hasPage := modulePages[name]
 			if !hasPage {
+				a.recordUsage("scope:" + name)
 				a.openModule(name)
 				return
 			}
@@ -1454,9 +1455,12 @@ func (a *App) runByHotkey(id string) {
 			if (detach || cfg.DetachOnHotkey[id]) && (v.Type == "feature" || v.URL != "") {
 				if _, err := a.detach(detachRequestFor(v)); err != nil {
 					a.host.Notify("打开失败", err.Error())
+					return
 				}
+				a.recordUsage(it.ID)
 				return
 			}
+			a.recordUsage(it.ID)
 			a.showPanelWithView(v)
 			return
 		}

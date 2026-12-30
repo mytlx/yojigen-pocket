@@ -930,6 +930,20 @@ func (a *App) catalogItems() []CatalogItem {
 	return out
 }
 
+// recordUsage 记录一次非搜索入口打开并通知首页刷新排序。
+func (a *App) recordUsage(id string) {
+	if a.engine != nil && a.engine.RecordUsage(id) {
+		ResultsChanged.Broadcast(struct{}{})
+	}
+}
+
+func pluginItemID(pluginID, toolID string) string {
+	if toolID == "" || toolID == pluginID {
+		return "plugins:" + pluginID
+	}
+	return "plugins:" + pluginID + "/" + toolID
+}
+
 // openItem 以默认动作打开一项：功能页在主窗口里打开（或直接分离），其他命令直接执行。
 func (a *App) openItem(id string, detached bool) error {
 	if a.itemOff(a.config.Get(), id) {
@@ -938,6 +952,7 @@ func (a *App) openItem(id string, detached bool) error {
 	if name, ok := strings.CutPrefix(id, "module:"); ok {
 		page, hasPage := modulePages[name]
 		if !hasPage {
+			a.recordUsage("scope:" + name)
 			a.openModule(name)
 			return nil
 		}
@@ -951,8 +966,12 @@ func (a *App) openItem(id string, detached bool) error {
 		v := it.Actions[0].View
 		if detached {
 			_, err := a.detach(detachRequestFor(v))
+			if err == nil {
+				a.recordUsage(it.ID)
+			}
 			return err
 		}
+		a.recordUsage(it.ID)
 		a.showPanelWithView(v)
 		return nil
 	}

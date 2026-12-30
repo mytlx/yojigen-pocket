@@ -229,6 +229,9 @@ func (l *Launcher) PopupMenu(ctx context.Context, entries []MenuEntry, x, y int)
 // ReorderPins 按首页上拖好的顺序保存固定的几项。
 func (l *Launcher) ReorderPins(ids []string) { l.a.usage.ReorderPins(ids) }
 
+// RecordUsage 记录一次前端内部跳转打开的功能页，使之计入首页排序。
+func (l *Launcher) RecordUsage(id string) { l.a.recordUsage(id) }
+
 // Resize 让主窗口跟随页面内容的大小。
 func (l *Launcher) Resize(width, height int) { l.a.resizePanel(width, height) }
 

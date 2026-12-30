@@ -756,7 +756,7 @@ func (e *Engine) Execute(ctx context.Context, req ExecRequest, emit func(ExecEve
 		emit(ExecEvent{Kind: "confirm", Text: act.Confirm})
 		return nil
 	}
-	if !it.Ephem && req.Action == 0 {
+	if !it.Ephem && (req.Action == 0 || act.Type == ActionView || act.Title == "在独立窗口打开") {
 		e.usage.Record(req.Query, store.Entry{ID: it.ID, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
 	}
 	r := &Run{Item: it, Action: act, Query: req.Query, Args: req.Args, Host: e.host, Engine: e, emit: emit, keepOpen: act.KeepOpen}
@@ -765,6 +765,20 @@ func (e *Engine) Execute(ctx context.Context, req ExecRequest, emit func(ExecEve
 		r.Hide()
 	}
 	return err
+}
+
+// RecordUsage 按 ID 记录一次非搜索入口（道具库、扩展页、快捷键、功能内跳转等）的打开，
+// 不带搜索词，只更新使用次数与最后使用时间，避免影响搜索关键词权重。
+func (e *Engine) RecordUsage(id string) bool {
+	if id == "" || e.usage == nil {
+		return false
+	}
+	it, ok := e.Resolve(id)
+	if !ok || it.Ephem {
+		return false
+	}
+	e.usage.Record("", store.Entry{ID: it.ID, Title: it.Title, Subtitle: it.Subtitle, Icon: it.Icon, Source: it.Source})
+	return true
 }
 
 // ExecuteByID 以默认动作执行一个命令（直达热键、URI 等入口）。

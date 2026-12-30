@@ -697,3 +697,72 @@ func TestHomeSortModeSwitch(t *testing.T) {
 		t.Fatalf("recent 模式应显示「从最近使用中移除」：%+v", b2.Items[0].Actions)
 	}
 }
+
+func TestRecordUsageAndSecondaryOpenAction(t *testing.T) {
+	openView := &resolverProvider{item: Item{
+		ID:     "x:demo",
+		Title:  "演示工具",
+		Source: "x",
+		Actions: []Action{
+			{Type: ActionCopy, Title: "默认动作", Text: "x"},
+			{Type: ActionFunc, Title: "在独立窗口打开", Fn: func(context.Context, *Run) error { return nil }},
+			{Type: ActionCopy, Title: "复制路径", Text: "/tmp/a"},
+			{Type: ActionView, Title: "在主窗口里打开", View: &View{Type: "feature", Feature: "demo", Title: "演示工具"}},
+		},
+	}}
+	ephem := &resolverProvider{item: Item{
+		ID:      "ephem:1",
+		Title:   "临时项",
+		Source:  "ephem",
+		Ephem:   true,
+		Actions: []Action{{Type: ActionCopy, Text: "tmp"}},
+	}}
+	e, _, _ := newEngine(t, openView, ephem)
+	ctx := context.Background()
+
+	// 不存在的 ID 或临时项不应记录。
+	if e.RecordUsage("") || e.RecordUsage("missing:item") || e.RecordUsage("ephem:1") {
+		t.Fatal("空 ID、不存在项或 Ephem 项不应记录使用")
+	}
+	if !e.RecordUsage("x:demo") {
+		t.Fatal("有效项应记录成功")
+	}
+	if got := homeBatch(e, t); findItem(got, "x:demo") == nil {
+		t.Fatalf("RecordUsage 后首页应出现 x:demo：%v", got.Items)
+	}
+	countOf := func(id string) int {
+		for _, en := range e.usage.Recent(10) {
+			if en.ID == id {
+				return en.Count
+			}
+		}
+		return 0
+	}
+	if c := countOf("x:demo"); c != 1 {
+		t.Fatalf("记录次数应为 1，实际 %d", c)
+	}
+
+	// 二级动作「复制路径」不记使用。
+	if err := e.Execute(ctx, ExecRequest{Item: "x:demo", Action: 2}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if c := countOf("x:demo"); c != 1 {
+		t.Fatalf("普通二级动作不应记录使用，实际 %d", c)
+	}
+
+	// 二级动作「在独立窗口打开」应记使用。
+	if err := e.Execute(ctx, ExecRequest{Item: "x:demo", Action: 1}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if c := countOf("x:demo"); c != 2 {
+		t.Fatalf("「在独立窗口打开」应记录使用，实际 %d", c)
+	}
+
+	// 二级 ActionView 动作应记使用。
+	if err := e.Execute(ctx, ExecRequest{Item: "x:demo", Action: 3}, func(ExecEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if c := countOf("x:demo"); c != 3 {
+		t.Fatalf("二级 ActionView 应记录使用，实际 %d", c)
+	}
+}

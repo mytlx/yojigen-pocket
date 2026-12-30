@@ -78,9 +78,11 @@ func (a *App) openReminder(id string) {
 	// 已经开着独立窗口的用那个窗口，否则打开主窗口。
 	if a.detachedOpen(detachRequestFor(&view).key()) {
 		if _, err := a.detach(detachRequestFor(&view)); err == nil {
+			a.recordUsage(pluginItemID(parts[0], parts[1]))
 			return
 		}
 	}
+	a.recordUsage(pluginItemID(parts[0], parts[1]))
 	a.showPanelWithView(&view)
 }
 

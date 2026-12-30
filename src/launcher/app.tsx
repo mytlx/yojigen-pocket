@@ -816,8 +816,10 @@ export function App() {
     platform: info?.platform ?? "darwin",
     toast: showToast,
     copy: (t: string, label?: string) => Launcher.copyText(t).then(() => showToast(label ?? "已复制")),
-    open: (feature, featureInput, args) =>
-      setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" }),
+    open: (feature, featureInput, args) => {
+      void Launcher.recordUsage(`features:${feature}`).catch(() => {});
+      setView({ type: "feature", feature, title: featureTitles[feature] ?? feature, icon: featureIcons[feature], input: featureInput ?? "", args: args ?? {}, content: "" });
+    },
     chain: chainText,
     registerChain,
     close: closeView,
