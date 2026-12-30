@@ -37,11 +37,11 @@ function permissionText(perm?: Permissions): string[] {
   if (perm.dirs?.length) out.push(`读写用户目录里的 ${perm.dirs.join("、")} 文件夹`);
   if (perm.fetch?.length) out.push(perm.fetch.includes("*") ? "访问任意网站" : `访问 ${perm.fetch.join("、")}`);
   if (perm.runner) out.push("运行和格式化代码");
-  if (perm.peer) out.push("点对点直传：监听端口与 UDP 打洞，发送所选文件并接收对方文件");
-  if (perm.reminders) out.push("到点弹出提醒，工具没开着时也会");
+  if (perm.peer) out.push("局域网 / P2P 点对点文件传输");
+  if (perm.reminders) out.push("发送定时提醒");
   if (perm.search) out.push("在主搜索框中提供搜索结果");
-  if (perm.clipboard) out.push("读取系统剪贴板或自动粘贴内容");
-  if (perm.files) out.push("打开、另存你选择的文件");
+  if (perm.clipboard) out.push("读写剪贴板与自动粘贴");
+  if (perm.files) out.push("打开与保存所选文件");
   return out;
 }
 
@@ -560,7 +560,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
                       ))}
                     </span>
                   )}
-                  {perms.length > 0 && <span>可以：{perms.join("；")}</span>}
+                  {perms.length > 0 && <span>权限：{perms.join("；")}</span>}
                   {remote?.publishedAt && (
                     <span title={remote.publishedAt}>
                       {hasUpdate ? "最新版本发布于：" : "商店最新发布："}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Ban, Check, ChevronDown, ChevronRight, Search, X } from "lucide-preact";
+import { Ban, Check, ChevronDown, ChevronRight, Search, TriangleAlert, X } from "lucide-preact";
 import { Catalog, Settings, events, type AppBlockRule, type CommandTarget, type HotkeyRow, type RunningApp } from "../mygo";
 import { hotkeyInputOptions, normalizeHotkeyInputMode, supportsHotkeyInput } from "../shared/hotkey";
 import { Icon } from "../shared/icons";
@@ -12,7 +12,8 @@ export function HotkeysOffRow({ config, update }: Pick<SectionProps, "config" | 
   return (
     <Row
       label="禁用全部快捷键"
-      description="打开后不响应任何全局快捷键，包括唤出、直达快捷键和老板键。玩游戏、用别的软件的快捷键时用；要用 Pocket 就点托盘图标，托盘菜单里也能切换。"
+      description="暂停所有全局快捷键（含唤出与直达），托盘菜单也可切换"
+      help="玩游戏或避免按键冲突时开启；禁用期间可点击系统托盘图标打开 Pocket。"
     >
       <Toggle label="禁用全部快捷键" checked={!!config.hotkeysOff} onChange={(v) => update((c) => (c.hotkeysOff = v))} />
     </Row>
@@ -509,9 +510,22 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         <HotkeysOffRow config={config} update={update} />
         {info.platform === "windows" && (
           <Row
-            label="低级键盘钩子（Win 键增强）"
-            description="接管 Win+V 等系统热键，支持录制 Win 组合键"
-            help="默认关闭，可在此处或托盘切换。开启后也能在按键测试中回显 Win / PrtSc。玩带内核反作弊的网游前建议关闭。"
+            label={
+              <>
+                低级键盘钩子（Win 键增强）
+                <span class="st-risk-badge">
+                  <TriangleAlert size={11} strokeWidth={2.2} />
+                  反作弊慎用
+                </span>
+              </>
+            }
+            description={
+              <>
+                接管 Win+V 等系统热键，支持录制 Win 组合键；
+                <span class="st-risk-text">玩带内核反作弊的网游前请关闭</span>
+              </>
+            }
+            help="默认关闭，可在此处或托盘热切换；开启后按键测试也可回显 Win / PrtSc。"
           >
             <Toggle label="低级键盘钩子" checked={!!config.winKeyHook} onChange={(v) => update((c) => (c.winKeyHook = v))} />
           </Row>
@@ -527,6 +541,12 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
           error={view.hotkeyErrors?.main}
         >
           <Hotkey value={config.hotkey} platform={info.platform} onChange={(v) => void set("main", v)} />
+        </Row>
+      </Section>
+
+      <Section title="窗口内按键" description="仅在 Pocket 窗口内生效，不占全局快捷键">
+        <Row label="分离成独立窗口" description="在功能页内按下，拆分为独立窗口">
+          <Hotkey value={config.keys.detach} platform={info.platform} onChange={(v) => void set("window:detach", v)} />
         </Row>
       </Section>
 
@@ -575,12 +595,6 @@ export function Hotkeys({ view, info, config, update, arg, flash }: SectionProps
         setExpandedApp={setExpandedApp}
         sectionRef={blockSectionRef}
       />
-
-      <Section title="窗口内按键" description="仅在 Pocket 窗口内生效，不占全局快捷键">
-        <Row label="分离成独立窗口" description="在功能页内按下，拆分为独立窗口">
-          <Hotkey value={config.keys.detach} platform={info.platform} onChange={(v) => void set("window:detach", v)} />
-        </Row>
-      </Section>
     </>
   );
 }

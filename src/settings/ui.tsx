@@ -99,11 +99,11 @@ export function Toggle({
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+export function Segmented<T extends string>({ value, options, onChange, disabled }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean }) {
   return (
-    <div class="st-segmented" role="radiogroup">
+    <div class={`st-segmented${disabled ? " is-disabled" : ""}`} role="radiogroup" aria-disabled={disabled || undefined}>
       {options.map((o) => (
-        <button key={o.value} role="radio" aria-checked={o.value === value} class={o.value === value ? "is-on" : ""} onClick={() => onChange(o.value)}>
+        <button key={o.value} role="radio" aria-checked={o.value === value} disabled={disabled} class={o.value === value ? "is-on" : ""} onClick={() => !disabled && onChange(o.value)}>
           {o.label}
         </button>
       ))}
@@ -111,15 +111,16 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   );
 }
 
-export function Slider({ value, min, max, step = 1, unit = "", onChange }: { value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void }) {
+export function Slider({ value, min, max, step = 1, unit = "", onChange, disabled }: { value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; disabled?: boolean }) {
   return (
-    <div class="st-slider">
+    <div class={`st-slider${disabled ? " is-disabled" : ""}`}>
       <input
         type="range"
         min={min}
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
         style={{ "--pct": `${((value - min) / (max - min)) * 100}%` }}
         onInput={(e) => onChange(Number((e.target as HTMLInputElement).value))}
       />

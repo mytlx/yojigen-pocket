@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Settings } from "../mygo";
 import type { SectionProps } from "./app";
 import { Button, Row, Section, Segmented, Slider, Toggle } from "./ui";
-import { Check, Pipette } from "lucide-preact";
+import { Check, Pipette, TriangleAlert } from "lucide-preact";
 import { rainbowAccents } from "../shared/theme";
 
 const accents = ["#2f6bff", "#6d5cff", "#e5484d", "#f76b15", "#16a34a", "#0ea5a4", "#d6409f", "#475569"];
@@ -34,7 +34,7 @@ export function Appearance({ view, info, config, update }: SectionProps) {
             onChange={(v) => set((x) => (x.theme = v))}
           />
         </Row>
-        <Row label="强调色" description="选中行、高亮文字和按钮颜色" help="最后三个为彩虹主题：彩虹（静态渐变）、流光（动态流动）、幻彩（全窗彩虹底色）。">
+        <Row label="强调色" description="选中行、高亮文字和按钮颜色">
           <div class="st-swatches">
             {accents.map((color) => (
               <button
@@ -80,12 +80,18 @@ export function Appearance({ view, info, config, update }: SectionProps) {
 
       <Section
         title="玻璃"
-        description={glass ? "系统窗口材质（亚克力 / 毛玻璃 / 液态玻璃）" : "当前系统不支持窗口材质，使用不透明底色"}
-        help={glass ? undefined : "需要 Windows 11 22H2 或更新版本。"}
+        description={glass ? "系统窗口材质（亚克力 / 毛玻璃 / 液态玻璃）" : undefined}
       >
+        {!glass && (
+          <div class="st-notice" role="status">
+            <TriangleAlert size={15} strokeWidth={2} />
+            <span>当前系统不支持窗口材质（需 Windows 11 22H2 及以上），已自动使用不透明底色</span>
+          </div>
+        )}
         <Row label="材质">
           <Segmented
-            value={a.material as "glass" | "clear" | "hud" | "none"}
+            value={glass ? (a.material as "glass" | "clear" | "hud" | "none") : "none"}
+            disabled={!glass}
             options={[
               { value: "glass", label: "玻璃" },
               { value: "clear", label: "通透" },
@@ -96,7 +102,7 @@ export function Appearance({ view, info, config, update }: SectionProps) {
           />
         </Row>
         <Row label="底色浓度" description="越高文字越清晰，越低越通透">
-          <Slider value={a.tint} min={0} max={100} unit="%" onChange={(v) => set((x) => (x.tint = v))} />
+          <Slider value={a.tint} min={0} max={100} unit="%" disabled={!glass} onChange={(v) => set((x) => (x.tint = v))} />
         </Row>
         <Row label="看看效果" description="打开主窗口边调边看">
           <Button

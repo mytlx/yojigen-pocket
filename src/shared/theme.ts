@@ -28,6 +28,7 @@ export function applyAppearance(view: ConfigView, info: AppInfo) {
 
   const reduce = window.matchMedia("(prefers-reduced-transparency: reduce)").matches;
   root.dataset.glass = info.glassSupported && a.material !== "none" && !reduce ? "on" : "off";
+  root.dataset.corners = info.platform === "windows" && !info.glassSupported ? "square" : "round";
 
   const rainbow = rainbowAccents[a.accent];
   root.dataset.accent = rainbow ? a.accent : "solid";
