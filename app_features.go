@@ -90,7 +90,7 @@ func (r DetachRequest) key() string {
 
 // detach 把功能页分离成独立窗口。同一个功能已经有窗口时，切过去并换上新的输入。
 // featureWidths 是需要更宽窗口的功能页分离出来时的宽度。
-var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "snippets": 820, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
+var featureWidths = map[string]int{"find": 1080, "clipboard": 880, "snippets": 820, "sticky": 760, "calc": 760, "wintools": 820, "pin": 760, "filetype": 860, "macro": 980, "clicker": 820, "inputtest": 1000}
 
 // 独立窗口最小的宽和高。拖主窗口边缘时也只能缩到这么小。
 const detachedMinWidth, detachedMinHeight = 420, 300
@@ -525,6 +525,34 @@ func (a *App) featureCommands() []*providers.FeatureCommand {
 				a.pinShots.closeAll()
 				return nil
 			}},
+		{ID: "sticky-new", Feature: "sticky", Title: "新建便利贴", Icon: "svg:sticky", Category: "效率工具", Desc: "在桌面新建一张可编辑便签，支持自定义底色、收起与穿透",
+			Keywords: []string{"blt", "bianlitie", "newsticky", "新建便利贴", "新建便签"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				_, err := a.stickies.create("", "")
+				return err
+			}},
+		{ID: "sticky-clipboard", Feature: "sticky", Title: "剪贴板贴成便利贴", Icon: "svg:sticky", Category: "效率工具", Desc: "把当前剪贴板的文字贴成桌面可编辑便利贴",
+			Keywords: []string{"bltc", "贴文字", "剪贴板便利贴"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				_, err := a.stickies.create(strings.TrimSpace(mygo.Clipboard.ReadText()), "")
+				return err
+			}},
+		{ID: "sticky-toggle", Feature: "sticky", Title: "隐藏/显示全部便利贴", Icon: "svg:eye-off", Category: "效率工具", Desc: "一键收起或恢复桌面上全部便利贴",
+			Keywords: []string{"blth", "隐藏便利贴", "显示便利贴"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.stickies.toggleAllVisible()
+				return nil
+			}},
+		{ID: "sticky-reset-ct", Feature: "sticky", Title: "取消全部便利贴穿透", Icon: "svg:sticky", Category: "效率工具", Desc: "让所有处于鼠标穿透态的便利贴恢复可点击编辑",
+			Keywords: []string{"bltct", "取消穿透", "取消便利贴穿透"},
+			Run: func(_ context.Context, r *core.Run) error {
+				r.Hide()
+				a.stickies.resetClickThrough()
+				return nil
+			}},
 		{ID: "reader-stealth", Feature: "reader", Title: "摸鱼小窗", Icon: "svg:book-open", Category: "效率工具", Desc: "以无边框、半透明的小窗继续阅读",
 			Keywords: []string{"mymo", "stealth", "小窗"},
 			Run: func(_ context.Context, r *core.Run) error {
@@ -570,6 +598,27 @@ func (a *App) trayMenu(list []WindowInfo) *mygo.Menu {
 			Checked: a.config.Get().WinKeyHook,
 			Click:   func(it *mygo.MenuItem, _ *mygo.Window) { a.setWinKeyHook(it.Checked) },
 		})
+	}
+	if a.stickies != nil {
+		n := a.stickies.openCount()
+		label := "桌面便利贴"
+		if n > 0 {
+			label = fmt.Sprintf("桌面便利贴（%d）", n)
+		}
+		stickySub := []*mygo.MenuItem{
+			{Label: "新建便利贴", Click: func(*mygo.MenuItem, *mygo.Window) { _, _ = a.stickies.create("", "") }},
+		}
+		if n > 0 {
+			stickySub = append(stickySub, &mygo.MenuItem{Label: "隐藏/显示全部便利贴", Click: func(*mygo.MenuItem, *mygo.Window) { a.stickies.toggleAllVisible() }})
+		}
+		if a.stickies.hasClickThrough() {
+			stickySub = append(stickySub, &mygo.MenuItem{Label: "取消全部鼠标穿透", Click: func(*mygo.MenuItem, *mygo.Window) { a.stickies.resetClickThrough() }})
+		}
+		stickySub = append(stickySub,
+			mygo.Separator(),
+			&mygo.MenuItem{Label: "管理全部便利贴…", Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.openItem("features:sticky", false) }},
+		)
+		items = append(items, &mygo.MenuItem{Label: label, Submenu: stickySub})
 	}
 	if a.pinShots != nil && a.pinShots.count() > 0 {
 		n := a.pinShots.count()

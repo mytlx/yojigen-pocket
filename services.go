@@ -19,6 +19,7 @@ import (
 	"yojigen-pocket/internal/netcfg"
 	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/providers"
+	"yojigen-pocket/internal/sticky"
 	"yojigen-pocket/internal/store"
 )
 
@@ -52,6 +53,10 @@ var (
 	ClipboardChanged = mygo.NewEvent[struct{}]("clipboard:changed")
 	// OverlayShown 在剪贴板快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。
 	OverlayShown = mygo.NewEvent[OverlayShowEvent]("overlay:shown")
+	// StickyChanged 在桌面便利贴新建、编辑、开关、归档或删除后广播。
+	StickyChanged = mygo.NewEvent[struct{}]("sticky:changed")
+	// StickyUpdated 在后端主动更新单张便利贴状态（如托盘取消穿透）时发送给该窗口。
+	StickyUpdated = mygo.NewEvent[sticky.Note]("sticky:updated")
 	// HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。
 	HotkeyCaptured = mygo.NewEvent[string]("hotkey:captured")
 	// InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。

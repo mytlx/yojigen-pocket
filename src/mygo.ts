@@ -825,6 +825,26 @@ export interface ModuleInfo {
   internal?: boolean;
 }
 
+export interface Note {
+  id: string;
+  text: string;
+  color: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  collapsed?: boolean;
+  locked?: boolean;
+  clickThrough?: boolean;
+  alwaysOnTop: boolean;
+  allSpaces: boolean;
+  opacity: number;
+  fontSize: number;
+  open: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface OCRConfig {
   engines?: string[];
   engine?: string;
@@ -1830,6 +1850,66 @@ export const PinShot = {
   updateImage: bind<[string], string>("PinShot.UpdateImage", (pngDataURL: string) => [pngDataURL]),
 } as const;
 
+/** Sticky 是桌面便利贴窗体与管理页调用的后端服务。 */
+export const Sticky = {
+  /** Archive 关闭当前便利贴（空便签直接删除，有内容归档保留）。 */
+  archive: bind<[], void>("Sticky.Archive", () => []),
+  /** ArchiveByID 从管理页归档指定便利贴。 */
+  archiveByID: bind<[string], void>("Sticky.ArchiveByID", (id: string) => [id]),
+  /** Create 新建一张桌面便利贴。 */
+  create: bind<[string, string], Note>("Sticky.Create", (text: string, color: string) => [text, color]),
+  /** CreateFromClip 将指定剪贴板历史文字条目贴成便利贴。 */
+  createFromClip: bind<[string], Note>("Sticky.CreateFromClip", (clipID: string) => [clipID]),
+  /** CreateFromClipboard 使用系统剪贴板文字新建便利贴（若剪贴板为空则建空白便利贴）。 */
+  createFromClipboard: bind<[], Note>("Sticky.CreateFromClipboard", () => []),
+  /** Delete 永久删除指定便利贴。 */
+  delete: bind<[string], void>("Sticky.Delete", (id: string) => [id]),
+  /** DragEnd 结束拖动并持久化窗口坐标。 */
+  dragEnd: bind<[], void>("Sticky.DragEnd", () => []),
+  /** DragMove 移动便利贴窗口。 */
+  dragMove: bind<[number, number], void>("Sticky.DragMove", (dx: number, dy: number) => [dx, dy]),
+  /** DragStart 开始拖动便利贴窗口。 */
+  dragStart: bind<[], void>("Sticky.DragStart", () => []),
+  /** HasClickThrough 报告是否存在开启鼠标穿透的便利贴。 */
+  hasClickThrough: bind<[], boolean>("Sticky.HasClickThrough", () => []),
+  /** Info 返回当前便利贴窗口对应的数据。 */
+  info: bind<[], Note>("Sticky.Info", () => []),
+  /** List 返回全部便利贴（桌面打开的与已归档的）。 */
+  list: bind<[], Note[]>("Sticky.List", () => []),
+  /** Open 将指定便利贴重新贴回桌面或置前聚焦。 */
+  open: bind<[string], void>("Sticky.Open", (id: string) => [id]),
+  /** OpenManager 在主窗口打开桌面便利贴管理页。 */
+  openManager: bind<[], void>("Sticky.OpenManager", () => []),
+  /** ResetClickThrough 取消全部便利贴鼠标穿透。 */
+  resetClickThrough: bind<[], void>("Sticky.ResetClickThrough", () => []),
+  /** ResizeEnd 结束缩放并持久化尺寸。 */
+  resizeEnd: bind<[boolean], void>("Sticky.ResizeEnd", (save: boolean) => [save]),
+  /** ResizeMove 按边缘缩放便利贴窗口。 */
+  resizeMove: bind<[string, number, number], void>("Sticky.ResizeMove", (edge: string, dx: number, dy: number) => [edge, dx, dy]),
+  /** ResizeStart 开始拖动便利贴边缘缩放。 */
+  resizeStart: bind<[], void>("Sticky.ResizeStart", () => []),
+  /** SetAllSpaces 切换跨桌面显示。 */
+  setAllSpaces: bind<[boolean], Note>("Sticky.SetAllSpaces", (on: boolean) => [on]),
+  /** SetAlwaysOnTop 切换始终置顶。 */
+  setAlwaysOnTop: bind<[boolean], Note>("Sticky.SetAlwaysOnTop", (on: boolean) => [on]),
+  /** SetClickThrough 开启或关闭鼠标穿透（开启后稍微降低不透明度作为视觉提示，托盘可一键解除）。 */
+  setClickThrough: bind<[boolean], Note>("Sticky.SetClickThrough", (on: boolean) => [on]),
+  /** SetCollapsed 切换卷帘收起 / 展开状态并调整窗口高度。 */
+  setCollapsed: bind<[boolean], Note>("Sticky.SetCollapsed", (collapsed: boolean) => [collapsed]),
+  /** SetFontSize 设置便利贴字号（12 ~ 22）。 */
+  setFontSize: bind<[number], Note>("Sticky.SetFontSize", (size: number) => [size]),
+  /** SetLocked 切换锁定只读模式（防误触/防选中，仍可拖动）。 */
+  setLocked: bind<[boolean], Note>("Sticky.SetLocked", (locked: boolean) => [locked]),
+  /** SetOpacity 设置便利贴透明度（0.35 ~ 1.0）。 */
+  setOpacity: bind<[number], Note>("Sticky.SetOpacity", (opacity: number) => [opacity]),
+  /** ToggleAllVisible 隐藏或显示全部桌面便利贴。 */
+  toggleAllVisible: bind<[], void>("Sticky.ToggleAllVisible", () => []),
+  /** UpdateColor 更新便利贴底色（预设或自定义 #RRGGBB）。 */
+  updateColor: bind<[string], Note>("Sticky.UpdateColor", (color: string) => [color]),
+  /** UpdateText 更新便利贴正文并原子保存。 */
+  updateText: bind<[string], void>("Sticky.UpdateText", (text: string) => [text]),
+} as const;
+
 /** Library 是摸鱼阅读的书库。 */
 export const Library = {
   /** Books 返回全部书。 */
@@ -2222,6 +2302,10 @@ export const events = {
   clipboardChanged: event<{}>("clipboard:changed"),
   /** OverlayShown 在剪贴板快捷浮窗（贴边抽屉 / 光标浮窗）每次唤出时发送。 */
   overlayShown: event<OverlayShowEvent>("overlay:shown"),
+  /** StickyChanged 在桌面便利贴新建、编辑、开关、归档或删除后广播。 */
+  stickyChanged: event<{}>("sticky:changed"),
+  /** StickyUpdated 在后端主动更新单张便利贴状态（如托盘取消穿透）时发送给该窗口。 */
+  stickyUpdated: event<Note>("sticky:updated"),
   /** HotkeyCaptured 在系统保留按键（如 Windows 的 Alt+Space）被窗口快捷键录制拦截时发送。 */
   hotkeyCaptured: event<string>("hotkey:captured"),
   /** InputTestKey 在 Windows 低级键盘钩子开启且按键测试运行时实时发送底层按键事件。 */

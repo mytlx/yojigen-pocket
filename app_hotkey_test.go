@@ -79,7 +79,7 @@ func TestAccelKeyCanonical(t *testing.T) {
 }
 
 func TestFeatureSkipsDefaultSelection(t *testing.T) {
-	for _, f := range []string{"clipboard", "snippets", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random"} {
+	for _, f := range []string{"clipboard", "snippets", "sticky", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random"} {
 		if !featureSkipsDefaultSelection(f) {
 			t.Errorf("%q 应默认跳过划词模拟复制", f)
 		}

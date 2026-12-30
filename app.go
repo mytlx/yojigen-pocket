@@ -103,6 +103,7 @@ type App struct {
 	dragOrigin map[int]mygo.Point
 	shooter    *shooter
 	pinShots   *pinManager
+	stickies   *stickyManager
 	studies    *studyHub
 	// 正在拖主窗口的边缘调整大小：期间的位置不算用户挪动了主窗口。
 	resizing     atomic.Bool
@@ -170,6 +171,7 @@ func (a *App) ready() {
 	a.dragOrigin = map[int]mygo.Point{}
 	a.shooter = newShooter(a)
 	a.pinShots = newPinManager(a)
+	a.stickies = newStickyManager(a)
 	a.studies = newStudyHub()
 	a.loadState()
 	a.library = reader.Open(filepath.Join(a.paths.Data, "reader"))
@@ -199,6 +201,7 @@ func (a *App) ready() {
 	a.initUpdater()
 	a.createTray()
 	a.pluginHost.restoreFloats()
+	a.stickies.restoreOpen()
 	a.startReminders()
 	a.ensureBlockWatch(cfg)
 	a.applyHotkeys(cfg)
@@ -304,6 +307,7 @@ func (a *App) buildEngine(ctx context.Context) {
 		Snippets:  a.snippets,
 		Clipboard: a.clipboard,
 		Plugins:   a.plugins,
+		Stickies:  a.stickies.search,
 	}
 	a.ports = &providers.Ports{}
 	a.pluginBackendSearch = &providers.PluginBackendSearch{
@@ -1423,7 +1427,7 @@ func resolveHotkeyInput(mode string, readSelection, readClipboard func() string)
 // 剪贴板历史本身不应反向模拟 Ctrl+C 碰剪贴板；其余不接收文本 input 的功能也没必要触发等待和模拟复制。
 func featureSkipsDefaultSelection(feature string) bool {
 	switch feature {
-	case "clipboard", "snippets", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random":
+	case "clipboard", "snippets", "sticky", "reader", "hosts", "pin", "clicker", "macro", "inputtest", "ocr", "filetype", "random":
 		return true
 	}
 	return false
