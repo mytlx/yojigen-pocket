@@ -237,12 +237,12 @@
 .ui-tip {
   position: fixed;
   z-index: 2147483000;
-  max-width: 280px;
-  padding: 4px 8px;
-  border-radius: 6px;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: 7px;
   background: var(--tip-bg, #24262b);
   color: var(--tip-text, #fff);
-  font: 500 11.5px/1.45 var(--font-ui);
+  font: 450 12px/1.5 var(--font-ui);
   letter-spacing: 0.01em;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -261,6 +261,27 @@
 :root[data-theme="dark"] .ui-tip {
   background: var(--tip-bg, #e9eaee);
   color: var(--tip-text, #17181b);
+}
+
+/* 问号帮助图标（shared/helptip.tsx）：收起长说明，悬停或聚焦立即弹出气泡。 */
+.ui-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  margin-left: 4px;
+  vertical-align: -3px;
+  border-radius: 50%;
+  color: var(--text-3);
+  cursor: help;
+  outline: none;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.ui-help:hover,
+.ui-help:focus-visible {
+  color: var(--text);
+  background: var(--hover);
 }
 
 /* Ctrl + 滚轮调字号时，编辑区右上角闪一下当前的比例（shared/zoom.ts）。 */

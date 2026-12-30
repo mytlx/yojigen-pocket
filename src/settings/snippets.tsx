@@ -102,7 +102,7 @@ export function Snippets({ config, update, navigate }: SectionProps) {
             <input
               class="st-snippet-name"
               value={name}
-              placeholder="片段名称，也是搜索用的标题"
+              placeholder="片段名称"
               spellcheck={false}
               onInput={(e) => {
                 setName((e.target as HTMLInputElement).value);
@@ -121,7 +121,7 @@ export function Snippets({ config, update, navigate }: SectionProps) {
             />
             <div class="st-snippet-foot">
               <span class={error ? "st-row-error" : "st-row-desc"}>
-                {error || (saved ? "已保存" : "可用变量：{date} {time} {datetime} {clipboard} {uuid}")}
+                {error || (saved ? "已保存" : "变量：{date} {time} {clipboard} {uuid}")}
               </span>
               <span class="st-inline">
                 {active && <Button danger onClick={() => void remove()}>删除</Button>}

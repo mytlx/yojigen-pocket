@@ -34,7 +34,7 @@ export function Appearance({ view, info, config, update }: SectionProps) {
             onChange={(v) => set((x) => (x.theme = v))}
           />
         </Row>
-        <Row label="强调色" description="选中行、高亮文字和按钮的颜色。最后三个是彩虹主题：静止的「彩虹」、会缓缓流动的「流光」、把整个窗口底色铺成彩虹的「幻彩」">
+        <Row label="强调色" help="选中行、高亮文字和按钮的颜色。最后三个为彩虹主题：彩虹（静态渐变）、流光（动态流动）、幻彩（全窗彩虹底色）。">
           <div class="st-swatches">
             {accents.map((color) => (
               <button
@@ -78,7 +78,15 @@ export function Appearance({ view, info, config, update }: SectionProps) {
         </Row>
       </Section>
 
-      <Section title="玻璃" description={glass ? "材质由系统绘制：macOS 26 是液态玻璃，更早的 macOS 是毛玻璃，Windows 11 是亚克力。" : "这台电脑的系统不支持窗口材质（需要 Windows 11 22H2 或更新版本），界面使用不透明的底色。"}>
+      <Section
+        title="玻璃"
+        description={glass ? undefined : "当前系统不支持窗口材质，使用不透明底色"}
+        help={
+          glass
+            ? "材质由系统绘制：macOS 26 为液态玻璃，更早 macOS 为毛玻璃，Windows 11 为亚克力。"
+            : "需要 Windows 11 22H2 或更新版本。"
+        }
+      >
         <Row label="材质">
           <Segmented
             value={a.material as "glass" | "clear" | "hud" | "none"}
@@ -91,10 +99,10 @@ export function Appearance({ view, info, config, update }: SectionProps) {
             onChange={(v) => set((x) => (x.material = v))}
           />
         </Row>
-        <Row label="底色浓度" description="越高文字越清晰，越低越通透">
+        <Row label="底色浓度" help="越高文字越清晰，越低越通透。">
           <Slider value={a.tint} min={0} max={100} unit="%" onChange={(v) => set((x) => (x.tint = v))} />
         </Row>
-        <Row label="看看效果" description="把主窗口打开，边调边看">
+        <Row label="看看效果">
           <Button
             onClick={() => {
               void Settings.previewPanel(!previewing);
@@ -110,7 +118,7 @@ export function Appearance({ view, info, config, update }: SectionProps) {
         <Row label="窗口宽度">
           <Slider value={a.width} min={520} max={1200} step={20} unit=" px" onChange={(v) => set((x) => (x.width = v))} />
         </Row>
-        <Row label="可见行数" description="超出后滚动">
+        <Row label="可见行数">
           <Slider value={a.rows} min={4} max={14} unit=" 行" onChange={(v) => set((x) => (x.rows = v))} />
         </Row>
         <Row label="行高">
@@ -127,25 +135,25 @@ export function Appearance({ view, info, config, update }: SectionProps) {
         <Row label="字号">
           <Slider value={a.fontSize} min={12} max={18} unit=" px" onChange={(v) => set((x) => (x.fontSize = v))} />
         </Row>
-        <Row label="显示来源标记" description="结果行右侧的「应用」「文件」等文字">
+        <Row label="显示来源标记" help="结果行右侧显示「应用」「文件」等标签。">
           <Toggle label="显示来源标记" checked={a.showSource} onChange={(v) => set((x) => (x.showSource = v))} />
         </Row>
-        <Row label="显示预览" description="选中文件、剪贴板内容时，在右侧显示预览">
+        <Row label="显示预览" help="选中文件或剪贴板条目时在右侧展示预览。">
           <Toggle label="显示预览" checked={a.showPreview} onChange={(v) => set((x) => (x.showPreview = v))} />
         </Row>
-        <Row label="显示文件属性" description="选中文件时，在右侧显示类型、大小、时间等属性。选中文件后也可以在窗口底部随手开关">
+        <Row label="显示文件属性" help="选中文件时在右侧显示类型、大小、时间等属性；也可在窗口底部随时开关。">
           <Toggle label="显示文件属性" checked={a.showMeta} onChange={(v) => set((x) => (x.showMeta = v))} />
         </Row>
       </Section>
 
-      <Section title="深度定制" description="保存后立刻生效，不需要重启。">
-        <Row label="theme.css" description="只改配色、字体、圆角等变量">
+      <Section title="深度定制" help="保存后立刻生效，无需重启。">
+        <Row label="theme.css" description="变量与配色">
           <Button onClick={() => void Settings.editUserFile("theme.css")}>编辑</Button>
         </Row>
-        <Row label="user.css" description="覆盖任意样式">
+        <Row label="user.css" description="自定义样式">
           <Button onClick={() => void Settings.editUserFile("user.css")}>编辑</Button>
         </Row>
-        <Row label="user.js" description="界面钩子：改写输入、调整排序、添加快捷键">
+        <Row label="user.js" description="界面钩子" help="可改写输入、调整排序或添加快捷键。">
           <Button onClick={() => void Settings.editUserFile("user.js")}>编辑</Button>
         </Row>
       </Section>

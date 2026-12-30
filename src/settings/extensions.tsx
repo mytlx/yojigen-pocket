@@ -11,6 +11,7 @@ import {
   type StoreExtension,
   type StoreResult,
 } from "../mygo";
+import { HelpTip } from "../shared/helptip";
 import { Icon } from "../shared/icons";
 import { formatLocalTime } from "../shared/time";
 import { Toggle } from "../features/ui";
@@ -396,7 +397,7 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
               <label>ID</label>
               <input
                 class="ui-input is-mono"
-                placeholder="my-tool：文件夹名和默认关键词，只能用小写字母、数字和连字符"
+                placeholder="如 my-tool"
                 value={newID}
                 onInput={(e) => setNewID((e.target as HTMLInputElement).value.toLowerCase())}
                 spellcheck={false}
@@ -405,10 +406,13 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
             </div>
             <div class="ct-ext-source-row">
               <label>名字</label>
-              <input class="ui-input" placeholder="显示在搜索结果里的名字，留空就用 ID" value={newName} onInput={(e) => setNewName((e.target as HTMLInputElement).value)} />
+              <input class="ui-input" placeholder="显示名称（可留空）" value={newName} onInput={(e) => setNewName((e.target as HTMLInputElement).value)} />
             </div>
             <div class="ct-ext-source-foot">
-              <span>生成 plugins/{newID || "<ID>"}/ 下的 plugin.json 和 index.html：一个能复制、能记住内容的小页面，演示 window.pocket 的用法。</span>
+              <span>
+                将生成 plugins/{newID || "<ID>"}/
+                <HelpTip text="ID 作为文件夹名和默认关键词，仅限小写字母、数字和连字符。模板包含 plugin.json 与 index.html，演示 window.pocket 用法。" />
+              </span>
               <button class="ui-btn is-small is-primary q-press" disabled={!newID.trim()} onClick={scaffold}>
                 生成并打开文件夹
               </button>
@@ -419,10 +423,10 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
         {tab === "store" && showSource && (
           <div class="ct-ext-source">
             <div class="ct-ext-source-row">
-              <label>加速镜像（可选）</label>
+              <label>加速镜像</label>
               <input
                 class="ui-input is-mono"
-                placeholder="例如 https://gh-proxy.com/（留空直连 GitHub，失败自动回退直连）"
+                placeholder="https://gh-proxy.com/（可选）"
                 value={mirrorInput}
                 onInput={(e) => setMirrorInput((e.target as HTMLInputElement).value)}
                 spellcheck={false}
@@ -445,7 +449,10 @@ export function ExtensionsSection({ flash, arg, navigate }: SectionProps) {
               )}
             </div>
             <div class="ct-ext-source-foot">
-              <span>这个镜像用于扩展商店、离线词库和软件更新。软件更新带发布者签名，镜像改不了；扩展的索引和安装包都从镜像下载，只能查出下载出错，查不出镜像有意的改动。扩展可能带本地程序、以你的权限运行，请只用信得过的镜像。</span>
+              <span>
+                留空直连 GitHub，失败自动回退直连
+                <HelpTip text="该镜像用于扩展商店、离线词库与软件更新。软件更新带发布者签名，镜像无法篡改；扩展索引和安装包未强制签名，请仅使用可信镜像。" />
+              </span>
               <button class="ui-btn is-small is-primary q-press" disabled={savingSource} onClick={saveSourceConfig}>
                 {savingSource ? "保存中…" : "保存并刷新"}
               </button>

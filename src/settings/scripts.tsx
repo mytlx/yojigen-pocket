@@ -51,7 +51,7 @@ export function Scripts({ info, config, update, arg, navigate }: SectionProps) {
     <>
     <Section
       title="脚本命令"
-      description="commands 目录里的任何脚本都是一个命令，保存后马上能搜到。头部写几行 @pocket. 注释就能设置标题、参数、输出方式和默认快捷键。"
+      help="commands 目录里的任何脚本都是一个命令，保存后马上能搜到。头部写 @pocket. 注释可设置标题、参数、输出方式和默认快捷键。"
       actions={
         <>
           <Button onClick={() => void Settings.openFolder("commands")}>打开目录</Button>
@@ -99,7 +99,7 @@ export function Scripts({ info, config, update, arg, navigate }: SectionProps) {
     </Section>
 
     <Section title="编辑器">
-      <Row label="外部编辑器" description="点击「编辑」或新建脚本后用它打开文件。可以从找到的编辑器里选、浏览选一个程序，也可以写命令（例如 code -n）；留空用系统默认">
+      <Row label="外部编辑器" help="点击「编辑」或新建脚本时使用。可下拉选择、浏览程序或填命令（如 code -n）；留空用系统默认。">
         <EditorPath config={config} update={update} />
       </Row>
     </Section>

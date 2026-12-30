@@ -1,16 +1,36 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Settings, events } from "../mygo";
+import { HelpTip } from "../shared/helptip";
 import { formatAccelerator } from "../shared/theme";
 
 /** 设置页的基础控件。所有分区都用这几个，风格才统一。 */
-export function Section({ title, description, actions, children }: { title?: string; description?: string; actions?: ComponentChildren; children: ComponentChildren }) {
+export function Section({
+  title,
+  description,
+  help,
+  actions,
+  children,
+}: {
+  title?: string;
+  description?: string;
+  help?: string;
+  actions?: ComponentChildren;
+  children: ComponentChildren;
+}) {
   return (
     <section class="st-section">
-      {(title || actions) && (
+      {(title || description || help || actions) && (
         <div class="st-section-head">
           <div>
-            {title && <h2>{title}</h2>}
+            {title ? (
+              <h2>
+                {title}
+                <HelpTip text={help} />
+              </h2>
+            ) : (
+              help && <HelpTip text={help} />
+            )}
             {description && <p>{description}</p>}
           </div>
           {actions && <div class="st-section-actions">{actions}</div>}
@@ -21,11 +41,26 @@ export function Section({ title, description, actions, children }: { title?: str
   );
 }
 
-export function Row({ label, description, children, error }: { label: ComponentChildren; description?: ComponentChildren; children?: ComponentChildren; error?: ComponentChildren }) {
+export function Row({
+  label,
+  description,
+  help,
+  children,
+  error,
+}: {
+  label: ComponentChildren;
+  description?: ComponentChildren;
+  help?: string;
+  children?: ComponentChildren;
+  error?: ComponentChildren;
+}) {
   return (
     <div class="st-row">
       <div class="st-row-text">
-        <div class="st-row-label">{label}</div>
+        <div class="st-row-label">
+          {label}
+          <HelpTip text={help} />
+        </div>
         {description && <div class="st-row-desc">{description}</div>}
         {error && <div class="st-row-error">{error}</div>}
       </div>

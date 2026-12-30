@@ -175,36 +175,36 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
   const fields: Record<ServiceID, ComponentChildren> = {
     claude: (
       <>
-        <Row label="API 密钥" description="在 console.anthropic.com 创建">
+        <Row label="API 密钥" help="在 console.anthropic.com 创建。">
           <SecretField name={KEY.claude} saved={!!keys[KEY.claude]} onSaved={refresh} placeholder="sk-ant-…" />
         </Row>
-        <Row label="模型" description="默认 claude-opus-5-5；想更快更省可以换成 claude-haiku-5-5">
+        <Row label="模型" help="默认 claude-opus-5-5；想更快更省可换成 claude-haiku-5-5。">
           <Text value={t.claude.model} width={240} mono onChange={(v) => set((x) => (x.claude.model = v.trim()))} />
         </Row>
-        <Row label="接口地址" description="留空使用官方地址；用代理或转发服务时填写">
+        <Row label="接口地址" help="留空使用官方地址；用代理或转发服务时填写。">
           <Text value={t.claude.baseUrl ?? ""} width={240} mono placeholder="https://api.anthropic.com" onChange={(v) => set((x) => (x.claude.baseUrl = v.trim()))} />
         </Row>
       </>
     ),
     openai: (
       <>
-        <Row label="接口地址" description="填到 /v1 为止。本地 Ollama 是 http://localhost:11434/v1，通义千问是 https://dashscope.aliyuncs.com/compatible-mode/v1">
+        <Row label="接口地址" help="填到 /v1 为止。\n• 本地 Ollama：http://localhost:11434/v1\n• 通义千问：https://dashscope.aliyuncs.com/compatible-mode/v1">
           <Text value={t.openai.baseUrl ?? ""} width={280} mono placeholder="https://api.openai.com/v1" onChange={(v) => set((x) => (x.openai.baseUrl = v.trim()))} />
         </Row>
-        <Row label="模型" description="填服务商给的模型名称。qwen-mt-plus 这类翻译专用模型会自动换成它要求的参数">
+        <Row label="模型" help="填服务商提供的模型名称；qwen-mt-plus 等翻译专用模型会自动适配参数。">
           <Text value={t.openai.model} width={240} mono placeholder="例如 deepseek-chat" onChange={(v) => set((x) => (x.openai.model = v.trim()))} />
         </Row>
-        <Row label="API 密钥" description="本地或局域网 Ollama 可留空">
-          <SecretField name={KEY.openai} saved={!!keys[KEY.openai]} onSaved={refresh} placeholder="sk-…（本地可留空）" />
+        <Row label="API 密钥" description="本地可留空">
+          <SecretField name={KEY.openai} saved={!!keys[KEY.openai]} onSaved={refresh} placeholder="sk-…" />
         </Row>
-        <Row label="关闭思考模式" description="对 Qwen3 / Ollama 等支持思考的模型发送 reasoning_effort: none 与 /no_think，大幅加快翻译和精读响应">
+        <Row label="关闭思考模式" help="对 Qwen3 / Ollama 等模型发送 reasoning_effort: none 与 /no_think，加快翻译和精读响应。">
           <Toggle label="关闭思考模式" checked={!!t.openai.noThink} onChange={(v) => set((x) => (x.openai.noThink = v))} />
         </Row>
       </>
     ),
     youdao: (
       <>
-        <Row label="应用 ID" description="在有道智云 ai.youdao.com 创建「文本翻译」应用">
+        <Row label="应用 ID" help="在有道智云 ai.youdao.com 创建「文本翻译」应用。">
           <Text value={t.youdaoAppKey ?? ""} width={240} mono onChange={(v) => set((x) => (x.youdaoAppKey = v.trim()))} />
         </Row>
         <Row label="应用密钥">
@@ -214,7 +214,7 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
     ),
     baidu: (
       <>
-        <Row label="APP ID" description="在百度翻译开放平台 fanyi-api.baidu.com 申请">
+        <Row label="APP ID" help="在百度翻译开放平台 fanyi-api.baidu.com 申请。">
           <Text value={t.baiduAppId ?? ""} width={240} mono onChange={(v) => set((x) => (x.baiduAppId = v.trim()))} />
         </Row>
         <Row label="密钥">
@@ -228,17 +228,17 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
     <>
       <Section
         title="离线词典"
-        description="查单词不联网，边输入边出结果。词库不随应用安装，需要哪个下载哪个；数据都来自公开的词典项目。"
+        help="查单词不联网，边输入边出结果；按需下载公开词典数据。"
       >
         {packs.map((p) => <DictPack key={p.id} pack={p} />)}
-        <Row label="词典查到的词不自动联网" description="关掉后，查词典的同时也请求翻译服务。目标语言不是中文或英语时，词典帮不上忙，照样联网。按回车随时可以联网翻译">
+        <Row label="词典查到的词不自动联网" help="关闭后查词典的同时也请求在线翻译；目标语言非中英时照常联网。按回车随时可联网翻译。">
           <Toggle label="词典查到的词不自动联网" checked={t.dictFirst} onChange={(v) => set((x) => (x.dictFirst = v))} />
         </Row>
       </Section>
 
       <Section
         title="翻译服务"
-        description="几个服务可以同时配好，翻译时从上往下用：没填密钥的和关掉的跳过，失败或太久没回应就换下一个。密钥保存在系统的凭据管理器（钥匙串 / Windows 凭据管理器）里，不写进配置文件。"
+        help="从上往下按优先级调用；未配置或已停用的自动跳过，失败或超时切换下一个。密钥保存在系统凭据管理器中。"
       >
         {t.services.map((s, i) => {
           const info = services[s.id as ServiceID];
@@ -275,15 +275,15 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
         })}
       </Section>
 
-      <Section title="AI 精读" description="用大模型细讲一个词或一段话：词根词源、搭配、近义词辨析、语法结构。划词浮窗里的「AI 讲解」也用它。只有点了才会调用，不会自动触发。">
+      <Section title="AI 精读" help="用大模型细讲词根词源、搭配、近义词辨析与语法结构（含划词浮窗「AI 讲解」）。仅在手动点击时调用。">
         <Row
           label="使用"
-          description={
+          help={
             {
-              auto: "用上面填好的 Claude 或 OpenAI 兼容接口，按优先级选。在翻译服务里关掉的也能用；qwen-mt 这类翻译专用模型会跳过",
-              claude: "和上面的 Claude 共用接口地址和密钥",
-              openai: "和上面的 OpenAI 兼容接口共用接口地址和密钥",
-              own: "单独填一套接口，和翻译服务互不影响",
+              auto: "按优先级选用已配置的 Claude 或 OpenAI 兼容接口（跳过翻译专用模型）。",
+              claude: "与上方 Claude 共用接口地址和密钥。",
+              openai: "与上方 OpenAI 兼容接口共用接口地址和密钥。",
+              own: "单独配置一套接口，与翻译服务互不影响。",
             }[study]
           }
         >
@@ -299,7 +299,7 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
           />
         </Row>
         {(study === "claude" || study === "openai") && (
-          <Row label="模型" description="留空和翻译用同一个。翻译用小模型、精读用大模型时在这里填">
+          <Row label="模型" help="留空则与翻译共用同一个模型；可在此单独指定精读模型。">
             <Text
               value={t.study.model ?? ""}
               width={240}
@@ -321,7 +321,7 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
                 onChange={(v) => set((x) => (x.study.own.kind = v))}
               />
             </Row>
-            <Row label="接口地址" description={t.study.own.kind === "claude" ? "留空使用官方地址" : "填到 /v1 为止"}>
+            <Row label="接口地址" help={t.study.own.kind === "claude" ? "留空使用官方地址。" : "填到 /v1 为止。"}>
               <Text
                 value={t.study.own.baseUrl ?? ""}
                 width={280}
@@ -330,14 +330,14 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
                 onChange={(v) => set((x) => (x.study.own.baseUrl = v.trim()))}
               />
             </Row>
-            <Row label="模型" description="填对话模型的名称，不能用翻译专用模型">
+            <Row label="模型" help="填写对话模型名称，不支持翻译专用模型。">
               <Text value={t.study.own.model} width={240} mono placeholder={t.study.own.kind === "claude" ? "claude-opus-5-5" : "例如 deepseek-chat"} onChange={(v) => set((x) => (x.study.own.model = v.trim()))} />
             </Row>
-            <Row label="API 密钥" description="和翻译服务的密钥分开保存；本地或局域网 Ollama 可留空">
-              <SecretField name={KEY.study} saved={!!keys[KEY.study]} onSaved={refresh} placeholder="sk-…（本地可留空）" />
+            <Row label="API 密钥" description="本地可留空" help="与翻译服务的密钥分开保存。">
+              <SecretField name={KEY.study} saved={!!keys[KEY.study]} onSaved={refresh} placeholder="sk-…" />
             </Row>
             {t.study.own.kind === "openai" && (
-              <Row label="关闭思考模式" description="对 Qwen3 / Ollama 等支持思考的模型关闭思考，大幅加快响应">
+              <Row label="关闭思考模式" help="对 Qwen3 / Ollama 等支持思考的模型关闭思考，加快响应。">
                 <Toggle label="关闭思考模式" checked={!!t.study.own.noThink} onChange={(v) => set((x) => (x.study.own.noThink = v))} />
               </Row>
             )}
@@ -355,11 +355,11 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
       <Section title="翻译选项">
         <Row
           label="自动翻译"
-          description={
+          help={
             {
-              pause: `粘贴句子后马上翻译；自己输入时，停下来不到一秒就翻译。${t.dictFirst ? "词典查得到的词不会自动联网" : "单词也会自动联网"}`,
-              paste: "只在粘贴时自动翻译，自己输入的按回车才翻译",
-              off: "都按回车才翻译",
+              pause: `粘贴句子后立即翻译；输入停顿约 1 秒后自动翻译。${t.dictFirst ? "词典查得到的词不会自动联网。" : "单词也会自动联网。"}`,
+              paste: "仅在粘贴时自动翻译，手动输入需按回车。",
+              off: "均需按回车触发翻译。",
             }[autoRun]
           }
         >
@@ -376,12 +376,9 @@ export function TranslateSettings({ config, update, navigate }: SectionProps) {
         <Row
           label="翻译完自动朗读译文"
           description={
-            <>
-              发音引擎与各语言音色独立配置。
-              <button type="button" class="st-pill-link" onClick={() => navigate("speech")}>
-                语音朗读设置 →
-              </button>
-            </>
+            <button type="button" class="st-pill-link" style={{ marginLeft: 0 }} onClick={() => navigate("speech")}>
+              语音朗读设置 →
+            </button>
           }
         >
           <Toggle label="自动朗读" checked={t.autoSpeak} onChange={(v) => set((x) => (x.autoSpeak = v))} />
