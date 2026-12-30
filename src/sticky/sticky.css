@@ -336,6 +336,12 @@ body,
 .sk-empty {
   color: var(--sk-muted);
   font-style: italic;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.sk-root:hover .sk-empty,
+.sk-root.is-palette-open .sk-empty {
+  opacity: 1;
 }
 
 /* --- 底部快捷栏（粗体 / 斜体 / 删除线 / 列表 / 待办 / 字号） --- */
