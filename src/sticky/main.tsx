@@ -5,6 +5,7 @@ import {
   Check,
   Italic,
   List,
+  ListOrdered,
   ListTodo,
   Lock,
   LockOpen,
@@ -12,21 +13,29 @@ import {
   Palette,
   Plus,
   Strikethrough,
+  Underline,
   X,
 } from "lucide-preact";
 import { Launcher, Sticky, events, type MenuEntry, type Note } from "../mygo";
 import { applyAppearance } from "../shared/theme";
 import { reportPageErrors } from "../shared/errors";
+import { installTooltips } from "../shared/tooltip";
 import { STICKY_PRESETS, firstLineTitle, resolveStickyTheme } from "./colors";
 import { StickyMarkdown } from "./markdown";
 import "../shared/tokens.css";
+import "../shared/controls.css";
 import "./sticky.css";
 
 reportPageErrors("sticky");
+installTooltips();
 
 const allEdges = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
 const collapsedEdges = ["w", "e"] as const;
 const CHECK_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
+const ANY_LIST_RE = /^(\s*)(?:-\s*\[[ xX]\]\s*|[-*]\s+|\d+\.\s+)/;
+const BULLET_PREFIX_RE = /^\s*[-*]\s+(?!\[[ xX]\](?:\s|$))/;
+const TODO_PREFIX_RE = /^\s*-\s*\[[ xX]\]\s+/;
+const ORDERED_PREFIX_RE = /^\s*\d+\.\s+/;
 
 function App() {
   const [note, setNote] = useState<Note | null>(null);
@@ -199,18 +208,18 @@ function App() {
     fn(editorRef.current);
   };
 
-  const wrapSelection = (marker: string, placeholder: string) => {
+  const wrapPair = (open: string, close: string, placeholder: string) => {
     ensureEditingThen((el) => {
       const start = el.selectionStart ?? textRef.current.length;
       const end = el.selectionEnd ?? start;
       const cur = textRef.current;
       const sel = cur.slice(start, end);
       if (
-        sel.length >= marker.length * 2 &&
-        sel.startsWith(marker) &&
-        sel.endsWith(marker)
+        sel.length >= open.length + close.length &&
+        sel.startsWith(open) &&
+        sel.endsWith(close)
       ) {
-        const unwrapped = sel.slice(marker.length, sel.length - marker.length);
+        const unwrapped = sel.slice(open.length, sel.length - close.length);
         const next = cur.slice(0, start) + unwrapped + cur.slice(end);
         scheduleSaveText(next);
         requestAnimationFrame(() => {
@@ -220,14 +229,17 @@ function App() {
         return;
       }
       const inner = sel || placeholder;
-      const next = cur.slice(0, start) + marker + inner + marker + cur.slice(end);
+      const next = cur.slice(0, start) + open + inner + close + cur.slice(end);
       scheduleSaveText(next);
       requestAnimationFrame(() => {
         el.focus();
-        el.setSelectionRange(start + marker.length, start + marker.length + inner.length);
+        el.setSelectionRange(start + open.length, start + open.length + inner.length);
       });
     });
   };
+
+  const wrapSelection = (marker: string, placeholder: string) =>
+    wrapPair(marker, marker, placeholder);
 
   const toggleLinePrefix = (prefix: string, matchRe: RegExp) => {
     ensureEditingThen((el) => {
@@ -242,7 +254,35 @@ function App() {
       const allHave = lines.every((l) => matchRe.test(l));
       const updated = lines.map((l) => {
         if (allHave) return l.replace(matchRe, "");
-        return matchRe.test(l) ? l : prefix + l.replace(/^(\s*-\s*\[[ xX]\]\s*|\s*[-*]\s+)/, "");
+        if (matchRe.test(l)) return l;
+        return ANY_LIST_RE.test(l) ? l.replace(ANY_LIST_RE, `$1${prefix}`) : prefix + l;
+      });
+      const replacement = updated.join("\n");
+      const next = cur.slice(0, blockStart) + replacement + cur.slice(blockEnd);
+      scheduleSaveText(next);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(blockStart, blockStart + replacement.length);
+      });
+    });
+  };
+
+  const toggleOrderedList = () => {
+    ensureEditingThen((el) => {
+      const cur = textRef.current;
+      const pos = el.selectionStart ?? cur.length;
+      const endPos = el.selectionEnd ?? pos;
+      const blockStart = cur.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+      const nextNL = cur.indexOf("\n", endPos);
+      const blockEnd = nextNL === -1 ? cur.length : nextNL;
+      const block = cur.slice(blockStart, blockEnd);
+      const lines = block.split("\n");
+      const allHave = lines.every((l) => ORDERED_PREFIX_RE.test(l));
+      const updated = lines.map((l, idx) => {
+        if (allHave) return l.replace(ORDERED_PREFIX_RE, "");
+        return ANY_LIST_RE.test(l)
+          ? l.replace(ANY_LIST_RE, `$1${idx + 1}. `)
+          : `${idx + 1}. ${l}`;
       });
       const replacement = updated.join("\n");
       const next = cur.slice(0, blockStart) + replacement + cur.slice(blockEnd);
@@ -520,12 +560,15 @@ function App() {
                 } else if (k === "i") {
                   e.preventDefault();
                   wrapSelection("*", "斜体");
+                } else if (k === "u") {
+                  e.preventDefault();
+                  wrapPair("<u>", "</u>", "下划线");
                 } else if (e.shiftKey && k === "x") {
                   e.preventDefault();
                   wrapSelection("~~", "删除线");
                 } else if (e.shiftKey && k === "l") {
                   e.preventDefault();
-                  toggleLinePrefix("- [ ] ", /^\s*-\s*\[[ xX]\]\s+/);
+                  toggleLinePrefix("- [ ] ", TODO_PREFIX_RE);
                 }
               }}
             />
@@ -561,13 +604,19 @@ function App() {
           <button type="button" class="sk-fmt-btn" title="斜体（Ctrl/⌘+I）" onClick={() => wrapSelection("*", "斜体")}>
             <Italic size={14} />
           </button>
+          <button type="button" class="sk-fmt-btn" title="下划线（Ctrl/⌘+U）" onClick={() => wrapPair("<u>", "</u>", "下划线")}>
+            <Underline size={14} />
+          </button>
           <button type="button" class="sk-fmt-btn" title="删除线（Ctrl/⌘+Shift+X）" onClick={() => wrapSelection("~~", "删除线")}>
             <Strikethrough size={14} />
           </button>
-          <button type="button" class="sk-fmt-btn" title="无序列表" onClick={() => toggleLinePrefix("- ", /^\s*[-*]\s+/)}>
+          <button type="button" class="sk-fmt-btn" title="无序列表" onClick={() => toggleLinePrefix("- ", BULLET_PREFIX_RE)}>
             <List size={15} />
           </button>
-          <button type="button" class="sk-fmt-btn" title="待办清单（Ctrl/⌘+Shift+L）" onClick={() => toggleLinePrefix("- [ ] ", /^\s*-\s*\[[ xX]\]\s+/)}>
+          <button type="button" class="sk-fmt-btn" title="有序列表" onClick={toggleOrderedList}>
+            <ListOrdered size={15} />
+          </button>
+          <button type="button" class="sk-fmt-btn" title="待办清单（Ctrl/⌘+Shift+L）" onClick={() => toggleLinePrefix("- [ ] ", TODO_PREFIX_RE)}>
             <ListTodo size={15} />
           </button>
           <span class="sk-spacer" />

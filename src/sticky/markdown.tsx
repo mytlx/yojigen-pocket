@@ -7,8 +7,8 @@ const ORDERED_RE = /^(\s*)(\d+)\.\s+(.*)$/;
 const HEADING_RE = /^(#{1,3})\s+(.*)$/;
 const HR_RE = /^\s*(-{3,}|\*{3,})\s*$/;
 
-// 行内语法：`code`、**bold**、~~strike~~、*italic*
-const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*)/g;
+// 行内语法：`code`、**bold**、~~strike~~、*italic*、<u>underline</u>
+const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|<u>[^<]+<\/u>)/g;
 
 function renderInline(text: string): ComponentChildren[] {
   const out: ComponentChildren[] = [];
@@ -27,6 +27,8 @@ function renderInline(text: string): ComponentChildren[] {
       out.push(<del key={k++}>{tok.slice(2, -2)}</del>);
     } else if (tok.startsWith("*")) {
       out.push(<em key={k++}>{tok.slice(1, -1)}</em>);
+    } else if (tok.startsWith("<u>") && tok.endsWith("</u>")) {
+      out.push(<u key={k++}>{tok.slice(3, -4)}</u>);
     }
     last = m.index + tok.length;
   }
@@ -63,7 +65,7 @@ export function StickyMarkdown({
                   onToggleCheck(i);
                 }}
               >
-                {done && <Check size={10} strokeWidth={3} />}
+                {done && <Check class="sk-check-icon" strokeWidth={3} />}
               </button>
               <span class="sk-check-text">{ck[4] ? renderInline(ck[4]) : "\u00a0"}</span>
             </div>

@@ -59,13 +59,16 @@ body,
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 36px;
+  height: 30px;
   padding: 0 6px;
   background: transparent;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
   transition: background-color 140ms ease;
+}
+.sk-root.is-collapsed .sk-head {
+  height: 36px;
 }
 .sk-root:hover .sk-head,
 .sk-root.is-editing .sk-head,
@@ -102,8 +105,8 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -169,7 +172,7 @@ body,
   transform: scale(1.12);
 }
 .sk-swatch.is-on {
-  box-shadow: 0 0 0 2px var(--sk-ink), inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 0 0 1.5px var(--sk-header-bg), 0 0 0 2.8px color-mix(in srgb, var(--sk-ink) 32%, transparent);
 }
 .sk-swatch.is-glass {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(140, 175, 255, 0.65));
@@ -216,7 +219,7 @@ body,
   flex: 1;
   min-height: 0;
   width: 100%;
-  padding: 10px 13px 10px;
+  padding: 2px 13px 10px;
   border: 0;
   outline: 0;
   resize: none;
@@ -234,7 +237,7 @@ body,
 .sk-view {
   flex: 1;
   min-height: 0;
-  padding: 10px 13px 10px;
+  padding: 2px 13px 10px;
   overflow-y: auto;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -306,15 +309,19 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
-  margin-top: 0.28em;
+  width: 0.92em;
+  height: 0.92em;
+  margin-top: 0.34em;
   padding: 0;
-  border: 1.3px solid var(--sk-muted);
-  border-radius: 4px;
+  border: 1.4px solid var(--sk-muted);
+  border-radius: 0.24em;
   background: transparent;
   color: var(--sk-ink);
   cursor: pointer;
+}
+.sk-check-icon {
+  width: 0.68em;
+  height: 0.68em;
 }
 .sk-check-line.is-done .sk-check-box {
   border-color: var(--sk-ink);
