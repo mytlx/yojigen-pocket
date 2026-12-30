@@ -29,6 +29,9 @@ import "./sticky.css";
 reportPageErrors("sticky");
 installTooltips();
 
+const isMac = navigator.platform.startsWith("Mac");
+const modHint = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`);
+const modShiftHint = (k: string) => (isMac ? `⇧⌘${k}` : `Ctrl+Shift+${k}`);
 const allEdges = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
 const collapsedEdges = ["w", "e"] as const;
 const CHECK_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
@@ -296,12 +299,11 @@ function App() {
 
   const openMenu = async (x: number, y: number) => {
     if (!note) return;
-    const isMac = navigator.platform.startsWith("Mac");
     type Item = { entry: MenuEntry; run: () => void };
     const mark = (on: boolean | undefined, label: string) => (on ? `✓ ${label}` : label);
     const items: Item[] = [
-      { entry: { label: mark(note.locked, "锁定只读（防误触）") }, run: toggleLocked },
-      { entry: { label: mark(note.clickThrough, "鼠标穿透（托盘可解除）") }, run: toggleClickThrough },
+      { entry: { label: mark(note.locked, "锁定") }, run: toggleLocked },
+      { entry: { label: mark(note.clickThrough, "鼠标穿透") }, run: toggleClickThrough },
       {
         entry: { label: mark(note.alwaysOnTop, "始终置顶") },
         run: () => void Sticky.setAlwaysOnTop(!note.alwaysOnTop).then(setNote),
@@ -446,7 +448,7 @@ function App() {
         {note.collapsed ? (
           <span class="sk-title">{firstLineTitle(text)}</span>
         ) : (
-          <button type="button" class="sk-btn" title="新建便利贴" onClick={() => void Sticky.create("", color)}>
+          <button type="button" class="sk-btn" title="新建" onClick={() => void Sticky.create("", color)}>
             <Plus size={15} />
           </button>
         )}
@@ -456,7 +458,7 @@ function App() {
             <button
               type="button"
               class={`sk-btn${paletteOpen ? " is-on" : ""}`}
-              title="更换底色（支持自定义颜色）"
+              title="颜色"
               onClick={() => setPaletteOpen((v) => !v)}
             >
               <Palette size={13} />
@@ -466,7 +468,7 @@ function App() {
             <button
               type="button"
               class={`sk-btn${note.locked ? " is-locked" : ""}`}
-              title={note.locked ? "已锁定只读（点击解锁编辑）" : "锁定只读（防误触）"}
+              title={note.locked ? "解锁" : "锁定"}
               onClick={toggleLocked}
             >
               {note.locked ? <Lock size={12} strokeWidth={2.3} /> : <LockOpen size={12} />}
@@ -475,7 +477,7 @@ function App() {
           <button
             type="button"
             class="sk-btn"
-            title="更多操作（右键）"
+            title="更多"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               void openMenu(r.left, r.bottom + 2);
@@ -518,7 +520,7 @@ function App() {
             );
           })}
           <span class="sk-swatch-sep" />
-          <label class={`sk-swatch sk-swatch-custom${!isPreset ? " is-on" : ""}`} title="自定义任意底色">
+          <label class={`sk-swatch sk-swatch-custom${!isPreset ? " is-on" : ""}`} title="自定义颜色">
             <input
               type="color"
               value={theme.hex}
@@ -538,7 +540,7 @@ function App() {
               class="sk-editor"
               style={{ fontSize: `${note.fontSize}px` }}
               value={text}
-              placeholder="支持 Markdown（如 **加粗**、- [ ] 待办）…"
+              placeholder="记点什么…"
               onInput={(e) => scheduleSaveText((e.target as HTMLTextAreaElement).value)}
               onBlur={() => {
                 flushText();
@@ -551,7 +553,7 @@ function App() {
                   e.currentTarget.blur();
                   return;
                 }
-                const mod = navigator.platform.startsWith("Mac") ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+                const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
                 if (!mod) return;
                 const k = e.key.toLowerCase();
                 if (k === "b") {
@@ -587,7 +589,7 @@ function App() {
               }}
             >
               {text.trim() === "" ? (
-                <span class="sk-empty">{note.locked ? "已锁定（点右上角锁解锁编辑）" : "点击开始记录…"}</span>
+                <span class="sk-empty">{note.locked ? "已锁定" : "记点什么…"}</span>
               ) : (
                 <StickyMarkdown text={text} onToggleCheck={toggleChecklistLine} />
               )}
@@ -598,16 +600,16 @@ function App() {
 
       {!note.collapsed && !note.locked && (
         <footer class="sk-foot" onMouseDown={(e) => e.preventDefault()}>
-          <button type="button" class="sk-fmt-btn" title="加粗（Ctrl/⌘+B）" onClick={() => wrapSelection("**", "加粗")}>
+          <button type="button" class="sk-fmt-btn" title={`加粗（${modHint("B")}）`} onClick={() => wrapSelection("**", "加粗")}>
             <Bold size={14} strokeWidth={2.2} />
           </button>
-          <button type="button" class="sk-fmt-btn" title="斜体（Ctrl/⌘+I）" onClick={() => wrapSelection("*", "斜体")}>
+          <button type="button" class="sk-fmt-btn" title={`斜体（${modHint("I")}）`} onClick={() => wrapSelection("*", "斜体")}>
             <Italic size={14} />
           </button>
-          <button type="button" class="sk-fmt-btn" title="下划线（Ctrl/⌘+U）" onClick={() => wrapPair("<u>", "</u>", "下划线")}>
+          <button type="button" class="sk-fmt-btn" title={`下划线（${modHint("U")}）`} onClick={() => wrapPair("<u>", "</u>", "下划线")}>
             <Underline size={14} />
           </button>
-          <button type="button" class="sk-fmt-btn" title="删除线（Ctrl/⌘+Shift+X）" onClick={() => wrapSelection("~~", "删除线")}>
+          <button type="button" class="sk-fmt-btn" title={`删除线（${modShiftHint("X")}）`} onClick={() => wrapSelection("~~", "删除线")}>
             <Strikethrough size={14} />
           </button>
           <button type="button" class="sk-fmt-btn" title="无序列表" onClick={() => toggleLinePrefix("- ", BULLET_PREFIX_RE)}>
@@ -616,7 +618,7 @@ function App() {
           <button type="button" class="sk-fmt-btn" title="有序列表" onClick={toggleOrderedList}>
             <ListOrdered size={15} />
           </button>
-          <button type="button" class="sk-fmt-btn" title="待办清单（Ctrl/⌘+Shift+L）" onClick={() => toggleLinePrefix("- [ ] ", TODO_PREFIX_RE)}>
+          <button type="button" class="sk-fmt-btn" title={`待办清单（${modShiftHint("L")}）`} onClick={() => toggleLinePrefix("- [ ] ", TODO_PREFIX_RE)}>
             <ListTodo size={15} />
           </button>
           <span class="sk-spacer" />

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import {
   Archive,
+  ClipboardPaste,
   Copy,
+  CopyPlus,
   EyeOff,
   ExternalLink,
   Lock,
@@ -11,6 +13,7 @@ import {
   Trash2,
 } from "lucide-preact";
 import { Sticky, events, type Note } from "../mygo";
+import { showMenuAt } from "../shared/menu";
 import { bodyExcerpt, firstLineTitle, resolveStickyTheme } from "../sticky/colors";
 import { Btn, Empty, Seg } from "./ui";
 import type { FeatureProps } from "./types";
@@ -65,6 +68,80 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
     );
   };
 
+  const openCardMenu = (e: MouseEvent, n: Note) => {
+    setConfirmDel("");
+    showMenuAt(e, [
+      {
+        label: n.open ? "置前显示" : "贴回桌面",
+        icon: <ExternalLink size={14} />,
+        onSelect: () => void Sticky.open(n.id),
+      },
+      {
+        label: "复制全文",
+        icon: <Copy size={14} />,
+        onSelect: () => void ctx.copy(n.text),
+      },
+      n.text.trim()
+        ? {
+            label: "复制为新便利贴",
+            icon: <CopyPlus size={14} />,
+            onSelect: () =>
+              void Sticky.create(n.text, n.color).then(
+                () => ctx.toast("已新建桌面便利贴"),
+                (err: Error) => ctx.toast(err.message, true),
+              ),
+          }
+        : false,
+      "-",
+      n.open && {
+        label: "关闭并归档",
+        icon: <Archive size={14} />,
+        onSelect: () => void Sticky.archiveByID(n.id),
+      },
+      n.clickThrough && {
+        label: "取消全部鼠标穿透",
+        icon: <MousePointerClick size={14} />,
+        onSelect: () =>
+          void Sticky.resetClickThrough().then(() => ctx.toast("已取消全部鼠标穿透")),
+      },
+      "-",
+      {
+        label: "永久删除",
+        icon: <Trash2 size={14} />,
+        danger: true,
+        confirm: "再点一次永久删除",
+        onSelect: () => void Sticky.delete(n.id),
+      },
+    ]);
+  };
+
+  const openBlankMenu = (e: MouseEvent) => {
+    showMenuAt(e, [
+      { label: "新建便利贴", icon: <Plus size={14} />, onSelect: createNew },
+      {
+        label: "从剪贴板新建",
+        icon: <ClipboardPaste size={14} />,
+        onSelect: () =>
+          void Sticky.createFromClipboard().then(
+            () => ctx.toast("已从剪贴板新建便利贴"),
+            (err: Error) => ctx.toast(err.message, true),
+          ),
+      },
+      "-",
+      {
+        label: "隐藏/显示全部便利贴",
+        icon: <EyeOff size={14} />,
+        onSelect: () => void Sticky.toggleAllVisible(),
+      },
+      anyClickThrough && {
+        label: "取消全部鼠标穿透",
+        icon: <MousePointerClick size={14} />,
+        onSelect: () =>
+          void Sticky.resetClickThrough().then(() => ctx.toast("已取消全部鼠标穿透")),
+      },
+    ]);
+  };
+
   return (
     <div class="fx-page skm">
       <div class="fx-toolbar">
@@ -99,7 +176,7 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
         </Btn>
       </div>
 
-      <div class="skm-scroll">
+      <div class="skm-scroll" onContextMenu={openBlankMenu}>
         {shown.length === 0 ? (
           <Empty
             title={query ? "没有匹配的便利贴" : "还没有便利贴"}
@@ -124,17 +201,18 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
                   class={`skm-card${t.isGlass ? " is-glass" : ""}${n.open ? "" : " is-archived"}`}
                   style={style}
                   onClick={() => void Sticky.open(n.id)}
+                  onContextMenu={(e) => openCardMenu(e, n)}
                 >
                   <div class="skm-card-head">
                     <strong>{firstLineTitle(n.text)}</strong>
                     <span class="skm-badges">
                       {n.clickThrough && (
-                        <span class="skm-badge" title="鼠标穿透中">
+                        <span class="skm-badge" title="鼠标穿透">
                           <MousePointerClick size={10} /> 穿透
                         </span>
                       )}
                       {n.locked && (
-                        <span class="skm-badge" title="已锁定只读">
+                        <span class="skm-badge" title="已锁定">
                           <Lock size={10} /> 锁定
                         </span>
                       )}
