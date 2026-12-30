@@ -42,6 +42,11 @@ body,
   border-radius: 9px;
 }
 
+:root[data-corners="square"] .sk-root,
+:root[data-corners="square"] .sk-root.is-collapsed {
+  border-radius: 0;
+}
+
 .sk-root.is-resizing,
 .sk-root.is-resizing * {
   transition: none !important;
@@ -67,23 +72,6 @@ body,
   border-bottom: 0;
 }
 
-.sk-color-btn {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.18);
-  border-radius: 50%;
-  cursor: pointer;
-  transition: transform 100ms ease;
-}
-.sk-color-btn:hover {
-  transform: scale(1.16);
-}
-.sk-color-btn.is-glass {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(140, 175, 255, 0.65));
-}
-
 .sk-title {
   flex: 1;
   min-width: 0;
@@ -95,13 +83,6 @@ body,
   color: var(--sk-ink);
 }
 
-.sk-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--sk-muted);
-}
-
 .sk-spacer {
   flex: 1;
   min-width: 8px;
@@ -111,15 +92,7 @@ body,
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 1px;
-  opacity: 0.36;
-  transition: opacity 140ms ease;
-}
-.sk-root:hover .sk-actions,
-.sk-root:focus-within .sk-actions,
-.sk-root.is-collapsed .sk-actions,
-.sk-root.is-palette-open .sk-actions {
-  opacity: 1;
+  gap: 2px;
 }
 
 .sk-btn {
@@ -133,8 +106,15 @@ body,
   border-radius: 6px;
   background: transparent;
   color: var(--sk-muted);
+  opacity: 0.42;
   cursor: default;
-  transition: background-color 110ms ease, color 110ms ease;
+  transition: opacity 140ms ease, background-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
+}
+.sk-root:hover .sk-btn,
+.sk-root:focus-within .sk-btn,
+.sk-root.is-collapsed .sk-btn,
+.sk-root.is-palette-open .sk-btn {
+  opacity: 1;
 }
 .sk-btn:hover {
   background: var(--sk-hover);
@@ -143,6 +123,12 @@ body,
 .sk-btn.is-on {
   color: var(--sk-ink);
   background: var(--sk-hover);
+}
+.sk-btn.is-locked {
+  opacity: 1;
+  color: var(--sk-ink);
+  background: var(--sk-hover);
+  box-shadow: inset 0 0 0 1px var(--sk-line);
 }
 .sk-btn.is-close:hover {
   background: rgba(229, 72, 77, 0.18);

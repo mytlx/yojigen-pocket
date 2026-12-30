@@ -66,7 +66,7 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
   };
 
   return (
-    <div class="pk-feature skm">
+    <div class="fx-page skm">
       <div class="fx-toolbar">
         <label class="fx-search">
           <Search size={15} />
@@ -113,6 +113,7 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
                 ? undefined
                 : ({
                     "--skm-bg": t.bg,
+                    "--skm-head": t.headerBg,
                     "--skm-ink": t.ink,
                     "--skm-muted": t.muted,
                     "--skm-line": t.line,

@@ -13,6 +13,7 @@ import (
 
 	"yojigen-pocket/internal/core"
 	"yojigen-pocket/internal/match"
+	"yojigen-pocket/internal/platform"
 	"yojigen-pocket/internal/sticky"
 )
 
@@ -200,7 +201,12 @@ func (m *stickyManager) openExisting(id string) error {
 func (m *stickyManager) mount(n sticky.Note, focus bool) error {
 	wa := displayWorkAreaAt(mygo.Point{X: n.X + n.Width/2, Y: n.Y + n.Height/2})
 	b := clampStickyBounds(mygo.Rectangle{X: n.X, Y: n.Y, Width: n.Width, Height: n.Height}, wa, n.Collapsed)
-	win := newWindow(mygo.WindowOptions{
+	glass := platform.GlassSupported()
+	radius := 0
+	if glass {
+		radius = 10
+	}
+	opts := mygo.WindowOptions{
 		Title:         "便利贴",
 		URL:           "/sticky.html?id=" + n.ID,
 		X:             b.X,
@@ -210,14 +216,18 @@ func (m *stickyManager) mount(n sticky.Note, focus bool) error {
 		MinWidth:      sticky.MinWidth,
 		MinHeight:     stickyCollapsedH,
 		Hidden:        true,
-		Panel:         true,
 		Frameless:     true,
-		Transparent:   true,
+		Transparent:   glass,
+		CornerRadius:  radius,
 		AlwaysOnTop:   n.AlwaysOnTop,
 		SkipTaskbar:   true,
 		DisableShadow: false,
 		DisableResize: true,
-	})
+	}
+	if !glass {
+		opts.BackgroundColor = "light-dark(#f4f5f7, #1d1f24)"
+	}
+	win := newWindow(opts)
 	sw := &stickyWin{id: n.ID, win: win}
 	m.mu.Lock()
 	m.byID[n.ID] = sw

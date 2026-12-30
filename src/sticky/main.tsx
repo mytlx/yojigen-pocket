@@ -7,7 +7,7 @@ import {
   Lock,
   LockOpen,
   MoreHorizontal,
-  MousePointerClick,
+  Palette,
   Plus,
   X,
 } from "lucide-preact";
@@ -174,6 +174,7 @@ function App() {
 
   const openMenu = async (x: number, y: number) => {
     if (!note) return;
+    const isMac = navigator.platform.startsWith("Mac");
     type Item = { entry: MenuEntry; run: () => void };
     const mark = (on: boolean | undefined, label: string) => (on ? `✓ ${label}` : label);
     const items: Item[] = [
@@ -184,10 +185,14 @@ function App() {
         entry: { label: mark(note.alwaysOnTop, "始终置顶") },
         run: () => void Sticky.setAlwaysOnTop(!note.alwaysOnTop).then(setNote),
       },
-      {
-        entry: { label: mark(note.allSpaces, "跨桌面显示") },
-        run: () => void Sticky.setAllSpaces(!note.allSpaces).then(setNote),
-      },
+      ...(isMac
+        ? [
+            {
+              entry: { label: mark(note.allSpaces, "跨桌面显示") },
+              run: () => void Sticky.setAllSpaces(!note.allSpaces).then(setNote),
+            },
+          ]
+        : []),
       { entry: { label: "" }, run: () => {} },
       { entry: { label: "复制全文" }, run: () => void Launcher.copyText(textRef.current).then(() => flashHud("已复制")) },
       { entry: { label: "增大字号" }, run: () => adjustFontSize(note.fontSize + 1) },
@@ -299,7 +304,7 @@ function App() {
 
   return (
     <div
-      class={`sk-root${theme.isGlass ? " is-glass" : ""}${note.collapsed ? " is-collapsed" : ""}${paletteOpen ? " is-palette-open" : ""}${resizing ? " is-resizing" : ""}`}
+      class={`sk-root${theme.isGlass ? " is-glass" : ""}${note.collapsed ? " is-collapsed" : ""}${note.locked ? " is-locked" : ""}${paletteOpen ? " is-palette-open" : ""}${resizing ? " is-resizing" : ""}`}
       style={rootStyle}
       onWheel={onWheel}
       onContextMenu={(e) => {
@@ -318,36 +323,33 @@ function App() {
           toggleCollapse();
         }}
       >
-        <button
-          type="button"
-          class={`sk-color-btn${theme.isGlass ? " is-glass" : ""}`}
-          style={theme.isGlass ? undefined : { background: theme.dot }}
-          title="更换底色（支持自定义颜色）"
-          onClick={() => setPaletteOpen((v) => !v)}
-        />
         {note.collapsed ? (
           <span class="sk-title">{firstLineTitle(text)}</span>
         ) : (
-          <>
-            <span class="sk-status">
-              {note.locked && <Lock size={11} />}
-              {note.clickThrough && <MousePointerClick size={11} />}
-            </span>
-            <span class="sk-spacer" />
-          </>
+          <span class="sk-spacer" />
         )}
         <div class="sk-actions">
+          {!note.collapsed && (
+            <button
+              type="button"
+              class={`sk-btn${paletteOpen ? " is-on" : ""}`}
+              title="更换底色（支持自定义颜色）"
+              onClick={() => setPaletteOpen((v) => !v)}
+            >
+              <Palette size={13} />
+            </button>
+          )}
           <button type="button" class="sk-btn" title="新建便利贴" onClick={() => void Sticky.create("", color)}>
             <Plus size={13} />
           </button>
           {!note.collapsed && (
             <button
               type="button"
-              class={`sk-btn${note.locked ? " is-on" : ""}`}
-              title={note.locked ? "解除锁定" : "锁定只读（防误触）"}
+              class={`sk-btn${note.locked ? " is-locked" : ""}`}
+              title={note.locked ? "已锁定（点击解锁编辑）" : "锁定只读（防误触）"}
               onClick={toggleLocked}
             >
-              {note.locked ? <Lock size={12} /> : <LockOpen size={12} />}
+              {note.locked ? <Lock size={12} strokeWidth={2.3} /> : <LockOpen size={12} />}
             </button>
           )}
           <button
@@ -392,7 +394,7 @@ function App() {
                 key={p.id}
                 type="button"
                 class={`sk-swatch${p.id === "glass" ? " is-glass" : ""}${on ? " is-on" : ""}`}
-                style={p.id === "glass" ? undefined : { background: p.bg }}
+                style={p.id === "glass" ? undefined : { background: p.dot }}
                 title={p.label}
                 onClick={() => {
                   applyColor(p.id, true);
