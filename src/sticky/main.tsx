@@ -16,7 +16,7 @@ import {
   Underline,
   X,
 } from "lucide-preact";
-import { Launcher, Sticky, events, type MenuEntry, type Note } from "../mygo";
+import { Finder, Launcher, Sticky, events, type MenuEntry, type Note } from "../mygo";
 import { applyAppearance } from "../shared/theme";
 import { reportPageErrors } from "../shared/errors";
 import { installTooltips } from "../shared/tooltip";
@@ -32,6 +32,7 @@ installTooltips();
 const isMac = navigator.platform.startsWith("Mac");
 const modHint = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`);
 const modShiftHint = (k: string) => (isMac ? `⇧⌘${k}` : `Ctrl+Shift+${k}`);
+const DEFAULT_FONT_SIZE = 14;
 const allEdges = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
 const collapsedEdges = ["w", "e"] as const;
 const CHECK_RE = /^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/;
@@ -55,6 +56,8 @@ function App() {
   const colorTimer = useRef<ReturnType<typeof setTimeout>>();
   const hudTimer = useRef<ReturnType<typeof setTimeout>>();
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const menuOpenRef = useRef(false);
 
   const dragRef = useRef<{
     pointer: number;
@@ -81,7 +84,7 @@ function App() {
       setNote(n);
       setText(n.text);
       setColor(n.color);
-      setEditing(n.text.trim() === "" && !n.locked && !n.collapsed);
+      setEditing(n.text.trim() === "" && !n.locked && !n.collapsed && document.hasFocus());
     });
     const offUpd = events.stickyUpdated.on((n) => {
       setNote(n);
@@ -91,12 +94,18 @@ function App() {
       clearTimeout(saveTimer.current);
       void Sticky.updateText(textRef.current);
     };
+    const onWinBlur = () => {
+      flushNow();
+      if (!menuOpenRef.current) setEditing(false);
+    };
     window.addEventListener("beforeunload", flushNow);
+    window.addEventListener("blur", onWinBlur);
     return () => {
       offUpd();
       clearTimeout(saveTimer.current);
       clearTimeout(colorTimer.current);
       window.removeEventListener("beforeunload", flushNow);
+      window.removeEventListener("blur", onWinBlur);
     };
   }, []);
 
@@ -301,6 +310,9 @@ function App() {
     if (!note) return;
     type Item = { entry: MenuEntry; run: () => void };
     const mark = (on: boolean | undefined, label: string) => (on ? `✓ ${label}` : label);
+    const opacityPct = Math.round(note.opacity * 100);
+    const isDefaultOpacity = opacityPct >= 100;
+    const isDefaultFont = note.fontSize === DEFAULT_FONT_SIZE;
     const items: Item[] = [
       { entry: { label: mark(note.locked, "锁定") }, run: toggleLocked },
       { entry: { label: mark(note.clickThrough, "鼠标穿透") }, run: toggleClickThrough },
@@ -317,12 +329,22 @@ function App() {
           ]
         : []),
       { entry: { label: "" }, run: () => {} },
-      { entry: { label: note.collapsed ? "展开便利贴" : "卷帘收起" }, run: toggleCollapse },
+      { entry: { label: note.collapsed ? "展开" : "收起" }, run: toggleCollapse },
       { entry: { label: "复制全文" }, run: () => void Launcher.copyText(textRef.current).then(() => flashHud("已复制")) },
-      { entry: { label: mark(note.opacity >= 0.98, "透明度 100%") }, run: () => adjustOpacity(1.0) },
-      { entry: { label: mark(Math.abs(note.opacity - 0.85) < 0.03, "透明度 85%") }, run: () => adjustOpacity(0.85) },
-      { entry: { label: mark(Math.abs(note.opacity - 0.7) < 0.03, "透明度 70%") }, run: () => adjustOpacity(0.7) },
-      { entry: { label: mark(Math.abs(note.opacity - 0.5) < 0.03, "透明度 50%") }, run: () => adjustOpacity(0.5) },
+      {
+        entry: {
+          label: isDefaultOpacity ? `透明度 ${opacityPct}%` : `透明度 ${opacityPct}%（重置）`,
+          disabled: isDefaultOpacity,
+        },
+        run: () => adjustOpacity(1.0),
+      },
+      {
+        entry: {
+          label: isDefaultFont ? `字号 ${note.fontSize}px` : `字号 ${note.fontSize}px（重置）`,
+          disabled: isDefaultFont,
+        },
+        run: () => adjustFontSize(DEFAULT_FONT_SIZE),
+      },
       { entry: { label: "" }, run: () => {} },
       { entry: { label: "新建便利贴" }, run: () => void Sticky.create("", color) },
       { entry: { label: "管理全部便利贴…" }, run: () => void Sticky.openManager() },
@@ -334,13 +356,129 @@ function App() {
         },
       },
     ];
-    const picked = await Launcher.popupMenu(
-      items.map((it) => it.entry),
-      Math.round(x),
-      Math.round(y),
-    );
-    if (picked >= 0 && picked < items.length) {
-      items[picked]!.run();
+    menuOpenRef.current = true;
+    try {
+      const picked = await Launcher.popupMenu(
+        items.map((it) => it.entry),
+        Math.round(x),
+        Math.round(y),
+      );
+      if (picked >= 0 && picked < items.length) {
+        items[picked]!.run();
+      }
+    } finally {
+      menuOpenRef.current = false;
+    }
+  };
+
+  const openEditorMenu = async (x: number, y: number, el: HTMLTextAreaElement) => {
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? start;
+    const cur = el.value;
+    const sel = cur.slice(start, end);
+    const hasSel = end > start;
+    type Item = { entry: MenuEntry; run: () => void | Promise<void> };
+    const items: Item[] = [
+      {
+        entry: { label: "剪切", shortcut: "mod+x", disabled: !hasSel },
+        run: () => {
+          void Launcher.copyText(sel);
+          el.focus();
+          el.setSelectionRange(start, end);
+          document.execCommand("delete");
+          if (el.value === cur) {
+            scheduleSaveText(cur.slice(0, start) + cur.slice(end));
+            requestAnimationFrame(() => {
+              el.focus();
+              el.setSelectionRange(start, start);
+            });
+          }
+        },
+      },
+      {
+        entry: { label: "复制", shortcut: "mod+c", disabled: !hasSel },
+        run: () => {
+          void Launcher.copyText(sel);
+          el.focus();
+          el.setSelectionRange(start, end);
+        },
+      },
+      {
+        entry: { label: "粘贴", shortcut: "mod+v" },
+        run: async () => {
+          const clip = await Finder.clipboardText();
+          if (!clip) return;
+          el.focus();
+          el.setSelectionRange(start, end);
+          document.execCommand("insertText", false, clip);
+          if (el.value === cur) {
+            scheduleSaveText(cur.slice(0, start) + clip + cur.slice(end));
+            const nextPos = start + clip.length;
+            requestAnimationFrame(() => {
+              el.focus();
+              el.setSelectionRange(nextPos, nextPos);
+            });
+          }
+        },
+      },
+      { entry: { label: "" }, run: () => {} },
+      {
+        entry: { label: "全选", shortcut: "mod+a", disabled: cur.length === 0 },
+        run: () => {
+          el.focus();
+          el.select();
+        },
+      },
+    ];
+    menuOpenRef.current = true;
+    try {
+      const picked = await Launcher.popupMenu(
+        items.map((it) => it.entry),
+        Math.round(x),
+        Math.round(y),
+      );
+      if (picked >= 0 && picked < items.length) {
+        await items[picked]!.run();
+      } else if (!document.hasFocus()) {
+        setEditing(false);
+      }
+    } finally {
+      menuOpenRef.current = false;
+    }
+  };
+
+  const openSelectionMenu = async (x: number, y: number, selText: string) => {
+    type Item = { entry: MenuEntry; run: () => void };
+    const items: Item[] = [
+      {
+        entry: { label: "复制", shortcut: "mod+c" },
+        run: () => void Launcher.copyText(selText).then(() => flashHud("已复制")),
+      },
+      {
+        entry: { label: "全选", shortcut: "mod+a" },
+        run: () => {
+          const el = viewRef.current;
+          if (!el) return;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        },
+      },
+    ];
+    menuOpenRef.current = true;
+    try {
+      const picked = await Launcher.popupMenu(
+        items.map((it) => it.entry),
+        Math.round(x),
+        Math.round(y),
+      );
+      if (picked >= 0 && picked < items.length) {
+        items[picked]!.run();
+      }
+    } finally {
+      menuOpenRef.current = false;
     }
   };
 
@@ -431,6 +569,20 @@ function App() {
       onWheel={onWheel}
       onContextMenu={(e) => {
         e.preventDefault();
+        const target = e.target as HTMLElement;
+        const ta = target.closest("textarea");
+        if (ta) {
+          void openEditorMenu(e.clientX, e.clientY, ta);
+          return;
+        }
+        if (!note.locked) {
+          const sel = window.getSelection();
+          const selText = sel && !sel.isCollapsed ? sel.toString() : "";
+          if (selText.trim()) {
+            void openSelectionMenu(e.clientX, e.clientY, selText);
+            return;
+          }
+        }
         void openMenu(e.clientX, e.clientY);
       }}
     >
@@ -544,7 +696,7 @@ function App() {
               onInput={(e) => scheduleSaveText((e.target as HTMLTextAreaElement).value)}
               onBlur={() => {
                 flushText();
-                if (textRef.current.trim() !== "") setEditing(false);
+                if (!menuOpenRef.current) setEditing(false);
               }}
               onKeyDown={(e) => {
                 if (e.isComposing || e.keyCode === 229) return;
@@ -556,7 +708,10 @@ function App() {
                 const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
                 if (!mod) return;
                 const k = e.key.toLowerCase();
-                if (k === "b") {
+                if (k === "0") {
+                  e.preventDefault();
+                  adjustFontSize(DEFAULT_FONT_SIZE);
+                } else if (k === "b") {
                   e.preventDefault();
                   wrapSelection("**", "加粗");
                 } else if (k === "i") {
@@ -576,6 +731,7 @@ function App() {
             />
           ) : (
             <div
+              ref={viewRef}
               class={`sk-view${note.locked ? " is-locked" : ""}`}
               style={{ fontSize: `${note.fontSize}px` }}
               onPointerDown={note.locked ? onDragPointerDown : undefined}
@@ -585,6 +741,8 @@ function App() {
               onClick={(e) => {
                 if (note.locked) return;
                 if ((e.target as HTMLElement).closest("button")) return;
+                const sel = window.getSelection();
+                if (sel && !sel.isCollapsed) return;
                 setEditing(true);
               }}
             >
