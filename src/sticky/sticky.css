@@ -8,16 +8,17 @@ body,
 }
 
 .sk-root {
-  --sk-bg: #fff3b0;
-  --sk-header-bg: rgba(0, 0, 0, 0.045);
+  --sk-bg: #fff9db;
+  --sk-accent: #f5ce42;
   --sk-ink: #1c1f26;
   --sk-muted: rgba(28, 31, 38, 0.56);
-  --sk-line: rgba(28, 31, 38, 0.11);
+  --sk-line: rgba(180, 140, 16, 0.22);
   --sk-hover: rgba(28, 31, 38, 0.08);
   position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
+  padding-top: 4px;
   box-sizing: border-box;
   border-radius: 10px;
   overflow: hidden;
@@ -26,10 +27,21 @@ body,
   box-shadow: inset 0 0 0 1px var(--sk-line);
   transition: background-color 140ms ease, color 140ms ease;
 }
+.sk-root::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--sk-accent);
+  z-index: 2;
+  pointer-events: none;
+}
 
 .sk-root.is-glass {
   --sk-bg: rgba(var(--surface-rgb), max(var(--tint), 0.78));
-  --sk-header-bg: rgba(var(--surface-rgb), 0.35);
+  --sk-accent: var(--accent);
   --sk-ink: var(--text);
   --sk-muted: var(--text-2);
   --sk-line: var(--line-strong);
@@ -53,28 +65,24 @@ body,
   user-select: none !important;
 }
 
-/* --- 顶栏（可拖动，双击卷帘收起） --- */
+/* --- 顶栏（一体纸面，可拖动，双击卷帘收起） --- */
 .sk-head {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 36px;
-  padding: 0 6px 0 9px;
-  background: var(--sk-header-bg);
-  border-bottom: 0.5px solid var(--sk-line);
+  gap: 4px;
+  height: 32px;
+  padding: 0 6px;
+  background: transparent;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
 }
 
-.sk-root.is-collapsed .sk-head {
-  border-bottom: 0;
-}
-
 .sk-title {
   flex: 1;
   min-width: 0;
+  padding-left: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -85,7 +93,7 @@ body,
 
 .sk-spacer {
   flex: 1;
-  min-width: 8px;
+  min-width: 12px;
 }
 
 .sk-actions {
@@ -99,19 +107,18 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--sk-muted);
-  opacity: 0.42;
+  opacity: 0;
   cursor: default;
   transition: opacity 140ms ease, background-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
 }
 .sk-root:hover .sk-btn,
-.sk-root:focus-within .sk-btn,
 .sk-root.is-collapsed .sk-btn,
 .sk-root.is-palette-open .sk-btn {
   opacity: 1;
@@ -141,9 +148,9 @@ body,
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 10px;
+  padding: 4px 10px 8px;
   border-bottom: 0.5px solid var(--sk-line);
-  background: var(--sk-header-bg);
+  background: transparent;
 }
 
 .sk-swatch {
@@ -213,7 +220,7 @@ body,
   flex: 1;
   min-height: 0;
   width: 100%;
-  padding: 10px 12px 12px;
+  padding: 4px 13px 12px;
   border: 0;
   outline: 0;
   resize: none;
@@ -231,7 +238,7 @@ body,
 .sk-locked-view {
   flex: 1;
   min-height: 0;
-  padding: 10px 12px 12px;
+  padding: 4px 13px 12px;
   overflow-y: auto;
   line-height: 1.55;
   white-space: pre-wrap;

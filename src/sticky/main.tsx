@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Lock,
-  LockOpen,
   MoreHorizontal,
   Palette,
   Plus,
@@ -292,7 +291,7 @@ function App() {
     ? undefined
     : ({
         "--sk-bg": theme.bg,
-        "--sk-header-bg": theme.headerBg,
+        "--sk-accent": theme.accent,
         "--sk-ink": theme.ink,
         "--sk-muted": theme.muted,
         "--sk-line": theme.line,
@@ -326,9 +325,22 @@ function App() {
         {note.collapsed ? (
           <span class="sk-title">{firstLineTitle(text)}</span>
         ) : (
-          <span class="sk-spacer" />
+          <button type="button" class="sk-btn" title="新建便利贴" onClick={() => void Sticky.create("", color)}>
+            <Plus size={14} />
+          </button>
         )}
+        {!note.collapsed && <span class="sk-spacer" />}
         <div class="sk-actions">
+          {!note.collapsed && note.locked && (
+            <button
+              type="button"
+              class="sk-btn is-locked"
+              title="已锁定只读（点击解锁）"
+              onClick={toggleLocked}
+            >
+              <Lock size={12} strokeWidth={2.3} />
+            </button>
+          )}
           {!note.collapsed && (
             <button
               type="button"
@@ -339,26 +351,13 @@ function App() {
               <Palette size={13} />
             </button>
           )}
-          <button type="button" class="sk-btn" title="新建便利贴" onClick={() => void Sticky.create("", color)}>
-            <Plus size={13} />
-          </button>
-          {!note.collapsed && (
-            <button
-              type="button"
-              class={`sk-btn${note.locked ? " is-locked" : ""}`}
-              title={note.locked ? "已锁定（点击解锁编辑）" : "锁定只读（防误触）"}
-              onClick={toggleLocked}
-            >
-              {note.locked ? <Lock size={12} strokeWidth={2.3} /> : <LockOpen size={12} />}
-            </button>
-          )}
           <button
             type="button"
             class="sk-btn"
             title={note.collapsed ? "展开" : "卷帘收起"}
             onClick={toggleCollapse}
           >
-            {note.collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            {note.collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </button>
           <button
             type="button"

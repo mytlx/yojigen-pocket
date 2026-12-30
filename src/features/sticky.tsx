@@ -11,7 +11,7 @@ import {
   Trash2,
 } from "lucide-preact";
 import { Sticky, events, type Note } from "../mygo";
-import { firstLineTitle, resolveStickyTheme } from "../sticky/colors";
+import { bodyExcerpt, firstLineTitle, resolveStickyTheme } from "../sticky/colors";
 import { Btn, Empty, Seg } from "./ui";
 import type { FeatureProps } from "./types";
 
@@ -109,11 +109,12 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
           <div class="skm-grid">
             {shown.map((n) => {
               const t = resolveStickyTheme(n.color);
+              const excerpt = bodyExcerpt(n.text);
               const style = t.isGlass
                 ? undefined
                 : ({
                     "--skm-bg": t.bg,
-                    "--skm-head": t.headerBg,
+                    "--skm-accent": t.accent,
                     "--skm-ink": t.ink,
                     "--skm-muted": t.muted,
                     "--skm-line": t.line,
@@ -141,7 +142,7 @@ export function StickyManagerTool({ input, ctx }: FeatureProps) {
                       <span class="skm-badge">{n.open ? (n.collapsed ? "已收起" : "桌面中") : "已归档"}</span>
                     </span>
                   </div>
-                  <div class="skm-card-body">{n.text.trim() || "（空白）"}</div>
+                  <div class="skm-card-body">{excerpt}</div>
                   <div class="skm-card-foot" onClick={(e) => e.stopPropagation()}>
                     <span class="skm-time">{formatTime(n.updatedAt)}</span>
                     <div class="skm-card-actions">
