@@ -43,7 +43,7 @@
     "mdast-util-gfm-strikethrough": "2.0.1",
     "mdast-util-to-string": "4.0.0",
     "micromark-extension-gfm-strikethrough": "2.1.0",
-    "mygo-runtime": "^0.10.0",
+    "mygo-runtime": "1.0.0-beta.19",
     "opencc-js": "^1.4.2",
     "preact": "10",
     "prettier": "^3.10.1",
@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
-    "mygo-cli": "^0.10.0",
+    "mygo-cli": "1.0.0-beta.19",
     "typescript": "^7",
     "vite": "^8"
   }

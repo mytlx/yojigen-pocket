@@ -176,6 +176,10 @@ func (s *shooter) open(session *shotSession) error {
 		session.views[v.win.ID()] = v
 		s.mu.Unlock()
 		mygo.RunOnMain(func() { platform.CoverDisplay(v.win.NativeHandle(), v.display.ID) })
+		if !v.win.IsDestroyed() {
+			v.win.Page().SetMemoryTarget(mygo.MemoryNormal)
+			v.win.Page().Resume()
+		}
 		_ = ShotChanged.Emit(v.win, session.token) // 新窗口的页面加载好以后会自己来问
 	}
 	// 页面没能画出来就别让用户干等。
@@ -237,6 +241,12 @@ func (s *shooter) close(session *shotSession) {
 				break
 			}
 			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	for _, v := range views {
+		if !v.win.IsDestroyed() && !v.win.IsVisible() {
+			v.win.Page().SetMemoryTarget(mygo.MemoryLow)
+			v.win.Page().Suspend(nil)
 		}
 	}
 }

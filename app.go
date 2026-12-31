@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -121,6 +122,7 @@ type App struct {
 	activeBlockRule *store.AppBlockRule
 	activeBlockSig  string
 	blockWatch      sync.Once
+	blockCheckCh    chan struct{}
 	frontHook       atomic.Pointer[platform.App] // 端到端测试里假装前台是某个程序
 	hotkeyCapture   atomic.Bool
 
@@ -129,6 +131,8 @@ type App struct {
 	isReady    bool
 
 	blurPaused          atomic.Bool
+	panelMemMu          sync.Mutex
+	panelSuspendTimer   *time.Timer
 	overlayMu           sync.Mutex
 	overlaySlots        map[string]*overlaySlot
 	overlayActive       string
@@ -168,6 +172,7 @@ func (a *App) ready() {
 	logInfo("app", "启动 Yojigen Pocket %s（%s/%s）", a.version, runtime.GOOS, runtime.GOARCH)
 	logDebug("app", "用户目录：%s", a.paths.Home)
 	a.detached = map[int]*detachedWindow{}
+	a.blockCheckCh = make(chan struct{}, 1)
 	a.dragOrigin = map[int]mygo.Point{}
 	a.shooter = newShooter(a)
 	a.pinShots = newPinManager(a)
@@ -558,9 +563,16 @@ func (a *App) createPanel(cfg *store.Config) {
 		a.panel.OnReadyToShow(func() {
 			a.showPanel("")
 			a.flushPendingURL()
+			a.scheduleClipboardPrewarm()
 		})
 	} else {
-		a.panel.OnReadyToShow(a.flushPendingURL)
+		a.panel.OnReadyToShow(func() {
+			a.flushPendingURL()
+			if a.panel != nil && !a.panel.IsDestroyed() && !a.panel.IsVisible() {
+				a.schedulePanelSuspend()
+			}
+			a.scheduleClipboardPrewarm()
+		})
 	}
 	if glass && material(cfg) != mygo.VibrancyGlass {
 		a.panel.SetVibrancy(material(cfg))
@@ -612,6 +624,58 @@ func (a *App) resizePanel(width, height int) {
 	}
 }
 
+const (
+	panelSuspendDelay     = 30 * time.Second
+	clipboardPrewarmDelay = 3 * time.Second
+)
+
+func (a *App) scheduleClipboardPrewarm() {
+	if os.Getenv("POCKET_NO_PREWARM") != "" {
+		return
+	}
+	time.AfterFunc(clipboardPrewarmDelay, func() {
+		if a.quitting.Load() {
+			return
+		}
+		a.prewarmClipboardOverlay()
+	})
+}
+
+func (a *App) wakePanel() {
+	a.panelMemMu.Lock()
+	if a.panelSuspendTimer != nil {
+		a.panelSuspendTimer.Stop()
+		a.panelSuspendTimer = nil
+	}
+	a.panelMemMu.Unlock()
+	if a.panel != nil && !a.panel.IsDestroyed() {
+		a.panel.Page().SetMemoryTarget(mygo.MemoryNormal)
+		a.panel.Page().Resume()
+	}
+}
+
+func (a *App) schedulePanelSuspend() {
+	if a.panel == nil || a.panel.IsDestroyed() {
+		return
+	}
+	a.panel.Page().SetMemoryTarget(mygo.MemoryLow)
+	a.panelMemMu.Lock()
+	if a.panelSuspendTimer != nil {
+		a.panelSuspendTimer.Stop()
+	}
+	a.panelSuspendTimer = time.AfterFunc(panelSuspendDelay, func() {
+		a.panelMemMu.Lock()
+		a.panelSuspendTimer = nil
+		a.panelMemMu.Unlock()
+		if a.quitting.Load() || a.panel == nil || a.panel.IsDestroyed() || a.panel.IsVisible() || a.blurPaused.Load() {
+			return
+		}
+		a.panel.Page().Suspend(nil)
+		debug.FreeOSMemory()
+	})
+	a.panelMemMu.Unlock()
+}
+
 func (a *App) hidePanel() {
 	if a.panel == nil || !a.panel.IsVisible() {
 		return
@@ -622,6 +686,7 @@ func (a *App) hidePanel() {
 	if !a.hasDetachedFeature("inputtest") {
 		a.setKeyTestHook(false)
 	}
+	a.schedulePanelSuspend()
 }
 
 // showPanel 显示主窗口。query 非空时填入输入框。
@@ -632,6 +697,7 @@ func (a *App) showPanelWith(query string, activate bool) {
 	if a.panel == nil {
 		return
 	}
+	a.wakePanel()
 	cfg := a.config.Get()
 	if a.resizing.Load() { // 拖边缘拖到一半被收起来了
 		a.endResize()
@@ -681,6 +747,7 @@ func (a *App) resumePanel() {
 	if a.panel == nil {
 		return
 	}
+	a.wakePanel()
 	a.blurGrace.Store(time.Now().Add(900 * time.Millisecond).UnixMilli())
 	_ = PanelShown.Emit(a.panel, PanelShownEvent{Resume: true})
 	a.panel.Show()
@@ -838,12 +905,25 @@ func (a *App) ensureBlockWatch(cfg *store.Config) {
 		return
 	}
 	a.blockWatch.Do(func() {
+		if a.blockCheckCh == nil {
+			a.blockCheckCh = make(chan struct{}, 1)
+		}
 		ctx := a.runCtx
 		if ctx == nil {
 			ctx = context.Background()
 		}
 		go a.watchBlockedApps(ctx)
 	})
+}
+
+func (a *App) triggerBlockCheck() {
+	if a.blockCheckCh == nil {
+		return
+	}
+	select {
+	case a.blockCheckCh <- struct{}{}:
+	default:
+	}
 }
 
 // configApplied 让新配置生效：代理、主题、材质、热键，并通知所有窗口。
@@ -856,6 +936,7 @@ func (a *App) configApplied() {
 		a.panel.SetVibrancy(material(cfg))
 	}
 	a.ensureBlockWatch(cfg)
+	a.syncBlockedApp()
 	a.applyHotkeys(cfg)
 	a.applyPin(cfg)
 	if a.clipboard != nil {
@@ -930,39 +1011,60 @@ func ruleBlocksHotkey(r *store.AppBlockRule, id string) bool {
 	}
 }
 
-// watchBlockedApps 每半秒看一眼前台是谁：命中屏蔽规则时按规则只注销需要屏蔽的快捷键，
-// 保留未受影响的快捷键（如游戏里保留鼠标宏/连点器）；离开前台再增量注册回来。
+// syncBlockedApp 检查当前前台程序是否命中屏蔽规则，变化时更新状态并增量调整快捷键。
+func (a *App) syncBlockedApp() {
+	if a.config == nil {
+		return
+	}
+	cfg := a.config.Get()
+	rule := a.matchedBlockRule(cfg, a.currentFrontApp())
+	sig := ruleSignature(rule)
+	a.hotkeyMu.Lock()
+	changed := a.activeBlockSig != sig
+	a.activeBlockSig = sig
+	a.activeBlockRule = rule
+	a.hotkeyMu.Unlock()
+	if !changed {
+		return
+	}
+	switch {
+	case rule == nil:
+		logInfo("hotkey", "屏蔽的程序离开前台，恢复快捷键")
+	case rule.Mode == "only":
+		logInfo("hotkey", "%s 在前台，按规则暂停 %d 个快捷键", rule.App, len(rule.Hotkeys))
+	case rule.Mode == "except":
+		logInfo("hotkey", "%s 在前台，按规则仅保留 %d 个快捷键", rule.App, len(rule.Hotkeys))
+	default:
+		logInfo("hotkey", "%s 在前台，暂停全部快捷键", rule.App)
+	}
+	a.applyHotkeys(cfg)
+}
+
+// watchBlockedApps 监听前台程序切换：Windows 使用 SetWinEventHook(EVENT_SYSTEM_FOREGROUND)
+// 零轮询即时响应；其他平台回退为 500ms 轻量检查。
 func (a *App) watchBlockedApps(ctx context.Context) {
+	a.syncBlockedApp()
+	if platform.WatchForeground(ctx, a.triggerBlockCheck) {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-a.blockCheckCh:
+				a.syncBlockedApp()
+			}
+		}
+	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-a.blockCheckCh:
+			a.syncBlockedApp()
 		case <-ticker.C:
+			a.syncBlockedApp()
 		}
-		cfg := a.config.Get()
-		rule := a.matchedBlockRule(cfg, a.currentFrontApp())
-		sig := ruleSignature(rule)
-		a.hotkeyMu.Lock()
-		changed := a.activeBlockSig != sig
-		a.activeBlockSig = sig
-		a.activeBlockRule = rule
-		a.hotkeyMu.Unlock()
-		if !changed {
-			continue
-		}
-		switch {
-		case rule == nil:
-			logInfo("hotkey", "屏蔽的程序离开前台，恢复快捷键")
-		case rule.Mode == "only":
-			logInfo("hotkey", "%s 在前台，按规则暂停 %d 个快捷键", rule.App, len(rule.Hotkeys))
-		case rule.Mode == "except":
-			logInfo("hotkey", "%s 在前台，按规则仅保留 %d 个快捷键", rule.App, len(rule.Hotkeys))
-		default:
-			logInfo("hotkey", "%s 在前台，暂停全部快捷键", rule.App)
-		}
-		a.applyHotkeys(cfg)
 	}
 }
 

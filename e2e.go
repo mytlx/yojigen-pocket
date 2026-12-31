@@ -372,9 +372,11 @@ func (e *E2E) ClickTray(label string) bool {
 func (e *E2E) FakeFront(name string) {
 	if name == "" {
 		e.a.frontHook.Store(nil)
+		e.a.syncBlockedApp()
 		return
 	}
 	e.a.frontHook.Store(&platform.App{Name: name})
+	e.a.syncBlockedApp()
 }
 
 // Hotkeys 返回现在注册着的全局快捷键。
