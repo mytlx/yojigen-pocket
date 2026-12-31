@@ -422,7 +422,13 @@ type secretStore interface {
 	Delete(name string) error
 }
 
-var secrets secretStore = mygo.Secrets
+type mygoSecrets struct{}
+
+func (mygoSecrets) Get(name string) ([]byte, error)    { return mygo.Secrets.Get(name) }
+func (mygoSecrets) Set(name string, value []byte) error { return mygo.Secrets.Set(name, value) }
+func (mygoSecrets) Delete(name string) error           { return mygo.Secrets.Delete(name) }
+
+var secrets secretStore = mygoSecrets{}
 
 func (a *App) secret(name string) string {
 	v, err := secrets.Get(name)

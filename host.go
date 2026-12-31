@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 	"github.com/egoist/mygo/transfer"
 
 	"yojigen-pocket/internal/platform"
@@ -228,13 +229,13 @@ func (a *App) pluginURL(id, main string) string {
 var imageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico", ".bmp", ".heic", ".tiff", ".icns"}
 
 func (a *App) registerProtocols() {
-	if err := mygo.Protocol.HandleFunc("pocketicon", a.serveIcon); err != nil {
+	if err := protocol.HandleFunc("pocketicon", a.serveIcon); err != nil {
 		logError("app", "注册协议失败：%v", err)
 	}
-	if err := mygo.Protocol.HandleFunc("pocketplugin", a.servePlugin); err != nil {
+	if err := protocol.HandleFunc("pocketplugin", a.servePlugin); err != nil {
 		logError("app", "注册协议失败：%v", err)
 	}
-	if err := mygo.Protocol.HandleFunc("pocketshot", func(w http.ResponseWriter, r *http.Request) {
+	if err := protocol.HandleFunc("pocketshot", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/pin/") && a.pinShots != nil {
 			a.pinShots.serve(w, r)
 			return

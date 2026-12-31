@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -27,8 +28,27 @@ type overlayTarget struct {
 }
 
 type overlaySlot struct {
-	win  *mygo.Window
-	kind string // "drawer" | "caret"
+	win          *mygo.Window
+	kind         string // "drawer" | "caret"
+	ready        bool
+	pendingShow  bool
+	pendingEv    OverlayShowEvent
+	suspendTimer *time.Timer
+	destroyTimer *time.Timer
+}
+
+func stopOverlayTimers(slot *overlaySlot) {
+	if slot == nil {
+		return
+	}
+	if slot.suspendTimer != nil {
+		slot.suspendTimer.Stop()
+		slot.suspendTimer = nil
+	}
+	if slot.destroyTimer != nil {
+		slot.destroyTimer.Stop()
+		slot.destroyTimer = nil
+	}
 }
 
 type overlayGeom struct {
@@ -50,6 +70,8 @@ const (
 	overlayCaretMinH      = 300
 	overlayCaretMaxH      = 900
 	overlayCaretMargin    = 12
+	overlaySuspendDelay   = 15 * time.Second
+	overlayDestroyDelay   = 5 * time.Minute
 )
 
 func overlayKindForMode(mode string) string {
@@ -219,6 +241,7 @@ func (a *App) restoreOverlayTarget(target overlayTarget) {
 	switch target.kind {
 	case "panel":
 		if a.panel != nil && !a.panel.IsDestroyed() && a.panel.IsVisible() {
+			a.wakePanel()
 			a.panel.Show()
 			a.panel.Focus()
 			mygo.App.Focus()
@@ -273,7 +296,7 @@ func (a *App) overlayMeta(feature, mode string) (title, pageURL string, geom ove
 	return title, "/feature.html?" + q.Encode(), geom
 }
 
-func (a *App) ensureOverlay(feature, mode string) *mygo.Window {
+func (a *App) ensureOverlay(feature, mode string) (*overlaySlot, *mygo.Window) {
 	kind := overlayKindForMode(mode)
 	var old *mygo.Window
 	a.overlayMu.Lock()
@@ -284,9 +307,10 @@ func (a *App) ensureOverlay(feature, mode string) *mygo.Window {
 		if slot.kind == kind {
 			win := slot.win
 			a.overlayMu.Unlock()
-			return win
+			return slot, win
 		}
 		// 贴边（直角）与光标（圆角）之间切换时重建浮窗，确保原生 CornerRadius 匹配。
+		stopOverlayTimers(slot)
 		old = slot.win
 		delete(a.overlaySlots, feature)
 	}
@@ -328,8 +352,39 @@ func (a *App) ensureOverlay(feature, mode string) *mygo.Window {
 	}
 
 	win := newWindow(opts)
+	slot := &overlaySlot{win: win, kind: kind}
+	win.OnReadyToShow(func() {
+		a.overlayMu.Lock()
+		cur := a.overlaySlots[feature]
+		if cur == nil || cur.win != win {
+			a.overlayMu.Unlock()
+			return
+		}
+		cur.ready = true
+		shouldShow := cur.pendingShow && a.overlayActive == feature
+		ev := cur.pendingEv
+		cur.pendingShow = false
+		a.overlayMu.Unlock()
+		if shouldShow {
+			a.presentOverlay(feature, win, ev)
+			return
+		}
+		if !win.IsDestroyed() && !win.IsVisible() {
+			win.Page().SetMemoryTarget(mygo.MemoryLow)
+			win.Page().Suspend(nil)
+		}
+	})
 	win.OnClose(func(e *mygo.CloseEvent) {
-		if !a.quitting.Load() && a.isOverlayWindow(win) {
+		if a.quitting.Load() {
+			a.overlayMu.Lock()
+			if cur := a.overlaySlots[feature]; cur != nil && cur.win == win {
+				stopOverlayTimers(cur)
+				delete(a.overlaySlots, feature)
+			}
+			a.overlayMu.Unlock()
+			return
+		}
+		if a.isOverlayWindow(win) {
 			e.PreventDefault()
 			a.hideOverlay(true)
 		}
@@ -356,17 +411,100 @@ func (a *App) ensureOverlay(feature, mode string) *mygo.Window {
 	if a.overlaySlots == nil {
 		a.overlaySlots = map[string]*overlaySlot{}
 	}
-	a.overlaySlots[feature] = &overlaySlot{win: win, kind: kind}
+	a.overlaySlots[feature] = slot
 	a.overlayMu.Unlock()
-	return win
+	return slot, win
+}
+
+func (a *App) prewarmClipboardOverlay() {
+	if a.quitting.Load() {
+		return
+	}
+	mode := a.overlayWindowMode("clipboard")
+	if mode == "panel" {
+		return
+	}
+	a.overlayMu.Lock()
+	existing := a.overlaySlots["clipboard"]
+	alive := existing != nil && existing.win != nil && !existing.win.IsDestroyed()
+	a.overlayMu.Unlock()
+	if alive {
+		return
+	}
+	a.ensureOverlay("clipboard", mode)
+}
+
+func (a *App) presentOverlay(feature string, win *mygo.Window, ev OverlayShowEvent) {
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	mode := a.overlayWindowMode(feature)
+	if mode == "panel" {
+		mode = "drawer-right"
+	}
+	_, _, geom := a.overlayMeta(feature, mode)
+	anchor, wa := overlayAnchorPoint()
+	b := calcOverlayBounds(mode, wa, anchor, geom)
+	ev.Mode = mode
+	win.SetBounds(b)
+	win.SetAlwaysOnTop(true)
+	win.Page().SetMemoryTarget(mygo.MemoryNormal)
+	win.Page().Resume()
+	_ = OverlayShown.Emit(win, ev)
+	win.Show()
+	win.Focus()
+	mygo.App.Focus()
+}
+
+func (a *App) scheduleOverlayIdle(feature string, slot *overlaySlot) {
+	if slot == nil || slot.win == nil || slot.win.IsDestroyed() {
+		return
+	}
+	win := slot.win
+	win.Page().SetMemoryTarget(mygo.MemoryLow)
+	a.overlayMu.Lock()
+	stopOverlayTimers(slot)
+	slot.suspendTimer = time.AfterFunc(overlaySuspendDelay, func() {
+		a.overlayMu.Lock()
+		cur := a.overlaySlots[feature]
+		if cur != slot || slot.win == nil || slot.win.IsDestroyed() || a.overlayActive == feature || a.overlayPinned.Load() {
+			a.overlayMu.Unlock()
+			return
+		}
+		slot.suspendTimer = nil
+		a.overlayMu.Unlock()
+		if !a.quitting.Load() && !win.IsDestroyed() && !win.IsVisible() {
+			win.Page().Suspend(nil)
+			debug.FreeOSMemory()
+		}
+	})
+	if feature != "clipboard" {
+		slot.destroyTimer = time.AfterFunc(overlayDestroyDelay, func() {
+			a.overlayMu.Lock()
+			cur := a.overlaySlots[feature]
+			if cur != slot || slot.win == nil || slot.win.IsDestroyed() || a.overlayActive == feature || a.overlayPinned.Load() {
+				a.overlayMu.Unlock()
+				return
+			}
+			stopOverlayTimers(slot)
+			delete(a.overlaySlots, feature)
+			a.overlayMu.Unlock()
+			if !win.IsDestroyed() && !win.IsVisible() {
+				win.Close()
+				debug.FreeOSMemory()
+			}
+		})
+	}
+	a.overlayMu.Unlock()
 }
 
 func (a *App) toggleOverlay(feature string) {
 	a.overlayMu.Lock()
 	active := a.overlayActive
 	slot := a.overlaySlots[feature]
+	isOpen := slot != nil && slot.win != nil && !slot.win.IsDestroyed() && ((slot.win.IsVisible() && slot.win.IsFocused()) || slot.pendingShow)
 	a.overlayMu.Unlock()
-	if active == feature && slot != nil && slot.win != nil && !slot.win.IsDestroyed() && slot.win.IsVisible() && slot.win.IsFocused() {
+	if active == feature && isOpen {
 		a.hideOverlay(true)
 		return
 	}
@@ -378,12 +516,23 @@ func (a *App) showOverlay(feature string) {
 	if mode == "panel" {
 		mode = "drawer-right"
 	}
+	type idleItem struct {
+		feat string
+		slot *overlaySlot
+	}
 	a.overlayMu.Lock()
 	prevActive := a.overlayActive
 	var toHide []*mygo.Window
+	var toIdle []idleItem
 	for k, slot := range a.overlaySlots {
-		if k != feature && slot != nil && slot.win != nil && !slot.win.IsDestroyed() && slot.win.IsVisible() {
-			toHide = append(toHide, slot.win)
+		if k != feature && slot != nil && slot.win != nil && !slot.win.IsDestroyed() {
+			slot.pendingShow = false
+			if slot.win.IsVisible() {
+				toHide = append(toHide, slot.win)
+			}
+			if slot.ready {
+				toIdle = append(toIdle, idleItem{feat: k, slot: slot})
+			}
 		}
 	}
 	a.overlayMu.Unlock()
@@ -406,30 +555,47 @@ func (a *App) showOverlay(feature string) {
 	for _, w := range toHide {
 		w.Hide()
 	}
+	for _, item := range toIdle {
+		a.scheduleOverlayIdle(item.feat, item.slot)
+	}
 
-	_, _, geom := a.overlayMeta(feature, mode)
-	win := a.ensureOverlay(feature, mode)
-	anchor, wa := overlayAnchorPoint()
-	b := calcOverlayBounds(mode, wa, anchor, geom)
-	win.SetBounds(b)
-	win.SetAlwaysOnTop(true)
+	slot, win := a.ensureOverlay(feature, mode)
 	ev := OverlayShowEvent{
 		Mode:   mode,
 		Pinned: a.overlayPinned.Load(),
 		Seq:    overlaySeq.Add(1),
 	}
-	_ = OverlayShown.Emit(win, ev)
-	win.Show()
-	win.Focus()
-	mygo.App.Focus()
+	a.overlayMu.Lock()
+	stopOverlayTimers(slot)
+	ready := slot.ready
+	if !ready {
+		slot.pendingShow = true
+		slot.pendingEv = ev
+	}
+	a.overlayMu.Unlock()
+	if ready {
+		a.presentOverlay(feature, win, ev)
+	}
 }
 
 func (a *App) hideOverlay(restoreFocus bool) {
+	type idleItem struct {
+		feat string
+		slot *overlaySlot
+	}
 	a.overlayMu.Lock()
 	var toHide []*mygo.Window
-	for _, slot := range a.overlaySlots {
-		if slot != nil && slot.win != nil && !slot.win.IsDestroyed() && slot.win.IsVisible() {
+	var toIdle []idleItem
+	for feat, slot := range a.overlaySlots {
+		if slot == nil || slot.win == nil || slot.win.IsDestroyed() {
+			continue
+		}
+		slot.pendingShow = false
+		if slot.win.IsVisible() {
 			toHide = append(toHide, slot.win)
+		}
+		if slot.ready {
+			toIdle = append(toIdle, idleItem{feat: feat, slot: slot})
 		}
 	}
 	a.overlayActive = ""
@@ -437,6 +603,9 @@ func (a *App) hideOverlay(restoreFocus bool) {
 	a.overlayMu.Unlock()
 	for _, w := range toHide {
 		w.Hide()
+	}
+	for _, item := range toIdle {
+		a.scheduleOverlayIdle(item.feat, item.slot)
 	}
 	a.blurPaused.Store(false)
 	if restoreFocus {

@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -129,6 +130,8 @@ type App struct {
 	isReady    bool
 
 	blurPaused          atomic.Bool
+	panelMemMu          sync.Mutex
+	panelSuspendTimer   *time.Timer
 	overlayMu           sync.Mutex
 	overlaySlots        map[string]*overlaySlot
 	overlayActive       string
@@ -558,9 +561,16 @@ func (a *App) createPanel(cfg *store.Config) {
 		a.panel.OnReadyToShow(func() {
 			a.showPanel("")
 			a.flushPendingURL()
+			a.scheduleClipboardPrewarm()
 		})
 	} else {
-		a.panel.OnReadyToShow(a.flushPendingURL)
+		a.panel.OnReadyToShow(func() {
+			a.flushPendingURL()
+			if a.panel != nil && !a.panel.IsDestroyed() && !a.panel.IsVisible() {
+				a.schedulePanelSuspend()
+			}
+			a.scheduleClipboardPrewarm()
+		})
 	}
 	if glass && material(cfg) != mygo.VibrancyGlass {
 		a.panel.SetVibrancy(material(cfg))
@@ -612,6 +622,58 @@ func (a *App) resizePanel(width, height int) {
 	}
 }
 
+const (
+	panelSuspendDelay     = 30 * time.Second
+	clipboardPrewarmDelay = 3 * time.Second
+)
+
+func (a *App) scheduleClipboardPrewarm() {
+	if os.Getenv("POCKET_NO_PREWARM") != "" {
+		return
+	}
+	time.AfterFunc(clipboardPrewarmDelay, func() {
+		if a.quitting.Load() {
+			return
+		}
+		a.prewarmClipboardOverlay()
+	})
+}
+
+func (a *App) wakePanel() {
+	a.panelMemMu.Lock()
+	if a.panelSuspendTimer != nil {
+		a.panelSuspendTimer.Stop()
+		a.panelSuspendTimer = nil
+	}
+	a.panelMemMu.Unlock()
+	if a.panel != nil && !a.panel.IsDestroyed() {
+		a.panel.Page().SetMemoryTarget(mygo.MemoryNormal)
+		a.panel.Page().Resume()
+	}
+}
+
+func (a *App) schedulePanelSuspend() {
+	if a.panel == nil || a.panel.IsDestroyed() {
+		return
+	}
+	a.panel.Page().SetMemoryTarget(mygo.MemoryLow)
+	a.panelMemMu.Lock()
+	if a.panelSuspendTimer != nil {
+		a.panelSuspendTimer.Stop()
+	}
+	a.panelSuspendTimer = time.AfterFunc(panelSuspendDelay, func() {
+		a.panelMemMu.Lock()
+		a.panelSuspendTimer = nil
+		a.panelMemMu.Unlock()
+		if a.quitting.Load() || a.panel == nil || a.panel.IsDestroyed() || a.panel.IsVisible() || a.blurPaused.Load() {
+			return
+		}
+		a.panel.Page().Suspend(nil)
+		debug.FreeOSMemory()
+	})
+	a.panelMemMu.Unlock()
+}
+
 func (a *App) hidePanel() {
 	if a.panel == nil || !a.panel.IsVisible() {
 		return
@@ -622,6 +684,7 @@ func (a *App) hidePanel() {
 	if !a.hasDetachedFeature("inputtest") {
 		a.setKeyTestHook(false)
 	}
+	a.schedulePanelSuspend()
 }
 
 // showPanel 显示主窗口。query 非空时填入输入框。
@@ -632,6 +695,7 @@ func (a *App) showPanelWith(query string, activate bool) {
 	if a.panel == nil {
 		return
 	}
+	a.wakePanel()
 	cfg := a.config.Get()
 	if a.resizing.Load() { // 拖边缘拖到一半被收起来了
 		a.endResize()
@@ -681,6 +745,7 @@ func (a *App) resumePanel() {
 	if a.panel == nil {
 		return
 	}
+	a.wakePanel()
 	a.blurGrace.Store(time.Now().Add(900 * time.Millisecond).UnixMilli())
 	_ = PanelShown.Emit(a.panel, PanelShownEvent{Resume: true})
 	a.panel.Show()
