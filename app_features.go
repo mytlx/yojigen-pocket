@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -283,6 +284,8 @@ func (a *App) focusWindow(id int) {
 	if d == nil || d.win.IsDestroyed() {
 		return
 	}
+	d.win.Page().SetMemoryTarget(mygo.MemoryNormal)
+	d.win.Page().Resume()
 	if d.info.Mode == "stealth" {
 		d.win.ShowInactive()
 		return
@@ -363,14 +366,18 @@ func (a *App) toggleReader() {
 		}
 	}
 	for _, d := range wins {
-		switch {
-		case anyVisible:
+		if anyVisible {
 			d.win.Hide()
-		case d.info.Mode == "stealth":
-			d.win.ShowInactive()
-		default:
+			d.win.Page().SetMemoryTarget(mygo.MemoryLow)
+			d.win.Page().Suspend(nil)
+		} else {
+			d.win.Page().SetMemoryTarget(mygo.MemoryNormal)
+			d.win.Page().Resume()
 			d.win.ShowInactive()
 		}
+	}
+	if anyVisible {
+		debug.FreeOSMemory()
 	}
 }
 

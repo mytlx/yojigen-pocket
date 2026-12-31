@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -182,6 +183,8 @@ func (m *stickyManager) openExisting(id string) error {
 	sw := m.byID[id]
 	m.mu.Unlock()
 	if sw != nil && sw.win != nil && !sw.win.IsDestroyed() {
+		sw.win.Page().SetMemoryTarget(mygo.MemoryNormal)
+		sw.win.Page().Resume()
 		sw.win.Show()
 		sw.win.Focus()
 		mygo.App.Focus()
@@ -324,9 +327,16 @@ func (m *stickyManager) toggleAllVisible() {
 		}
 		if hide {
 			sw.win.Hide()
+			sw.win.Page().SetMemoryTarget(mygo.MemoryLow)
+			sw.win.Page().Suspend(nil)
 		} else {
+			sw.win.Page().SetMemoryTarget(mygo.MemoryNormal)
+			sw.win.Page().Resume()
 			sw.win.ShowInactive()
 		}
+	}
+	if hide {
+		debug.FreeOSMemory()
 	}
 }
 

@@ -122,6 +122,7 @@ type App struct {
 	activeBlockRule *store.AppBlockRule
 	activeBlockSig  string
 	blockWatch      sync.Once
+	blockCheckCh    chan struct{}
 	frontHook       atomic.Pointer[platform.App] // 端到端测试里假装前台是某个程序
 	hotkeyCapture   atomic.Bool
 
@@ -171,6 +172,7 @@ func (a *App) ready() {
 	logInfo("app", "启动 Yojigen Pocket %s（%s/%s）", a.version, runtime.GOOS, runtime.GOARCH)
 	logDebug("app", "用户目录：%s", a.paths.Home)
 	a.detached = map[int]*detachedWindow{}
+	a.blockCheckCh = make(chan struct{}, 1)
 	a.dragOrigin = map[int]mygo.Point{}
 	a.shooter = newShooter(a)
 	a.pinShots = newPinManager(a)
@@ -903,12 +905,25 @@ func (a *App) ensureBlockWatch(cfg *store.Config) {
 		return
 	}
 	a.blockWatch.Do(func() {
+		if a.blockCheckCh == nil {
+			a.blockCheckCh = make(chan struct{}, 1)
+		}
 		ctx := a.runCtx
 		if ctx == nil {
 			ctx = context.Background()
 		}
 		go a.watchBlockedApps(ctx)
 	})
+}
+
+func (a *App) triggerBlockCheck() {
+	if a.blockCheckCh == nil {
+		return
+	}
+	select {
+	case a.blockCheckCh <- struct{}{}:
+	default:
+	}
 }
 
 // configApplied 让新配置生效：代理、主题、材质、热键，并通知所有窗口。
@@ -921,6 +936,7 @@ func (a *App) configApplied() {
 		a.panel.SetVibrancy(material(cfg))
 	}
 	a.ensureBlockWatch(cfg)
+	a.syncBlockedApp()
 	a.applyHotkeys(cfg)
 	a.applyPin(cfg)
 	if a.clipboard != nil {
@@ -995,39 +1011,60 @@ func ruleBlocksHotkey(r *store.AppBlockRule, id string) bool {
 	}
 }
 
-// watchBlockedApps 每半秒看一眼前台是谁：命中屏蔽规则时按规则只注销需要屏蔽的快捷键，
-// 保留未受影响的快捷键（如游戏里保留鼠标宏/连点器）；离开前台再增量注册回来。
+// syncBlockedApp 检查当前前台程序是否命中屏蔽规则，变化时更新状态并增量调整快捷键。
+func (a *App) syncBlockedApp() {
+	if a.config == nil {
+		return
+	}
+	cfg := a.config.Get()
+	rule := a.matchedBlockRule(cfg, a.currentFrontApp())
+	sig := ruleSignature(rule)
+	a.hotkeyMu.Lock()
+	changed := a.activeBlockSig != sig
+	a.activeBlockSig = sig
+	a.activeBlockRule = rule
+	a.hotkeyMu.Unlock()
+	if !changed {
+		return
+	}
+	switch {
+	case rule == nil:
+		logInfo("hotkey", "屏蔽的程序离开前台，恢复快捷键")
+	case rule.Mode == "only":
+		logInfo("hotkey", "%s 在前台，按规则暂停 %d 个快捷键", rule.App, len(rule.Hotkeys))
+	case rule.Mode == "except":
+		logInfo("hotkey", "%s 在前台，按规则仅保留 %d 个快捷键", rule.App, len(rule.Hotkeys))
+	default:
+		logInfo("hotkey", "%s 在前台，暂停全部快捷键", rule.App)
+	}
+	a.applyHotkeys(cfg)
+}
+
+// watchBlockedApps 监听前台程序切换：Windows 使用 SetWinEventHook(EVENT_SYSTEM_FOREGROUND)
+// 零轮询即时响应；其他平台回退为 500ms 轻量检查。
 func (a *App) watchBlockedApps(ctx context.Context) {
+	a.syncBlockedApp()
+	if platform.WatchForeground(ctx, a.triggerBlockCheck) {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-a.blockCheckCh:
+				a.syncBlockedApp()
+			}
+		}
+	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-a.blockCheckCh:
+			a.syncBlockedApp()
 		case <-ticker.C:
+			a.syncBlockedApp()
 		}
-		cfg := a.config.Get()
-		rule := a.matchedBlockRule(cfg, a.currentFrontApp())
-		sig := ruleSignature(rule)
-		a.hotkeyMu.Lock()
-		changed := a.activeBlockSig != sig
-		a.activeBlockSig = sig
-		a.activeBlockRule = rule
-		a.hotkeyMu.Unlock()
-		if !changed {
-			continue
-		}
-		switch {
-		case rule == nil:
-			logInfo("hotkey", "屏蔽的程序离开前台，恢复快捷键")
-		case rule.Mode == "only":
-			logInfo("hotkey", "%s 在前台，按规则暂停 %d 个快捷键", rule.App, len(rule.Hotkeys))
-		case rule.Mode == "except":
-			logInfo("hotkey", "%s 在前台，按规则仅保留 %d 个快捷键", rule.App, len(rule.Hotkeys))
-		default:
-			logInfo("hotkey", "%s 在前台，暂停全部快捷键", rule.App)
-		}
-		a.applyHotkeys(cfg)
 	}
 }
 

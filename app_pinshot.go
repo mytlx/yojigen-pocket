@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -315,9 +316,16 @@ func (m *pinManager) toggleAllVisible() {
 		}
 		if hide {
 			it.win.Hide()
+			it.win.Page().SetMemoryTarget(mygo.MemoryLow)
+			it.win.Page().Suspend(nil)
 		} else {
+			it.win.Page().SetMemoryTarget(mygo.MemoryNormal)
+			it.win.Page().Resume()
 			it.win.ShowInactive()
 		}
+	}
+	if hide {
+		debug.FreeOSMemory()
 	}
 	m.a.windowsChanged()
 }
