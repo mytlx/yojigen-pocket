@@ -35,6 +35,7 @@ func TestStreamOpenAISuccessAndCumulativeDelta(t *testing.T) {
 			return
 		}
 		gotAuth = r.Header.Get("Authorization")
+		gotBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintln(w, `data: {"choices":[{"delta":{"content":"你好"}}]}`)
@@ -110,6 +111,149 @@ func TestStreamOpenAIErrorAndStreamError(t *testing.T) {
 	}
 }
 
+func TestStreamClaudeSuccessAndHeaders(t *testing.T) {
+	var gotPath, gotKey, gotVer, gotBeta string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotKey = r.Header.Get("Authorization")
+		gotVer = r.Header.Get("anthropic-version")
+		gotBeta = r.Header.Get("anthropic-beta")
+		gotBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintln(w, `event: content_block_delta`)
+		fmt.Fprintln(w, `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"你好"}}`)
+		fmt.Fprintln(w, `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Claude"}}`)
+		fmt.Fprintln(w, `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}`)
+		fmt.Fprintln(w, `data: {"type":"message_stop"}`)
+	}))
+	defer srv.Close()
+
+	prev := HTTPClient
+	HTTPClient = srv.Client()
+	defer func() { HTTPClient = prev }()
+
+	var deltas []string
+	full, err := Stream(context.Background(), Config{
+		Provider: Claude,
+		BaseURL:  srv.URL + "/v1",
+		Model:    "claude-opus-5",
+		APIKey:   "sk-ant-ok",
+	}, Request{
+		System:   "be brief",
+		Text:     "hi",
+		ImagePNG: []byte{0x89, 0x50, 0x4e, 0x47},
+		Careful:  true,
+	}, func(d string) {
+		deltas = append(deltas, d)
+	})
+	if err != nil {
+		t.Fatalf("Claude stream failed: %v", err)
+	}
+	if full != "你好Claude" || strings.Join(deltas, "|") != "你好|Claude" {
+		t.Fatalf("unexpected claude output: full=%q deltas=%v", full, deltas)
+	}
+	if gotPath != "/v1/messages" {
+		t.Fatalf("path = %q, want /v1/messages", gotPath)
+	}
+	if gotKey != "Bearer sk-ant-ok" || gotVer != "2023-06-01" || gotBeta != "server-side-fallback-2026-07-01" {
+		t.Fatalf("unexpected headers: key=%q ver=%q beta=%q", gotKey, gotVer, gotBeta)
+	}
+	if gotBody["max_tokens"] != float64(32000) || gotBody["fallbacks"] != "default" {
+		t.Fatalf("unexpected params: %#v", gotBody)
+	}
+	outCfg, _ := gotBody["output_config"].(map[string]any)
+	if outCfg == nil || outCfg["effort"] != "medium" {
+		t.Fatalf("expected output_config.effort=medium, got %#v", gotBody["output_config"])
+	}
+	sysBlocks, _ := gotBody["system"].([]any)
+	if len(sysBlocks) != 1 {
+		t.Fatalf("expected 1 system block, got %#v", gotBody["system"])
+	}
+	msgs, _ := gotBody["messages"].([]any)
+	msg0, _ := msgs[0].(map[string]any)
+	content, _ := msg0["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("expected image+text blocks, got %#v", content)
+	}
+
+	// 普通模型不带 beta/fallbacks，常规模式 effort=low，BaseURL 不含 /v1 时自动补齐。
+	_, err = Stream(context.Background(), Config{
+		Provider: Claude,
+		BaseURL:  srv.URL,
+		Model:    "claude-sonnet-4-6",
+		APIKey:   "sk-ant-ok",
+	}, Request{Text: "ping"}, nil)
+	if err != nil {
+		t.Fatalf("Claude stream (sonnet-4-6) failed: %v", err)
+	}
+	if gotPath != "/v1/messages" || gotBeta != "" {
+		t.Fatalf("unexpected path/beta for sonnet-4-6: path=%q beta=%q", gotPath, gotBeta)
+	}
+	outCfg, _ = gotBody["output_config"].(map[string]any)
+	if outCfg == nil || outCfg["effort"] != "low" || gotBody["max_tokens"] != float64(16000) {
+		t.Fatalf("unexpected default params: %#v", gotBody)
+	}
+	if _, has := gotBody["fallbacks"]; has {
+		t.Fatalf("unexpected fallbacks field: %#v", gotBody)
+	}
+}
+
+func TestStreamClaudeRefusalAndErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		case "401":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"invalid x-api-key"}}`))
+		case "404":
+			w.WriteHeader(http.StatusNotFound)
+		case "429":
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "400":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"bad model param"}}`))
+		case "500":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "stream-err":
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintln(w, `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"half"}}`)
+			fmt.Fprintln(w, `data: {"type":"error","error":{"message":"overloaded"}}`)
+		case "refusal":
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintln(w, `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"sorry"}}`)
+			fmt.Fprintln(w, `data: {"type":"message_delta","delta":{"stop_reason":"refusal"}}`)
+			fmt.Fprintln(w, `data: {"type":"message_stop"}`)
+		}
+	}))
+	defer srv.Close()
+
+	prev := HTTPClient
+	HTTPClient = srv.Client()
+	defer func() { HTTPClient = prev }()
+
+	cases := []struct {
+		key  string
+		want string
+	}{
+		{"401", "密钥无效"},
+		{"404", "找不到这个模型"},
+		{"429", "请求太频繁"},
+		{"400", "bad model param"},
+		{"500", "暂时不可用"},
+		{"stream-err", "overloaded"},
+		{"refusal", "模型拒绝了这个请求"},
+	}
+	for _, c := range cases {
+		_, err := Stream(context.Background(), Config{
+			Provider: Claude, BaseURL: srv.URL, Model: "claude-sonnet-4-6", APIKey: c.key,
+		}, Request{Text: "hi"}, nil)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("key=%s err=%v, want substring %q", c.key, err, c.want)
+		}
+	}
+}
+
 func TestModelCapabilityHelpers(t *testing.T) {
 	if !supportsEffort("claude-sonnet-4-6") || supportsEffort("claude-3-haiku") {
 		t.Fatal("supportsEffort mismatch")
@@ -147,6 +291,7 @@ func TestStreamOpenAINoThinkAndEmptyThinkFilter(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
+		gotBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		w.Header().Set("Content-Type", "text/event-stream")
 		chunks := []string{
@@ -205,6 +350,7 @@ func TestStreamGeminiSuccessNoThinkAndError(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":{"message":"API key not valid"}}`))
 			return
 		}
+		gotBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintln(w, `data: {"candidates":[{"content":{"parts":[{"text":"thinking...","thought":true}]}}]}`)

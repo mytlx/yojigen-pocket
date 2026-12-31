@@ -1,5 +1,5 @@
-// Package llm 调用大模型接口：Claude（官方 Go SDK）和 OpenAI 兼容接口（DeepSeek、通义千问、Kimi、Ollama 等）。
-// 翻译和截图识别共用这里。请求走系统代理，和网页一致。
+// Package llm 调用大模型接口：Claude、OpenAI 兼容接口（DeepSeek、通义千问、Kimi、Ollama 等）与 Gemini 均走标准库 HTTP 流式调用。
+// 翻译和截图识别共用这里。请求走全局网络代理设置，和网页一致。
 package llm
 
 import (
@@ -17,9 +17,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"yojigen-pocket/internal/netcfg"
 )
@@ -121,88 +118,169 @@ func supportsFallbacks(model string) bool {
 }
 
 func streamClaude(ctx context.Context, cfg Config, req Request, onDelta func(string)) (string, error) {
-	base := cfg.BaseURL
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if base == "" {
-		// 写明地址，不让环境变量里的 ANTHROPIC_BASE_URL 意外改掉它。
 		base = "https://api.anthropic.com"
 	}
-	opts := []option.RequestOption{option.WithAPIKey(cfg.APIKey), option.WithHTTPClient(HTTPClient), option.WithBaseURL(base)}
-	client := anthropic.NewClient(opts...)
-
-	var blocks []anthropic.BetaContentBlockParamUnion
-	if len(req.ImagePNG) > 0 {
-		blocks = append(blocks, anthropic.NewBetaImageBlock(anthropic.BetaBase64ImageSourceParam{
-			Data:      base64.StdEncoding.EncodeToString(req.ImagePNG),
-			MediaType: anthropic.BetaBase64ImageSourceMediaTypeImagePNG,
-		}))
+	endpoint := base + "/v1/messages"
+	if strings.HasSuffix(base, "/v1") {
+		endpoint = base + "/messages"
 	}
-	blocks = append(blocks, anthropic.NewBetaTextBlock(req.Text))
-	params := anthropic.BetaMessageNewParams{
-		Model:     cfg.Model,
-		MaxTokens: 16000,
-		Messages:  []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(blocks...)},
+
+	blocks := make([]map[string]any, 0, 2)
+	if len(req.ImagePNG) > 0 {
+		blocks = append(blocks, map[string]any{
+			"type": "image",
+			"source": map[string]string{
+				"type":       "base64",
+				"media_type": "image/png",
+				"data":       base64.StdEncoding.EncodeToString(req.ImagePNG),
+			},
+		})
+	}
+	blocks = append(blocks, map[string]any{"type": "text", "text": req.Text})
+
+	maxTokens := 16000
+	if req.Careful {
+		maxTokens = 32000
+	}
+	payload := map[string]any{
+		"model":      cfg.Model,
+		"max_tokens": maxTokens,
+		"stream":     true,
+		"messages":   []map[string]any{{"role": "user", "content": blocks}},
 	}
 	if req.System != "" {
-		params.System = []anthropic.BetaTextBlockParam{{Text: req.System}}
-	}
-	if req.Careful {
-		params.MaxTokens = 32000
+		payload["system"] = []map[string]string{{"type": "text", "text": req.System}}
 	}
 	// 翻译和识别是简单任务，用低 effort 换更快的响应；精读要讲词源和语法，用中等。
 	if supportsEffort(cfg.Model) {
-		effort := anthropic.BetaOutputConfigEffortLow
+		effort := "low"
 		if req.Careful {
-			effort = anthropic.BetaOutputConfigEffortMedium
+			effort = "medium"
 		}
-		params.OutputConfig = anthropic.BetaOutputConfigParam{Effort: effort}
+		payload["output_config"] = map[string]string{"effort": effort}
 	}
 	// 服务端兜底：模型拒答时由服务端换一个推荐的模型重答，避免误拒变成不可用。
-	if supportsFallbacks(cfg.Model) {
-		params.Betas = []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01}
-		params.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
+	useFallbacks := supportsFallbacks(cfg.Model)
+	if useFallbacks {
+		payload["fallbacks"] = "default"
 	}
 
-	stream := client.Beta.Messages.NewStreaming(ctx, params)
-	defer stream.Close()
-	message := anthropic.BetaMessage{}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "text/event-stream")
+	httpReq.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	httpReq.Header.Set("anthropic-version", "2023-06-01")
+	if useFallbacks {
+		httpReq.Header.Set("anthropic-beta", "server-side-fallback-2026-07-01")
+	}
+
+	resp, err := HTTPClient.Do(httpReq)
+	if err != nil {
+		return "", fmt.Errorf("调用 Claude 失败：%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return "", describeClaudeHTTPStatus(resp.StatusCode, raw)
+	}
+
 	var out strings.Builder
-	for stream.Next() {
-		event := stream.Current()
-		_ = message.Accumulate(event)
-		if delta, ok := event.AsAny().(anthropic.BetaRawContentBlockDeltaEvent); ok {
-			if text, ok := delta.Delta.AsAny().(anthropic.BetaTextDelta); ok {
-				out.WriteString(text.Text)
-				onDelta(text.Text)
+	var stopReason string
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		data = strings.TrimSpace(data)
+		if data == "" || data == "[DONE]" {
+			continue
+		}
+		var ev struct {
+			Type  string `json:"type"`
+			Delta struct {
+				Type       string `json:"type"`
+				Text       string `json:"text"`
+				StopReason string `json:"stop_reason"`
+			} `json:"delta"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte(data), &ev) != nil {
+			continue
+		}
+		switch ev.Type {
+		case "content_block_delta":
+			if ev.Delta.Type == "text_delta" && ev.Delta.Text != "" {
+				out.WriteString(ev.Delta.Text)
+				onDelta(ev.Delta.Text)
 			}
+		case "message_delta":
+			if ev.Delta.StopReason != "" {
+				stopReason = ev.Delta.StopReason
+			}
+		case "error":
+			msg := data
+			if ev.Error != nil && ev.Error.Message != "" {
+				msg = ev.Error.Message
+			}
+			return out.String(), fmt.Errorf("调用 Claude 失败：%s", msg)
+		case "message_stop":
+			goto done
 		}
 	}
-	if err := stream.Err(); err != nil {
-		return out.String(), describeClaudeError(err)
+done:
+	if err := sc.Err(); err != nil && ctx.Err() == nil {
+		return out.String(), fmt.Errorf("调用 Claude 失败：%w", err)
 	}
-	if message.StopReason == anthropic.BetaStopReasonRefusal {
+	if err := ctx.Err(); err != nil {
+		return out.String(), fmt.Errorf("调用 Claude 失败：%w", err)
+	}
+	if stopReason == "refusal" {
 		return out.String(), errors.New("模型拒绝了这个请求，换个说法或换个模型再试")
 	}
 	return out.String(), nil
 }
 
-func describeClaudeError(err error) error {
-	var apiErr *anthropic.Error
-	if errors.As(err, &apiErr) {
-		switch apiErr.StatusCode {
-		case http.StatusUnauthorized, http.StatusForbidden:
-			return errors.New("Claude 密钥无效或没有权限")
-		case http.StatusNotFound:
-			return errors.New("找不到这个模型，检查模型名称")
-		case http.StatusTooManyRequests:
-			return errors.New("请求太频繁或额度不足，稍后再试")
-		case http.StatusBadRequest:
-			return fmt.Errorf("请求被拒绝：%s", apiErr.Error())
-		}
-		if apiErr.StatusCode >= 500 {
-			return errors.New("Claude 服务暂时不可用，稍后再试")
-		}
+func describeClaudeHTTPStatus(statusCode int, raw []byte) error {
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
 	}
-	return fmt.Errorf("调用 Claude 失败：%w", err)
+	msg := strings.TrimSpace(string(raw))
+	if json.Unmarshal(raw, &e) == nil && e.Error.Message != "" {
+		msg = e.Error.Message
+	}
+	switch statusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return errors.New("Claude 密钥无效或没有权限")
+	case http.StatusNotFound:
+		return errors.New("找不到这个模型，检查模型名称")
+	case http.StatusTooManyRequests:
+		return errors.New("请求太频繁或额度不足，稍后再试")
+	case http.StatusBadRequest:
+		return fmt.Errorf("请求被拒绝：%s", msg)
+	}
+	if statusCode >= 500 {
+		return errors.New("Claude 服务暂时不可用，稍后再试")
+	}
+	return fmt.Errorf("调用 Claude 失败：HTTP %d %s", statusCode, msg)
 }
 
 func streamOpenAI(ctx context.Context, cfg Config, req Request, onDelta func(string)) (string, error) {
